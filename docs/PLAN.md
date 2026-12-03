@@ -1,4 +1,4 @@
-﻿# Creator Battles â€” 5-day hackathon plan (prediction markets on social metrics)
+# Creator Battles â€” 5-day hackathon plan (prediction markets on social metrics)
 
 **Chosen plan** (3 Dec 2026): 3 of 3 review agents voted for this over `PLAN.md` (attention perps) â€” judge 35 vs 23/50, feasibility ~60% vs ~25% chance to ship, product/investor 25 vs 16/50.
 

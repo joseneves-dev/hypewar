@@ -8,7 +8,7 @@ function env(name: string, fallback?: string): string {
 
 export const config = {
   port: Number(env("PORT", "8787")),
-  databaseUrl: env("DATABASE_URL", "postgres://clash:clash@localhost:5433/clash"),
+  databaseUrl: env("DATABASE_URL", "postgres://clash:clash@localhost:5434/clash"),
   rpcUrl: env("SOLANA_RPC_URL", "https://api.devnet.solana.com"),
   resolverKeypairPath: env("RESOLVER_KEYPAIR_PATH", ".secrets/resolver.json"),
   pmAmmProgramId: new PublicKey(env("PM_AMM_PROGRAM_ID", "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y")),

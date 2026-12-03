@@ -21,7 +21,7 @@ evidence hashes are posted with the SPL Memo program.
 
 ```bash
 cp .env.example .env          # fill in Twitch / YouTube keys
-docker compose watch          # db :5433, backend :8787, app :3000 (hot reload)
+docker compose watch          # db :5434, backend :8787, app :3000 (hot reload)
 ```
 
 Devnet resolver wallet (creates and resolves markets):
