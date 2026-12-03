@@ -1,4 +1,4 @@
-# Clash — creator battles on Solana
+# Hypewar — creator battles on Solana
 
 Prediction markets on social numbers: head-to-head battles between streamers and influencers
 ("who gains more followers this week?", "higher peak viewers tonight?") and over/under markets,

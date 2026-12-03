@@ -1,8 +1,8 @@
 {
-  "name": "clash-app",
+  "name": "hypewar-app",
   "private": true,
   "version": "0.1.0",
-  "description": "Clash frontend - built on the Vireo Next.js template (App Router + React 19 + Tailwind v4).",
+  "description": "Hypewar frontend - built on the Vireo Next.js template (App Router + React 19 + Tailwind v4).",
   "scripts": {
     "dev": "next dev -H 0.0.0.0",
     "build": "next build",

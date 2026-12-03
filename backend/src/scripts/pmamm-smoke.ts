@@ -15,7 +15,7 @@ const balance = async () => (await connection.getTokenAccountBalance(ata).catch(
 console.log(`wallet ${kp.publicKey.toBase58()}  SOL ${(await connection.getBalance(kp.publicKey)) / 1e9}  mUSDC ${await balance()}`);
 
 const created = await client.send.createMarket({
-  name: "Clash smoke test: A vs B",
+  name: "Hypewar smoke test: A vs B",
   durationSecs: DURATION,
   initialPriceBps: 5000,
   depositUsdc: 50,

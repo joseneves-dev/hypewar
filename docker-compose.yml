@@ -4,15 +4,15 @@ services:
   db:
     image: postgres:16
     environment:
-      POSTGRES_USER: clash
-      POSTGRES_PASSWORD: clash
-      POSTGRES_DB: clash
+      POSTGRES_USER: hypewar
+      POSTGRES_PASSWORD: hypewar
+      POSTGRES_DB: hypewar
     ports:
-      - "5434:5432" # 5434 on the host to avoid clashing with other local Postgres
+      - "5434:5432" # 5434 on the host to avoid hypewaring with other local Postgres
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U clash -d clash"]
+      test: ["CMD-SHELL", "pg_isready -U hypewar -d hypewar"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -21,7 +21,7 @@ services:
     build: ./backend
     env_file: .env
     environment:
-      DATABASE_URL: postgres://clash:clash@db:5432/clash
+      DATABASE_URL: postgres://hypewar:hypewar@db:5432/hypewar
       RESOLVER_KEYPAIR_PATH: /app/.secrets/resolver.json
       PORT: "8787"
     ports:
