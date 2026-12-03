@@ -68,10 +68,10 @@ Every market stores at creation: platform, account IDs, metric, start time, end 
  web app (Next.js) ── buy YES/NO / A/B ──► pm-AMM markets (Solana devnet)
    wallet: Solflare / Phantom
         │
-        └── reads backend API: markets, creators, snapshots, evidence (Postgres + public JSON)
+        └── reads the API: markets, creators, snapshots, evidence (Postgres + public JSON)
 ```
 
-No custom on-chain program. On-chain = pm-AMM markets + Memo transactions with evidence hashes. Everything else is a Node/TS backend.
+No custom on-chain program. On-chain = pm-AMM markets + Memo transactions with evidence hashes. Everything else is a Node/TS API service (`api/`).
 
 ### Pricing / trading: pm-AMM
 - **Use the sparkfun-labs version** (the one predict-pm-amm.dev and the bounty point to), **not** the older Mattdgn/pm-amm repo.
@@ -89,7 +89,7 @@ No custom on-chain program. On-chain = pm-AMM markets + Memo transactions with e
 - This makes the project eligible for the **pm-AMM bounty** (pm-AMM is the core trading engine).
 - **Fallback if pm-AMM integration blocks by Saturday noon:** simple parimutuel escrow (would need a small program → reintroduces Anchor; last resort). Loses bounty eligibility, keeps main track.
 
-### Off-chain backend (Postgres + public JSON)
+### Off-chain API service (Postgres + public JSON)
 | Table | Content |
 |---|---|
 | `markets` | pm-AMM market address, type, platform, account IDs, metric, start/end, rule, creator(s), status |
@@ -112,7 +112,7 @@ Public evidence: each raw API response saved as JSON, served at `/evidence/<mark
 
 1. Creator connects wallet on Hypewar → gets a code like `hypewar-7F3K`.
 2. Puts it in their Instagram bio / YouTube channel description / Twitch bio.
-3. Backend reads the bio via API (Twitch description / YouTube channel description / Instagram `biography`) → marks the creator verified (and posts a Memo tx `hypewar:verify:<wallet>:<platform>:<handle>`).
+3. The API reads the bio via API (Twitch description / YouTube channel description / Instagram `biography`) → marks the creator verified (and posts a Memo tx `hypewar:verify:<wallet>:<platform>:<handle>`).
 4. Verified creators can **launch battles** (vs another verified creator, or open challenge). **Fee share:** pm-AMM already pays 50% of its 2% swap fee to the market creator. For the hackathon our resolver wallet is the creator; production: split those fees with the verified creator(s) of the battle.
 5. Verified badge in the UI; the (max 1) non-opt-in demo market marked "demo, not affiliated".
 
@@ -142,12 +142,12 @@ Public evidence: each raw API response saved as JSON, served at `/evidence/<mark
 | Language | **TypeScript everywhere**, Node 24, npm | you already use TS + Node (arb-scraper, oraclecanary indexer) |
 | Chain client | `@pm-amm/sdk` 0.2.0 + `@solana/web3.js` ^1.98.4 (v1) + `@anchor-lang/core` ^1.0.1 + `@solana/spl-token` ^0.4.14 + `@solana/spl-memo` | exactly the SDK's peer deps; web3.js v1 only (not `@solana/kit`), one copy |
 | Frontend | **Vireo template, Next.js edition** (`C:\projetos\vireo\Templates\Next`: Next.js 15.3 App Router + React 19 + Tailwind 4 + **ApexCharts**, `--ax-*` design tokens, AppLayout/Sidebar/Header/CommandPalette) + `@solana/wallet-adapter-react` (Solflare, Phantom) + pm-AMM burner wallet + `@tanstack/react-query` | licensed template, same framework as pm-AMM's reference app (React) → copy their wallet/Buffer setup into Vireo |
-| Backend (snapshotter + resolver + API) | **TypeScript**, Node 24 + `tsx`, **Hono** for the REST API, **Postgres 16** (`pg`), plain `fetch` for Twitch/YouTube, `setInterval` loops | one process; same pattern as your oraclecanary indexer; Postgres because you already use it (`pg` in arb-scraper/oraclecanary) and it runs in Docker anyway |
-| Dev environment | **Docker Compose**: `db` (postgres:16), `backend` (node:24, `tsx watch`, source mounted), `app` (node:24, `next dev`, source mounted), named volumes for `node_modules` and Postgres data, `.env` file | same setup on any machine; one `docker compose up`; production reuses the backend Dockerfile |
+| API service `api/` (REST + snapshotter + resolver) | **TypeScript**, Node 24 + `tsx`, **Hono** for the REST API, **Postgres 16** (`pg`), plain `fetch` for Twitch/YouTube, `setInterval` loops | one process; same pattern as your oraclecanary indexer; Postgres because you already use it (`pg` in arb-scraper/oraclecanary) and it runs in Docker anyway |
+| Dev environment | **Docker Compose**: `db` (postgres:16), `api` (node:24, `tsx watch`, source mounted), `app` (node:24, `next dev`, source mounted), named volumes for `node_modules` and Postgres data, `.env` file | same setup on any machine; one `docker compose up`; production reuses the api Dockerfile |
 | Data | Twitch Helix (app access token: `Get Streams`, `Get Users`, `Get Channel Followers`), YouTube Data API v3 (`channels.list`, `videos.list`) | official, free |
 | RPC | Helius devnet (free Developer plan for a month via the hackathon) | public devnet RPC rate-limits |
-| Hosting | App → **Vercel**. Backend → small VPS or Railway/Fly with a Dockerfile (oraclecanary has one to copy) | must stay up during judging |
-| Repo layout | `app/` (Next.js), `backend/` (snapshotter, resolver, API), `shared/` (market types, constants) | |
+| Hosting | App → **Vercel**. API → small VPS or Railway/Fly with a Dockerfile (oraclecanary has one to copy) | must stay up during judging |
+| Repo layout | `app/` (Next.js), `api/` (REST API, snapshotter, resolver), `shared/` (market types, constants) | |
 
 Not needed: Anchor CLI, Rust, own program, own mint.
 
@@ -186,7 +186,7 @@ Vireo Next.js edition + wallet adapter (Solflare, Phantom) + burner wallet. Reus
 ## 8. Day-by-day schedule (Lisbon time)
 
 ### Thu 3 Dec (tonight, ~2h) — setup
-- [ ] `git init`, monorepo: `client/` (pm-AMM TS client), `backend/` (snapshotter + resolver + API), `app/`.
+- [ ] `git init`, monorepo: `client/` (pm-AMM TS client), `api/` (REST API + snapshotter + resolver), `app/`.
 - [ ] Register on hackathon site. Join pm-AMM Telegram (t.me/sparkdotfun) — confirm bounty rules, program ID, IDL location, resolve authority.
 - [ ] API keys: Twitch app (client id/secret), YouTube Data API. (Instagram/Meta only if time — not needed for the Twitch-first demo.)
 - [ ] Devnet wallet for admin/resolver + airdrop SOL (current Solana CLI 1.18.9 is fine for this; **no Anchor install needed**).
@@ -198,12 +198,12 @@ Vireo Next.js edition + wallet adapter (Solflare, Phantom) + burner wallet. Reus
 - [ ] Decide by **Sat 12:00**: pm-AMM or parimutuel fallback.
 - **Done when:** a script creates a market, trades it and resolves it from a real Twitch snapshot, with a Memo evidence tx.
 
-### Sat 5 Dec — resolver + backend
-- [ ] Backend tables (markets, creators, snapshots, resolutions) + REST API.
+### Sat 5 Dec — resolver + API
+- [ ] API tables (markets, creators, snapshots, resolutions) + REST API.
 - [ ] Resolver: start snapshot → end snapshot → Memo → dispute window → pm-AMM resolve; refund/tie path.
 - [ ] Bio-code verification for Twitch + YouTube.
 - [ ] Run a short test battle on devnet (e.g. 1h, two live Twitch channels).
-- **Done when:** end-to-end on devnet: create → trade → auto-resolve → redeem, all from the backend.
+- **Done when:** end-to-end on devnet: create → trade → auto-resolve → redeem, all from the API.
 
 ### Sun 6 Dec — web app
 - [ ] Wallet, faucet, home cards, market page with race chart, buy/sell, portfolio/redeem.

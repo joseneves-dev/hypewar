@@ -2,7 +2,7 @@ node_modules/
 .next/
 .env
 .env.local
-backend/.secrets/
-backend/evidence/
+api/.secrets/
+api/evidence/
 *.log
 .DS_Store

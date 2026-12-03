@@ -17,8 +17,8 @@ services:
       timeout: 3s
       retries: 20
 
-  backend:
-    build: ./backend
+  api:
+    build: ./api
     env_file: .env
     environment:
       DATABASE_URL: postgres://hypewar:hypewar@db:5432/hypewar
@@ -27,21 +27,21 @@ services:
     ports:
       - "8787:8787"
     volumes:
-      - ./backend/.secrets:/app/.secrets # devnet resolver wallet (gitignored)
-      - ./backend/evidence:/app/evidence # raw API responses (public evidence)
+      - ./api/.secrets:/app/.secrets # devnet resolver wallet (gitignored)
+      - ./api/evidence:/app/evidence # raw API responses (public evidence)
     depends_on:
       db:
         condition: service_healthy
     develop:
       watch:
         - action: sync
-          path: ./backend/src
+          path: ./api/src
           target: /app/src
         - action: sync
-          path: ./backend/migrations
+          path: ./api/migrations
           target: /app/migrations
         - action: rebuild
-          path: ./backend/package.json
+          path: ./api/package.json
 
   app:
     build: ./app
@@ -51,7 +51,7 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      - backend
+      - api
     develop:
       watch:
         - action: sync
