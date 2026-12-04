@@ -27,6 +27,7 @@ const LIQUIDITY = Number(process.env.LIQUIDITY ?? 60); // mUSDC per market
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(here, "../../../app/src/hypewar/onchain.json");
+const apiCopy = path.resolve(here, "../demo-markets.json"); // the API only prices known markets
 const map: Record<string, string> = existsSync(out) ? JSON.parse(await readFile(out, "utf8")) : {};
 
 const { client, kp } = await resolverClient();
@@ -45,6 +46,7 @@ for (const { id, priceA } of LIVE) {
   });
   map[id] = String(res.marketPda);
   await writeFile(out, JSON.stringify(map, null, 2) + "\n");
+  await writeFile(apiCopy, JSON.stringify(map, null, 2) + "\n");
   console.log(`created ${id} -> ${map[id]}  tx ${res.signature}`);
 }
 console.log(`wrote ${out}`);

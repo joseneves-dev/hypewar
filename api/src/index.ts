@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -11,7 +11,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { EVIDENCE_DIR, createBattle, modelFor, setOutcome, startWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
-import { pricesFor } from "./prices.js";
+import { knownMarkets, pricesFor } from "./prices.js";
 
 const app = new Hono();
 
@@ -23,7 +23,34 @@ function isAdmin(given: string | undefined): boolean {
   return timingSafeEqual(h(given), h(want));
 }
 let creating = false;
+
+/** Client IP: TRUST_PROXY=railway → Railway edge's x-real-ip; =1 → last x-forwarded-for hop; else the socket
+ *  (client-supplied headers are ignored otherwise, so they can't be spoofed). */
+function clientIp(c: Context): string | null {
+  const proxy = process.env.TRUST_PROXY;
+  const socketIp = () => { try { return getConnInfo(c).remote.address ?? null; } catch { return null; } };
+  return proxy === "railway" ? c.req.header("x-real-ip") || socketIp()
+    : proxy === "1" ? c.req.header("x-forwarded-for")?.split(",").pop()?.trim() || socketIp()
+    : socketIp();
+}
+
+/** Simple per-IP limit for the public API (fixed 1-minute window, in memory — one replica). */
+const RATE_PER_MIN = Number(process.env.RATE_PER_MIN ?? 240);
+const hits = new Map<string, { n: number; reset: number }>();
+setInterval(() => { const now = Date.now(); for (const [k, v] of hits) if (v.reset < now) hits.delete(k); }, 60_000).unref();
 const ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(",").map((o) => o.trim()).filter(Boolean);
+app.use("*", async (c, next) => {
+  if (c.req.path === "/health") return next(); // platform healthcheck
+  const ip = clientIp(c) ?? "unknown";
+  const now = Date.now();
+  const h = hits.get(ip);
+  if (!h || h.reset < now) hits.set(ip, { n: 1, reset: now + 60_000 });
+  else if (++h.n > RATE_PER_MIN) {
+    c.header("retry-after", String(Math.ceil((h.reset - now) / 1000)));
+    return c.json({ error: "too many requests — slow down" }, 429);
+  }
+  return next();
+});
 app.use("*", cors({ origin: (o) => (ORIGINS.includes(o) ? o : null), allowHeaders: ["content-type", "x-admin-token"] }));
 
 // Never leak internals (SQL, RPC, upstream bodies) to clients.
@@ -50,7 +77,9 @@ app.get("/health", async (c) => {
 });
 
 /** Real battles with their latest values and resolution (newest first). */
+let battlesCache: { at: number; data: unknown } | null = null;
 app.get("/battles", async (c) => {
+  if (battlesCache && Date.now() - battlesCache.at < 5_000) return c.json(battlesCache.data);
   const { rows } = await pool.query(`
     SELECT m.*, r.outcome, r.dispute_until, r.memo_sig AS end_memo_sig, r.resolve_sig, r.finalized_at, r.override_reason,
       (SELECT json_object_agg(side, value) FROM (SELECT DISTINCT ON (side) side, value FROM snapshots s WHERE s.market_id = m.id ORDER BY side, taken_at DESC) x) AS latest
@@ -58,6 +87,7 @@ app.get("/battles", async (c) => {
     WHERE m.market_pda IS NOT NULL ORDER BY m.created_at DESC LIMIT 50`);
   // Live model odds for battles still running (cheap: a few hundred rows each).
   for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts, kind: r.kind, rule: r.rule }).catch(() => null);
+  battlesCache = { at: Date.now(), data: rows };
   return c.json(rows);
 });
 
@@ -95,7 +125,9 @@ app.get("/markets/:id/snapshots", async (c) => {
 
 /** On-chain YES prices for up to 60 pm-AMM markets: GET /prices?addrs=a,b,c (cached 30 s). */
 app.get("/prices", async (c) => {
-  const addrs = [...new Set((c.req.query("addrs") ?? "").split(",").map((x) => x.trim()).filter((x) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x)))].slice(0, 60);
+  const allowed = await knownMarkets();
+  // Only markets we know (real battles + demo): random addresses would each cost an RPC call.
+  const addrs = [...new Set((c.req.query("addrs") ?? "").split(",").map((x) => x.trim()).filter((x) => allowed.has(x)))].slice(0, 60);
   return c.json(await pricesFor(addrs));
 });
 
@@ -152,14 +184,7 @@ app.post("/battles/:id/outcome", async (c) => {
 app.post("/faucet", async (c) => {
   const body = await c.req.json<{ wallet?: string }>().catch(() => ({}) as { wallet?: string });
   if (!body.wallet) return c.json({ error: "wallet is required" }, 400);
-  // TRUST_PROXY=railway → Railway edge sets x-real-ip; TRUST_PROXY=1 → last x-forwarded-for hop;
-  // otherwise the socket address (client-supplied headers are ignored, so they can't be spoofed).
-  const proxy = process.env.TRUST_PROXY;
-  const socketIp = () => { try { return getConnInfo(c).remote.address ?? null; } catch { return null; } };
-  const ip = proxy === "railway" ? c.req.header("x-real-ip") || socketIp()
-    : proxy === "1" ? c.req.header("x-forwarded-for")?.split(",").pop()?.trim() || socketIp()
-    : socketIp();
-  const r = await claimFaucet(body.wallet, ip);
+  const r = await claimFaucet(body.wallet, clientIp(c));
   if (!r.ok) return c.json({ error: r.error }, r.status as 400 | 429 | 502);
   return c.json(r);
 });
