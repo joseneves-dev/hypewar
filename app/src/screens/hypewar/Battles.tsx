@@ -4,7 +4,8 @@
  * battle hero, rails (trending / ending soon / biggest pots), leaderboards and
  * the filterable grid of every market.
  */
-import { useMemo, useState, type CSSProperties } from 'react';
+import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
@@ -23,6 +24,7 @@ type Rail = 'trending' | 'ending' | 'pots';
 export function Battles() {
   const now = useNow();
   const [filter, setFilter] = useState<Filter>('all');
+
   const [platform, setPlatform] = useState<'all' | Platform>('all');
   const [rail, setRail] = useState<Rail>('trending');
 
@@ -54,6 +56,7 @@ export function Battles() {
 
   return (
     <div className="hw-home">
+      <Suspense fallback={null}><FilterFromUrl onFilter={setFilter} /></Suspense>
       {/* ── Intro band ── */}
       <header className="hw-intro">
         <div className="hw-intro__copy">
@@ -441,3 +444,14 @@ function WalletAvatar({ wallet }: { wallet: string }) {
 }
 
 export default Battles;
+
+
+/** Keeps the arena filter in sync with ?filter= (the top nav "Live" link). */
+function FilterFromUrl({ onFilter }: { onFilter: (f: Filter) => void }) {
+  const sp = useSearchParams();
+  const f = sp?.get('filter');
+  useEffect(() => {
+    if (f === 'live' || f === 'upcoming' || f === 'settled' || f === 'all') onFilter(f);
+  }, [f, onFilter]);
+  return null;
+}

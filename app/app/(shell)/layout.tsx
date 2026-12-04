@@ -10,8 +10,8 @@
  * when they are ported), put it in a different route group, NOT under (shell).
  */
 import type { ReactNode } from 'react';
-import { Layout } from '../../src/components/shell/Layout';
+import { HypeShell } from '../../src/components/hypewar/HypeShell';
 
 export default function ShellLayout({ children }: { children: ReactNode }) {
-  return <Layout>{children}</Layout>;
+  return <HypeShell>{children}</HypeShell>;
 }

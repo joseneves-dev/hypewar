@@ -23,6 +23,7 @@ import { CustomizerProvider } from '../src/context/CustomizerContext';
 import { SolanaProviders } from '../src/components/hypewar/SolanaProviders';
 import '../src/styles/app.css';
 import '../src/styles/hypewar.css';
+import '../src/styles/hypewar-shell.css';
 
 /* The anti-flash IIFE — verbatim from the HTML reference. MUST run before the
    stylesheet and before React. Kept as a string so Next inlines it untouched. */
