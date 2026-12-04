@@ -162,7 +162,9 @@ function VsLine({ m, last }: { m: Market; last: number }) {
           {need > 0 ? (
             <>Needs <b className="ax-num">+{fmt(need)}</b> more {m.metricUnit}.{proj ? <> On this pace: <b className="ax-num">{compact(proj)}</b> at close {proj >= line ? '— clears the line.' : '— falls short.'}</> : null}</>
           ) : (
-            <>Over the line by <b className="ax-num">{fmt(liveVal - line)}</b>. Can it hold?</>
+            isPeak(m)
+              ? <>Peak cleared the line by <b className="ax-num">{fmt(liveVal - line)}</b> — Over is locked in.</>
+              : <>Over the line by <b className="ax-num">{fmt(liveVal - line)}</b>. Can it hold?</>
           )}
         </p>
       </div>

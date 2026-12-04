@@ -72,8 +72,11 @@ app.get("/battles/:id", async (c) => {
   const { rows: snaps } = await pool.query(
     "SELECT side, value, taken_at, raw_path, sha256, memo_sig FROM snapshots WHERE market_id = $1 ORDER BY taken_at", [rows[0].id]);
   if (snaps.length > 1200) {
+    // Thin by reading time (battles store a/b rows per reading, over/under only a), always keeping memo readings.
+    const times = [...new Set(snaps.map((s) => String(s.taken_at)))];
     const step = Math.ceil(snaps.length / 1200);
-    const keep = snaps.filter((s, i) => s.memo_sig || Math.floor(i / 2) % step === 0); // rows come in a/b pairs
+    const keepT = new Set(times.filter((_, i) => i % step === 0));
+    const keep = snaps.filter((s) => s.memo_sig || keepT.has(String(s.taken_at)));
     snaps.length = 0;
     snaps.push(...keep);
   }

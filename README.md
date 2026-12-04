@@ -60,6 +60,9 @@ Liquidity shrinks with `√(time left)`, limiting losses to informed traders lat
 
 **Honest limits (devnet hackathon build)**
 - **No refunds:** pm-AMM markets are binary, so a reviewed tie still has to be decided YES or NO.
+- **Peak over/under is decided when the line is crossed:** the worker records YES and posts the end Memo on
+  that snapshot and the app closes betting, but pm-AMM can only resolve (and has no pause) after the market's
+  on-chain end, so a trader calling the program directly could still trade until then.
 - **Betting closes at 90%:** the on-chain market (and the app) stop taking bets after 90% of the battle,
   because the result is often clear from public data by then.
 - **Centralised resolver:** one key proposes and resolves; mitigated by public raw evidence, on-chain

@@ -9,7 +9,7 @@ import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
 import { connection, resolverClient } from "./solana.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
-import { fairProbability, normCdf, type ModelPoint } from "./model.js";
+import { fairProbability, type ModelPoint } from "./model.js";
 
 export type Metric = "peak_viewers" | "follower_gain";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
@@ -37,30 +37,32 @@ export async function postMemo(text: string): Promise<string> {
 }
 
 /**
- * Starting YES price from the live numbers, so the market doesn't open at a free 50/50
- * when one side is clearly ahead. Peak viewers: A's share of current viewers, pulled
- * 20% toward even (the peak can still change) and clamped to 15–85%. Follower gain
- * starts at 0 for both sides, so it opens at 50%.
+ * Opening YES price from the live numbers, so a market doesn't open at a free 50/50.
+ * Uses the same time-aware model as the live "Model odds", clamped to 20–80% so every market opens
+ * with real doubt.
+ * - peak battles: current viewers of both channels, σ widened 2.5x (one reading is thin evidence).
+ * - peak over/under: chance the peak reaches the line from current viewers (no widening: a wider σ
+ *   would make crossing MORE likely, not less certain).
+ * - follower gain (battle or over/under): 50% — at the start both gains are 0 and we don't know the
+ *   channel's growth rate yet; the live model takes over from the real gain rate.
+ * If Twitch is unavailable: battles open at 50%; over/under creation fails (a fake 0 would misprice it).
  */
 export async function seedPriceBps(metric: Metric, loginA: string, loginB: string | null, battleSecs = 3600, line?: number): Promise<number> {
   const now = Date.now();
-  if (metric !== "peak_viewers") {
-    if (line === undefined) return 5000; // follower gains both start at 0
-    // Over/under on follower gain: gain starts at 0, so the opening odds come from the prior alone.
-    const m = fairProbability([{ t: now, a: 0, b: 0 }], "follower_gain", now + battleSecs * 1000, now, { line });
-    const p = m ? normCdf(m.expectedLead / (m.sigma * 2.5 * Math.sqrt(Math.max(1, m.tLeftSec)))) : 0.5;
-    return Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
-  }
+  const end = now + battleSecs * 1000;
+  const clamp = (p: number) => Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
+  if (metric !== "peak_viewers") return 5000;
   const r = await getStreams(loginB ? [loginA, loginB] : [loginA]).catch(() => null);
-  const v = (l: string) => r?.body.data.find((s) => s.user_login === l)?.viewer_count ?? 0;
+  if (!r) {
+    if (line !== undefined) throw new Error("Twitch is unavailable — can't price the line right now, try again");
+    return 5000;
+  }
+  const v = (l: string) => r.body.data.find((s) => s.user_login === l)?.viewer_count ?? 0;
   const a = v(loginA);
   const b = loginB ? v(loginB) : 0;
   if (line === undefined && a + b === 0) return 5000;
-  // Time-aware fair odds (same model as the live "Model odds"), clamped 20–80% so the market opens with real doubt.
-  const m = fairProbability([{ t: now, a, b }], "peak_viewers", now + battleSecs * 1000, now, { line });
-  // One reading is thin evidence: widen the prior 2.5x (≈5%/√min) before pricing the open.
-  const p = m ? normCdf(m.expectedLead / (m.sigma * 2.5 * Math.sqrt(Math.max(1, m.tLeftSec)))) : 0.5;
-  return Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
+  const m = fairProbability([{ t: now, a, b }], "peak_viewers", end, now, line === undefined ? { widen: 2.5 } : { line });
+  return m ? clamp(m.p) : 5000;
 }
 
 /** Live model odds for a battle from its snapshots (null before the first reading). */
@@ -91,7 +93,9 @@ export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; me
   if (hasLine && o.b) throw new Error("give either b (battle) or line (over/under), not both");
   if (!LOGIN.test(a) || (b !== null && !LOGIN.test(b))) throw new Error("a (and b for a battle) must be Twitch logins (3–25 chars: a-z, 0-9, _)");
   if (a === b) throw new Error("a and b must be different channels");
-  const line = hasLine ? Number(o.line) : undefined;
+  const line = !hasLine ? undefined
+    : typeof o.line === "number" ? o.line
+    : typeof o.line === "string" && /^\d+$/.test(o.line) ? Number(o.line) : NaN;
   if (line !== undefined && (!Number.isInteger(line) || line < 1 || line > 10_000_000)) throw new Error("line must be a whole number 1–10,000,000");
   const metric = o.metric ?? "peak_viewers";
   if (metric !== "peak_viewers" && metric !== "follower_gain") throw new Error("metric must be peak_viewers or follower_gain");
@@ -121,7 +125,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   const battleSecs = Math.round(opts.minutes * 60);
   const start = new Date();
   const res = await client.send.createMarket({
-    name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : `HW ${ua.login} ${label} o${opts.line}`).slice(0, 32),
+    name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32),
     // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`.
     durationSecs: Math.max(300, Math.round(battleSecs * TRADING_SHARE)),
     initialPriceBps: startPriceBps,
@@ -143,7 +147,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
-export async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end" } = {}) {
+export async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean } = {}) {
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE id = $1", [marketId]);
   const m = rows[0];
   if (!m) throw new Error(`market ${marketId} not found`);
@@ -175,8 +179,9 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
   const rawPath = `/evidence/${m.id}/${file}`;
 
   let memoSig: string | null = null;
-  if (opts.memo) {
-    memoSig = await postMemo(`hypewar:${opts.memo}:${m.market_pda}:a=${values.a}:${values.b !== undefined ? `b=${values.b}` : `line=${line}`}:sha256=${hash}`).catch((e) => {
+  const memo = opts.memo ?? (opts.endIf?.(values) ? "end" : undefined);
+  if (memo) {
+    memoSig = await postMemo(`hypewar:${memo}:${m.market_pda}:a=${values.a}:${values.b !== undefined ? `b=${values.b}` : `line=${line}`}:sha256=${hash}`).catch((e) => {
       console.warn(`[battles] memo failed for ${m.id}: ${(e as Error).message}`);
       return null;
     });
@@ -190,7 +195,7 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
       "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$3,$4,$5,$6)",
       [m.id, values.a, t, rawPath, hash, memoSig]);
   }
-  return { values, hash, rawPath, memoSig };
+  return { values, hash, rawPath, memoSig, memo };
 }
 
 /** Readings later than this after end_ts don't count (and a late end snapshot is flagged). */
@@ -219,11 +224,26 @@ async function computeOutcome(m: MarketRow) {
   return { a, b, outcome, flagged, first, last };
 }
 
+/** When on-chain trading ends (createBattle: max(300 s, 90% of the battle) after the start). */
+const tradingEndOf = (m: MarketRow) => {
+  const start = m.start_ts.getTime();
+  return start + Math.max(300_000, Math.round((m.end_ts.getTime() - start) * TRADING_SHARE / 1000) * 1000);
+};
+/** Peak over/under is decided the moment the peak passes the line (YES can't lose any more). */
+const crossesLine = (m: MarketRow) => {
+  const line = lineOf(m);
+  return line !== undefined && m.metric === "peak_viewers" ? (v: { a: number }) => v.a > line : undefined;
+};
+
 /** Record the outcome and move to 'proposed' (dispute window) or 'review' (admin decides) atomically. */
 async function propose(m: MarketRow, end: { hash: string; memoSig: string | null }, late: boolean) {
   const o = await computeOutcome(m);
-  const reason = late ? "end snapshot taken late (API was down at end time)" : o.flagged ? (o.a === o.b ? (lineOf(m) !== undefined ? "landed exactly on the line" : "tie") : "missing data") : null;
-  const disputeUntil = new Date(Date.now() + DISPUTE_MINUTES * 60_000);
+  const reason = late ? "end snapshot taken late (API was down at end time)"
+    : !o.flagged ? null
+    : o.a === null || o.b === null ? "missing data"
+    : lineOf(m) !== undefined ? "landed exactly on the line" : "tie";
+  // pm-AMM can only resolve after the market's on-chain end, so the window never ends before it.
+  const disputeUntil = new Date(Math.max(Date.now() + DISPUTE_MINUTES * 60_000, tradingEndOf(m) + 5_000));
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -298,7 +318,11 @@ export async function tick() {
     }
     try {
       if (m.status === "open" && now < m.end_ts) {
-        await snapshotMarket(m.id);
+        const snap = await snapshotMarket(m.id, { endIf: crossesLine(m) });
+        if (snap.memo === "end") {
+          console.log(`[battles] ${m.id} crossed the line (${snap.values.a}) — decided early`);
+          await propose(m, snap, false);
+        }
       } else if (m.status === "open") {
         const late = now.getTime() > m.end_ts.getTime() + END_GRACE_MS;
         let end: { hash: string; memoSig: string | null };
