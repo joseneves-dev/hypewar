@@ -91,7 +91,7 @@ export function WalletBar() {
               <span className="ax-btn__label">{busy ? 'Sending…' : 'Get test funds'}</span>
             </button>
             {msg && <p role="status" style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)' }}>{msg}</p>}
-            <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). Test tokens only.</p>
+            <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). MetaMask has no Solana Devnet yet — use Phantom or Solflare. Test tokens only.</p>
             <div className="ax-cluster" style={{ justifyContent: 'space-between' }}>
               <a href={`https://explorer.solana.com/address/${addr}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View on explorer</a>
               <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>

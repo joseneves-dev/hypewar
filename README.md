@@ -12,7 +12,8 @@ Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Dec 
 the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · Demo video: *(link)*
 
 ## Try it in 2 minutes
-1. Set your wallet (Phantom / Solflare) to **Devnet**.
+1. Set your wallet (Phantom / Solflare) to **Devnet**. MetaMask's Solana support has no Devnet yet, so use
+   Phantom or Solflare.
 2. Open the app → **Connect wallet** → wallet menu → **Get test funds** (1,000 mUSDC + a little SOL for fees).
 3. Open a live battle, pick a side, bet $5 — the ticket links the transaction on Solana Explorer.
 4. When the battle ends: end snapshot → dispute window → resolved on-chain → **My bets → Claim**.

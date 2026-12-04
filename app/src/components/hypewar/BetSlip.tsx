@@ -102,7 +102,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       refreshPositions();
     } catch (err) {
       const msg = (err as Error).message || String(err);
-      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6005|6007|InsufficientOutput|Slippage|stale/i.test(msg) ? 'Price moved — try again.' : /6002|MarketExpired/i.test(msg) ? 'Betting has closed for this battle.' : /insufficient (funds|lamports)|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : /simulat|revert|unknown error|unexpected error|AccountNotFound|could not find|blockhash/i.test(msg) ? 'Your wallet may be on Solana Mainnet — switch it to Solana Devnet (wallet settings → test networks) and try again.' : `Transaction failed: ${msg.slice(0, 140)}`);
+      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6005|6007|InsufficientOutput|Slippage|stale/i.test(msg) ? 'Price moved — try again.' : /6002|MarketExpired/i.test(msg) ? 'Betting has closed for this battle.' : /insufficient (funds|lamports)|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : /simulat|revert|unknown error|unexpected error|AccountNotFound|could not find|blockhash/i.test(msg) ? 'Your wallet is probably on Solana Mainnet. Switch it to Solana Devnet (Phantom / Solflare: Settings → Developer / Testnet mode) and try again. MetaMask has no Solana Devnet yet — use Phantom or Solflare.' : `Transaction failed: ${msg.slice(0, 140)}`);
       setPhase('idle');
     }
   };
