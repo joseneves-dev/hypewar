@@ -16,14 +16,17 @@ export function useChainMarket(m: Market | undefined, ms = 10_000) {
   const [account, setAccount] = useState<MarketAccount | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    if (!address) return;
+  /** Re-read the market from chain; returns the fresh account (null on failure). */
+  const refresh = useCallback(async (): Promise<MarketAccount | null> => {
+    if (!address) return null;
     try {
       const a = await readOnlyClient(connection).fetchMarket(new PublicKey(address));
       setAccount(a);
       setError(null);
+      return a;
     } catch (e) {
       setError((e as Error).message);
+      return null;
     }
   }, [address, connection]);
 

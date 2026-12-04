@@ -93,7 +93,7 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
   const last = s[s.length - 1];
   const raw = last ? (side === 'a' ? last.a : (last.b ?? 0)) : 0;
   const base = first ? (side === 'a' ? first.a : (first.b ?? 0)) : 0;
-  const liveVal = useLiveTicker(raw, m.status === 'live', side === 'a' ? 3 : 7);
+  const liveVal = useLiveTicker(raw, m.status === 'live' && !m.real, side === 'a' ? 3 : 7); // real battles show the real number
   const shown = useCountUp(liveVal);
   const other = last ? (side === 'a' ? (last.b ?? 0) : last.a) : 0;
   const leading = !!last && raw > other;
@@ -125,7 +125,7 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
 
 function VsLine({ m, last }: { m: Market; last: number }) {
   const line = m.threshold ?? 0;
-  const liveVal = useLiveTicker(last, m.status === 'live', 5);
+  const liveVal = useLiveTicker(last, m.status === 'live' && !m.real, 5);
   const shown = useCountUp(liveVal);
   const proj = projection(m);
   const prog = line ? liveVal / line : 0;

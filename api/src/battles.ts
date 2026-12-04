@@ -47,7 +47,30 @@ export async function seedPriceBps(metric: Metric, loginA: string, loginB: strin
 }
 
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
-export async function createBattle(opts: { a: string; b: string; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
+/** Battle length limits (minutes) and liquidity bounds (mUSDC). pm-AMM needs >= 300 s on-chain. */
+const MIN_MINUTES = 6;
+const MAX_MINUTES = 7 * 24 * 60;
+const LOGIN = /^[a-z0-9_]{3,25}$/;
+
+export function validateBattle(o: { a?: unknown; b?: unknown; metric?: unknown; minutes?: unknown; liquidity?: unknown }) {
+  const a = String(o.a ?? "").toLowerCase().trim();
+  const b = String(o.b ?? "").toLowerCase().trim();
+  if (!LOGIN.test(a) || !LOGIN.test(b)) throw new Error("a and b must be Twitch logins (3–25 chars: a-z, 0-9, _)");
+  if (a === b) throw new Error("a and b must be different channels");
+  const metric = o.metric ?? "peak_viewers";
+  if (metric !== "peak_viewers" && metric !== "follower_gain") throw new Error("metric must be peak_viewers or follower_gain");
+  const minutes = Number(o.minutes ?? 60);
+  if (!Number.isFinite(minutes) || minutes < MIN_MINUTES || minutes > MAX_MINUTES) throw new Error(`minutes must be ${MIN_MINUTES}–${MAX_MINUTES}`);
+  const liquidity = Number(o.liquidity ?? 100);
+  if (!Number.isFinite(liquidity) || liquidity < 10 || liquidity > 2000) throw new Error("liquidity must be 10–2000 mUSDC");
+  return { a, b, metric: metric as Metric, minutes, liquidity };
+}
+
+/** On-chain trading closes after this share of the battle (late bets on public data would drain the LP). */
+const TRADING_SHARE = 0.9;
+
+export async function createBattle(input: { a: string; b: string; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
+  const opts = { ...validateBattle(input), startPriceBps: input.startPriceBps };
   const users = (await getUsers([opts.a.toLowerCase(), opts.b.toLowerCase()])).body.data;
   const find = (l: string) => users.find((u) => u.login === l.toLowerCase());
   const ua = find(opts.a);
@@ -58,15 +81,17 @@ export async function createBattle(opts: { a: string; b: string; metric: Metric;
   const { client } = await resolverClient();
   const label = opts.metric === "peak_viewers" ? "peak" : "followers";
   const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub.login));
+  const battleSecs = Math.round(opts.minutes * 60);
+  const start = new Date();
   const res = await client.send.createMarket({
     name: `HW ${ua.login} v ${ub.login} ${label}`.slice(0, 32),
-    durationSecs: Math.max(300, Math.round(opts.minutes * 60)),
+    // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`.
+    durationSecs: Math.max(300, Math.round(battleSecs * TRADING_SHARE)),
     initialPriceBps: startPriceBps,
-    depositUsdc: opts.liquidity ?? 100,
+    depositUsdc: opts.liquidity,
   });
   const pda = String(res.marketPda);
-  const start = new Date();
-  const end = new Date(start.getTime() + Math.max(300, Math.round(opts.minutes * 60)) * 1000);
+  const end = new Date(start.getTime() + battleSecs * 1000);
   const title = `${ua.display_name} vs ${ub.display_name}`;
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status)
@@ -121,10 +146,14 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
   return { values, hash, rawPath, memoSig };
 }
 
-/** Outcome from stored snapshots: peak = max per side, follower_gain = last - first. */
+/** Readings later than this after end_ts don't count (and a late end snapshot is flagged). */
+const END_GRACE_MS = 120_000;
+
+/** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first. */
 async function computeOutcome(m: MarketRow) {
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
-    "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 ORDER BY taken_at", [m.id]);
+    "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
+    [m.id, new Date(m.end_ts.getTime() + END_GRACE_MS)]);
   const series = (s: "a" | "b") => rows.filter((r) => r.side === s).map((r) => Number(r.value));
   const score = (s: "a" | "b") => {
     const v = series(s);
@@ -135,10 +164,61 @@ async function computeOutcome(m: MarketRow) {
   const b = score("b");
   const first = (s: "a" | "b") => series(s)[0] ?? null;
   const last = (s: "a" | "b") => series(s).at(-1) ?? null;
-  // pm-AMM markets are binary (no refund leg): a tie or missing data resolves NO and is flagged.
   const outcome: "yes" | "no" = a !== null && b !== null && a > b ? "yes" : "no";
+  // Ties and missing data are NOT auto-settled (pm-AMM is binary, so "no" would silently pay B):
+  // they go to 'review' and an admin decides via POST /battles/:id/outcome.
   const flagged = a === null || b === null || a === b;
   return { a, b, outcome, flagged, first, last };
+}
+
+/** Record the outcome and move to 'proposed' (dispute window) or 'review' (admin decides) atomically. */
+async function propose(m: MarketRow, end: { hash: string; memoSig: string | null }, late: boolean) {
+  const o = await computeOutcome(m);
+  const reason = late ? "end snapshot taken late (API was down at end time)" : o.flagged ? (o.a === o.b ? "tie" : "missing data") : null;
+  const disputeUntil = new Date(Date.now() + DISPUTE_MINUTES * 60_000);
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    await db.query(
+      `INSERT INTO resolutions (market_id, value_a_start, value_a_end, value_b_start, value_b_end, outcome, evidence_sha256, memo_sig, dispute_until, override_reason)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (market_id) DO NOTHING`,
+      [m.id, o.first("a"), o.last("a"), o.first("b"), o.last("b"), o.outcome, end.hash, end.memoSig, disputeUntil, reason],
+    );
+    await db.query("UPDATE markets SET status = $2 WHERE id = $1 AND status = 'open'", [m.id, reason ? "review" : "proposed"]);
+    await db.query("COMMIT");
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw e;
+  } finally {
+    db.release();
+  }
+  console.log(`[battles] ${m.id} ${reason ? `needs review (${reason})` : `proposed ${o.outcome}`} (a=${o.a}, b=${o.b})`);
+}
+
+/** Resolve on pm-AMM — idempotent: if the market is already resolved on-chain, just record it. */
+async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
+  const { client } = await resolverClient();
+  const pda = new PublicKey(m.market_pda);
+  const onchain = await client.fetchMarket(pda);
+  let sig: string | null = null;
+  if (onchain?.resolved) {
+    const side = onchain.winningSide === 1 ? "yes" : "no";
+    if (side !== outcome) console.warn(`[battles] ${m.id} already resolved ${side} on-chain but DB says ${outcome}`);
+  } else {
+    sig = await client.send.resolveMarket(pda, outcome);
+  }
+  await pool.query("UPDATE resolutions SET resolve_sig = COALESCE($2, resolve_sig), finalized_at = now() WHERE market_id = $1", [m.id, sig]);
+  await pool.query("UPDATE markets SET status = 'resolved' WHERE id = $1", [m.id]);
+  console.log(`[battles] ${m.id} resolved ${outcome} on-chain${sig ? `: ${sig}` : " (was already resolved)"}`);
+}
+
+/** Admin decision for a battle in 'review' (or override during the dispute window). */
+export async function setOutcome(marketId: string, outcome: "yes" | "no", reason: string) {
+  const r = await pool.query(
+    "UPDATE resolutions SET outcome = $2, override_reason = $3, dispute_until = now() WHERE market_id = $1",
+    [marketId, outcome, reason]);
+  if (!r.rowCount) throw new Error("battle has no proposed result yet");
+  await pool.query("UPDATE markets SET status = 'proposed' WHERE id = $1 AND status IN ('review','proposed')", [marketId]);
 }
 
 /** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
@@ -150,29 +230,31 @@ export async function tick() {
       if (m.status === "open" && now < m.end_ts) {
         await snapshotMarket(m.id);
       } else if (m.status === "open") {
+        const late = now.getTime() > m.end_ts.getTime() + END_GRACE_MS;
         const end = await snapshotMarket(m.id, { memo: "end" });
-        const o = await computeOutcome(m);
-        const disputeUntil = new Date(Date.now() + DISPUTE_MINUTES * 60_000);
-        await pool.query(
-          `INSERT INTO resolutions (market_id, value_a_start, value_a_end, value_b_start, value_b_end, outcome, evidence_sha256, memo_sig, dispute_until, override_reason)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (market_id) DO NOTHING`,
-          [m.id, o.first("a"), o.last("a"), o.first("b"), o.last("b"), o.outcome, end.hash, end.memoSig, disputeUntil, o.flagged ? "tie or missing data" : null],
-        );
-        await pool.query("UPDATE markets SET status = 'proposed' WHERE id = $1", [m.id]);
-        console.log(`[battles] ${m.id} proposed ${o.outcome} (a=${o.a}, b=${o.b}); dispute until ${disputeUntil.toISOString()}`);
+        await propose(m, end, late);
       } else if (m.status === "proposed") {
         const { rows: rr } = await pool.query<{ outcome: "yes" | "no"; dispute_until: Date }>("SELECT outcome, dispute_until FROM resolutions WHERE market_id = $1", [m.id]);
         const r = rr[0];
         if (!r || now < r.dispute_until) continue;
-        const { client } = await resolverClient();
-        const sig = await client.send.resolveMarket(new PublicKey(m.market_pda), r.outcome);
-        await pool.query("UPDATE resolutions SET resolve_sig = $2, finalized_at = now() WHERE market_id = $1", [m.id, sig]);
-        await pool.query("UPDATE markets SET status = 'resolved' WHERE id = $1", [m.id]);
-        console.log(`[battles] ${m.id} resolved ${r.outcome} on-chain: ${sig}`);
+        await resolveOnChain(m, r.outcome);
       }
     } catch (e) {
       console.warn(`[battles] tick failed for ${m.id}: ${(e as Error).message}`);
     }
+  }
+}
+
+/** Only one worker across all API instances: a Postgres advisory lock guards each tick. */
+const LOCK_ID = 7_310_442;
+async function lockedTick() {
+  const db = await pool.connect();
+  try {
+    const { rows } = await db.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_ID]);
+    if (!rows[0].ok) return;
+    try { await tick(); } finally { await db.query("SELECT pg_advisory_unlock($1)", [LOCK_ID]); }
+  } finally {
+    db.release();
   }
 }
 
@@ -181,7 +263,7 @@ export function startWorker(intervalMs = 60_000) {
   const loop = async () => {
     if (running) return;
     running = true;
-    try { await tick(); } finally { running = false; }
+    try { await lockedTick(); } catch (e) { console.warn(`[battles] tick error: ${(e as Error).message}`); } finally { running = false; }
   };
   setInterval(loop, intervalMs);
   loop();

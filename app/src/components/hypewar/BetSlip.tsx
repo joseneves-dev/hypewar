@@ -20,7 +20,7 @@ import { addCost, refreshPositions } from '../../hypewar/usePositions';
 
 const QUICK = [5, 10, 25, 50, 100];
 
-type Chain = { address?: string; account?: MarketAccount | null; refresh?: () => void };
+type Chain = { address?: string; account?: MarketAccount | null; refresh?: () => Promise<MarketAccount | null> | void };
 
 export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
   const [side, setSide] = useState<Side>(initialSide ?? (m.priceA >= 0.5 ? 'a' : 'b'));
@@ -73,7 +73,15 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     setPhase('signing');
     try {
       const market = new PublicKey(chain!.address!);
-      const minOut = quote?.minOut ?? 0;
+      // Re-read reserves right before quoting so minOut reflects the current price.
+      const fresh = (await chain?.refresh?.()) ?? chain?.account ?? null;
+      const q = fresh ? quoteBuy(fresh, side, usdc) : null;
+      if (!q || !(q.minOut > 0)) {
+        setError('Couldn’t get a price quote from Solana — try again in a moment.');
+        setPhase('idle');
+        return;
+      }
+      const minOut = q.minOut;
       const sig = await pmamm.send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.floor(usdc * 1e6), minOut);
       if (publicKey) addCost(publicKey.toBase58(), chain!.address!, side, usdc); // stake for My bets P/L
       finish(sig);
@@ -82,7 +90,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       refreshPositions();
     } catch (err) {
       const msg = (err as Error).message || String(err);
-      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6007|stale/i.test(msg) ? 'Price moved — try again.' : /insufficient|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : `Transaction failed: ${msg.slice(0, 140)}`);
+      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6005|6007|InsufficientOutput|Slippage|stale/i.test(msg) ? 'Price moved — try again.' : /6002|MarketExpired/i.test(msg) ? 'Betting has closed for this battle.' : /insufficient (funds|lamports)|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : `Transaction failed: ${msg.slice(0, 140)}`);
       setPhase('idle');
     }
   };

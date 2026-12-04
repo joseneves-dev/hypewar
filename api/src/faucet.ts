@@ -1,15 +1,23 @@
-// Devnet faucet for judges and testers: 1,000 mUSDC (pm-AMM faucet) + a little
-// SOL for fees from the resolver wallet. One claim per wallet per hour.
+// Devnet faucet for judges and testers: 1,000 mUSDC (pm-AMM faucet) + a little SOL
+// for fees from the resolver wallet.
+// Limits (stored in Postgres, so they survive restarts):
+//   - 1 claim per wallet per hour, 2 per IP per hour, FAUCET_DAILY_CAP claims per day overall
+//   - SOL is only sent while the resolver keeps more than RESOLVER_SOL_FLOOR SOL, because the
+//     resolver pays for memos and market settlement — the faucet must never starve it.
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { pool } from "./db.js";
 import { connection, faucetMusdc, loadResolver } from "./solana.js";
 
 const SOL_DRIP = 0.05 * LAMPORTS_PER_SOL;
-const WINDOW_MS = 60 * 60 * 1000;
-const lastClaim = new Map<string, number>();
+const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 2) * LAMPORTS_PER_SOL;
+const DAILY_CAP = Number(process.env.FAUCET_DAILY_CAP ?? 200);
+const PER_IP_PER_HOUR = 2;
 
 export type FaucetResult = { ok: true; musdc: boolean; sol: boolean; notes: string[] } | { ok: false; status: number; error: string };
 
-export async function claimFaucet(wallet: string): Promise<FaucetResult> {
+let busy = false; // one claim at a time keeps the limit checks race-free in this process
+
+export async function claimFaucet(wallet: string, ip: string | null): Promise<FaucetResult> {
   let pk: PublicKey;
   try {
     pk = new PublicKey(wallet);
@@ -17,38 +25,54 @@ export async function claimFaucet(wallet: string): Promise<FaucetResult> {
   } catch {
     return { ok: false, status: 400, error: "Not a valid wallet address" };
   }
-  const key = pk.toBase58();
-  const prev = lastClaim.get(key);
-  if (prev && Date.now() - prev < WINDOW_MS) {
-    const mins = Math.ceil((WINDOW_MS - (Date.now() - prev)) / 60_000);
-    return { ok: false, status: 429, error: `Already claimed — try again in ${mins} min` };
-  }
-  lastClaim.set(key, Date.now());
+  if (busy) return { ok: false, status: 429, error: "Faucet busy — try again in a few seconds" };
+  busy = true;
+  try {
+    const key = pk.toBase58();
+    const { rows } = await pool.query<{ w: string; i: string; d: string }>(
+      `SELECT
+         count(*) FILTER (WHERE wallet = $1 AND created_at > now() - interval '1 hour') AS w,
+         count(*) FILTER (WHERE ip = $2 AND created_at > now() - interval '1 hour') AS i,
+         count(*) FILTER (WHERE created_at > now() - interval '1 day') AS d
+       FROM faucet_claims WHERE created_at > now() - interval '1 day'`,
+      [key, ip],
+    );
+    const c = rows[0];
+    if (Number(c.w) > 0) return { ok: false, status: 429, error: "This wallet already claimed in the last hour" };
+    if (ip && Number(c.i) >= PER_IP_PER_HOUR) return { ok: false, status: 429, error: "Too many claims from your network — try again later" };
+    if (Number(c.d) >= DAILY_CAP) return { ok: false, status: 429, error: "Faucet daily limit reached — try again tomorrow" };
 
-  const notes: string[] = [];
-  let musdc = false;
-  let sol = false;
-  try {
-    await faucetMusdc(key);
-    musdc = true;
-  } catch (e) {
-    notes.push(`mUSDC: ${(e as Error).message}`);
-  }
-  try {
-    if ((await connection.getBalance(pk)) < SOL_DRIP) {
-      const resolver = await loadResolver();
-      const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: resolver.publicKey, toPubkey: pk, lamports: SOL_DRIP }));
-      await sendAndConfirmTransaction(connection, tx, [resolver], { commitment: "confirmed" });
-      sol = true;
-    } else {
-      notes.push("SOL: wallet already has enough for fees");
+    const notes: string[] = [];
+    let musdc = false;
+    let sol = false;
+    try {
+      await faucetMusdc(key);
+      musdc = true;
+    } catch (e) {
+      console.warn(`[faucet] mUSDC upstream failed: ${(e as Error).message}`);
+      notes.push("mUSDC faucet unavailable right now");
     }
-  } catch (e) {
-    notes.push(`SOL: ${(e as Error).message}`);
+    try {
+      if ((await connection.getBalance(pk)) >= SOL_DRIP) {
+        notes.push("Wallet already has enough SOL for fees");
+      } else {
+        const resolver = await loadResolver();
+        if ((await connection.getBalance(resolver.publicKey)) - SOL_DRIP < SOL_FLOOR) {
+          notes.push("SOL faucet is low — get devnet SOL at faucet.solana.com");
+        } else {
+          const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: resolver.publicKey, toPubkey: pk, lamports: SOL_DRIP }));
+          await sendAndConfirmTransaction(connection, tx, [resolver], { commitment: "confirmed" });
+          sol = true;
+        }
+      }
+    } catch (e) {
+      console.warn(`[faucet] SOL drip failed: ${(e as Error).message}`);
+      notes.push("SOL drip failed — get devnet SOL at faucet.solana.com");
+    }
+    if (!musdc && !sol) return { ok: false, status: 502, error: notes.join(". ") || "Faucet failed" };
+    await pool.query("INSERT INTO faucet_claims (wallet, ip, musdc, sol) VALUES ($1, $2, $3, $4)", [key, ip, musdc, sol]);
+    return { ok: true, musdc, sol, notes };
+  } finally {
+    busy = false;
   }
-  if (!musdc && !sol && notes.every((n) => !n.includes("already has enough"))) {
-    lastClaim.delete(key); // nothing was sent; let them retry
-    return { ok: false, status: 502, error: notes.join("; ") || "Faucet failed" };
-  }
-  return { ok: true, musdc, sol, notes };
 }

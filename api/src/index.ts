@@ -2,14 +2,25 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
-import { createBattle, startWorker, type Metric } from "./battles.js";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { createBattle, setOutcome, startWorker, validateBattle } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 
 const app = new Hono();
+
+/** Constant-time admin token check (compare digests so lengths never leak). */
+function isAdmin(given: string | undefined): boolean {
+  const want = process.env.ADMIN_TOKEN;
+  if (!want || want.length < 16 || !given) return false;
+  const h = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(h(given), h(want));
+}
+let creating = false;
 app.use("*", cors());
 
 app.get("/health", async (c) => {
@@ -48,17 +59,50 @@ app.get("/markets/:id/snapshots", async (c) => {
 });
 
 /** Live Twitch channels right now — to pick battle opponents. */
+let liveCache: { key: string; at: number; data: unknown } | null = null;
 app.get("/twitch/live", async (c) => {
-  const r = await getTopStreams(Number(c.req.query("first") ?? 20), c.req.query("language") || undefined);
-  return c.json(r.body.data.map((s) => ({ login: s.user_login, name: s.user_name, viewers: s.viewer_count, game: s.game_name, since: s.started_at })));
+  const first = Math.min(100, Math.max(1, Math.floor(Number(c.req.query("first") ?? 20)) || 20));
+  const lang = c.req.query("language");
+  const language = lang && /^[a-z]{2}$/.test(lang) ? lang : undefined;
+  const key = first + ":" + (language ?? "");
+  // Cached 60 s so this public endpoint can't burn the Twitch rate limit the worker depends on.
+  if (liveCache && liveCache.key === key && Date.now() - liveCache.at < 60_000) return c.json(liveCache.data);
+  const r = await getTopStreams(first, language);
+  const data = r.body.data.map((s) => ({ login: s.user_login, name: s.user_name, viewers: s.viewer_count, game: s.game_name, since: s.started_at }));
+  liveCache = { key, at: Date.now(), data };
+  return c.json(data);
 });
 
 /** Admin: create a real battle. Header `x-admin-token` must match ADMIN_TOKEN. */
 app.post("/battles", async (c) => {
-  if (!process.env.ADMIN_TOKEN || c.req.header("x-admin-token") !== process.env.ADMIN_TOKEN) return c.json({ error: "forbidden" }, 403);
-  const b = await c.req.json<{ a: string; b: string; metric?: Metric; minutes?: number; liquidity?: number }>();
+  if (!isAdmin(c.req.header("x-admin-token"))) return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json().catch(() => ({}));
+  let input;
   try {
-    return c.json(await createBattle({ a: b.a, b: b.b, metric: b.metric ?? "peak_viewers", minutes: b.minutes ?? 60, liquidity: b.liquidity }));
+    input = validateBattle(body);
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 400);
+  }
+  if (creating) return c.json({ error: "another battle is being created — retry in a few seconds" }, 429);
+  creating = true;
+  try {
+    return c.json(await createBattle(input));
+  } catch (e) {
+    console.warn(`[api] create battle failed: ${(e as Error).message}`);
+    return c.json({ error: "Could not create the battle (channel not found or chain error) — see API logs" }, 400);
+  } finally {
+    creating = false;
+  }
+});
+
+/** Admin: decide a battle in 'review' (tie / missing data) or override during the dispute window. */
+app.post("/battles/:id/outcome", async (c) => {
+  if (!isAdmin(c.req.header("x-admin-token"))) return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json<{ outcome?: string; reason?: string }>().catch(() => ({}) as { outcome?: string; reason?: string });
+  if (body.outcome !== "yes" && body.outcome !== "no") return c.json({ error: "outcome must be yes or no" }, 400);
+  try {
+    await setOutcome(c.req.param("id"), body.outcome, (body.reason ?? "admin decision").slice(0, 200));
+    return c.json({ ok: true, note: "resolves on-chain at the next worker tick" });
   } catch (e) {
     return c.json({ error: (e as Error).message }, 400);
   }
@@ -67,7 +111,10 @@ app.post("/battles", async (c) => {
 app.post("/faucet", async (c) => {
   const body = await c.req.json<{ wallet?: string }>().catch(() => ({}) as { wallet?: string });
   if (!body.wallet) return c.json({ error: "wallet is required" }, 400);
-  const r = await claimFaucet(body.wallet);
+  // Behind a proxy (Railway, Vercel) the client IP is the first x-forwarded-for entry.
+  const fwd = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+  const ip = fwd || (() => { try { return getConnInfo(c).remote.address ?? null; } catch { return null; } })();
+  const r = await claimFaucet(body.wallet, ip);
   if (!r.ok) return c.json({ error: r.error }, r.status as 400 | 429 | 502);
   return c.json(r);
 });
