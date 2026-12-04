@@ -123,4 +123,4 @@ Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_view
   `RESOLVER_KEYPAIR`, `TRUST_PROXY=railway`, `CORS_ORIGINS=https://hypewar.fun`.
 - **App (Vercel):** root `app/`, `NEXT_PUBLIC_API_URL=https://api.hypewar.fun`, `NEXT_PUBLIC_SOLANA_RPC_URL`.
 
-The original planning docs are in [`docs/`](docs/) (historical — the build evolved from them).
+Product vision and goals: [`docs/VISION.md`](docs/VISION.md). The original planning docs in [`docs/`](docs/) are historical — the build evolved from them.
