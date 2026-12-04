@@ -9,7 +9,7 @@ import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
 import { connection, resolverClient } from "./solana.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
-import { fairProbability, type ModelPoint } from "./model.js";
+import { fairProbability, normCdf, type ModelPoint } from "./model.js";
 
 export type Metric = "peak_viewers" | "follower_gain";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
@@ -49,7 +49,8 @@ export async function seedPriceBps(metric: Metric, loginA: string, loginB: strin
   // Time-aware fair odds (same model as the live "Model odds"), clamped 20–80% so the market opens with real doubt.
   const now = Date.now();
   const m = fairProbability([{ t: now, a, b }], "peak_viewers", now + battleSecs * 1000, now);
-  const p = m ? m.p : 0.5;
+  // One reading is thin evidence: widen the prior 2.5x (≈5%/√min) before pricing the open.
+  const p = m ? normCdf(m.expectedLead / (m.sigma * 2.5 * Math.sqrt(Math.max(1, m.tLeftSec)))) : 0.5;
   return Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
 }
 
@@ -162,9 +163,9 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
       return null;
     });
   }
-  for (const side of ["a", "b"] as const) {
-    await pool.query("INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,$2,$3,$4,$5,$6,$7)", [m.id, side, values[side], t, rawPath, hash, memoSig]);
-  }
+  await pool.query(
+    "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$4,$5,$6,$7), ($1,'b',$3,$4,$5,$6,$7)",
+    [m.id, values.a, values.b, t, rawPath, hash, memoSig]);
   return { values, hash, rawPath, memoSig };
 }
 
@@ -234,7 +235,7 @@ async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
   }
   await pool.query("UPDATE resolutions SET resolve_sig = COALESCE($2, resolve_sig), finalized_at = now() WHERE market_id = $1", [m.id, sig]);
   await pool.query("UPDATE markets SET status = 'resolved' WHERE id = $1", [m.id]);
-  console.log(`[battles] ${m.id} resolved ${outcome} on-chain${sig ? `: ${sig}` : " (was already resolved)"}`);
+  console.log(`[battles] ${m.id} resolved on-chain${sig ? `: ${sig}` : " (was already resolved)"}`);
 }
 
 /** Admin decision for a battle in 'review' (or override during the dispute window). */
@@ -243,6 +244,7 @@ export async function setOutcome(marketId: string, outcome: "yes" | "no", reason
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
+    await db.query("SET LOCAL lock_timeout = '15s'");
     // Same key as the worker's lock: waits for a running tick, so it can't race resolveOnChain.
     await db.query("SELECT pg_advisory_xact_lock($1)", [LOCK_ID]);
     const r = await db.query(
@@ -302,9 +304,11 @@ async function lockedTick() {
   try {
     const { rows } = await db.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_ID]);
     if (!rows[0].ok) return;
+    const slow = setTimeout(() => console.warn(`[battles] tick still running after ${TICK_TIMEOUT_MS / 60_000} min`), TICK_TIMEOUT_MS);
     try {
-      await Promise.race([tick(), new Promise((_, rej) => setTimeout(() => rej(new Error("tick timed out")), TICK_TIMEOUT_MS))]);
+      await tick(); // the lock is held until the work really finishes (no overlapping ticks)
     } finally {
+      clearTimeout(slow);
       await db.query("SELECT pg_advisory_unlock($1)", [LOCK_ID]).catch((e) => { broken = e; });
     }
   } finally {

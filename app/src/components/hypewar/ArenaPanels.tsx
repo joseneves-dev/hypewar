@@ -7,7 +7,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { ApexChart } from '../charts/ApexChart';
 import type { Market, Trade } from '../../hypewar/types';
-import { PLATFORM, compact, shortAddr, usd } from '../../hypewar/format';
+import { PLATFORM, compact, shortAddr, usd, scoreOf } from '../../hypewar/format';
 import { IconCheck, IconClock, IconCoins, IconExternal, IconFile, IconFlame, IconShield, IconUsers } from '../../hypewar/icons';
 import {
   FanAvatar, IconBlocks, IconBroadcast, IconChevronDown, IconHash, IconScale, ago, hypeScore, hypeTier, outcomeLabel,
@@ -25,7 +25,9 @@ export function RaceChart({ m }: { m: Market }) {
   const themeKey = useThemeKey();
   const cols = useResolvedColors([m.a.color, m.b?.color ?? m.a.color, 'var(--ax-warning-500)'], themeKey);
   const last = m.series[m.series.length - 1];
-  const gap = last && m.b ? last.a - (last.b ?? 0) : null;
+  const sa = scoreOf(m, 'a');
+  const sb = scoreOf(m, 'b');
+  const gap = last && m.b && sa !== null && sb !== null ? sa - sb : null; // peak battles: gap between peaks
   const leader = gap === null ? null : gap >= 0 ? m.a : m.b!;
   const span = m.series.length > 1 ? m.series[m.series.length - 1].t - m.series[0].t : 0;
 
@@ -161,15 +163,15 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
     },
     {
       title: 'Start snapshot hashed',
-      sub: start ? <span className="hx-hash ax-num">sha256 {start.sha256}{start.memoSig && <> · <a href={explorer('tx', start.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">memo <IconExternal size={12} /></a></>}</span> : `${fmtDate(m.startTs)}`,
+      sub: start ? <span className="hx-hash ax-num">sha256 {start.sha256}{start.memoSig && <> · <a href={explorer('tx', start.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">memo <IconExternal size={12} /></a></>}{start.file && <> · <a href={start.file} target="_blank" rel="noreferrer" className="hx-hashlink">raw data <IconExternal size={12} /></a></>}</span> : `${fmtDate(m.startTs)}`,
       state: start || (m.status !== 'upcoming' && m.series.length) ? 'done' : 'todo', icon: <IconHash size={14} />,
     },
     {
       title: 'End snapshot hashed',
-      sub: end ? <span className="hx-hash ax-num">sha256 {end.sha256}{end.memoSig && <> · <a href={explorer('tx', end.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">memo <IconExternal size={12} /></a></>}</span> : `At ${fmtDate(m.endTs)}`,
+      sub: end ? <span className="hx-hash ax-num">sha256 {end.sha256}{end.memoSig && <> · <a href={explorer('tx', end.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">memo <IconExternal size={12} /></a></>}{end.file && <> · <a href={end.file} target="_blank" rel="noreferrer" className="hx-hashlink">raw data <IconExternal size={12} /></a></>}</span> : `At ${fmtDate(m.endTs)}`,
       state: end || settled ? 'done' : m.status === 'live' ? 'next' : 'todo', icon: <IconHash size={14} />,
     },
-    { title: '1-hour dispute window', sub: 'Anyone can challenge with the public data', state: settled ? 'done' : ended ? 'next' : 'todo', icon: <IconScale size={14} /> },
+    { title: 'Dispute window', sub: 'Anyone can challenge with the public data before payout', state: settled ? 'done' : ended ? 'next' : 'todo', icon: <IconScale size={14} /> },
     { title: 'Winners paid', sub: '1 mUSDC per winning share, claim any time', state: settled ? 'done' : 'todo', icon: <IconCoins size={14} /> },
   ];
 
@@ -209,7 +211,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           <dt>Source</dt><dd>{sourceName(m)} (official)</dd>
           <dt>Tie / missing data</dt><dd>Goes to review — an admin decides and the reason is shown</dd><dt>Last 10%</dt><dd>No new bets (the on-chain market closes at 90%)</dd>
           <dt>Dispute window</dt><dd>After the end snapshot, before payout</dd>
-          <dt>Creators</dt><dd>{m.affiliated ? 'Opted in — verified via bio code' : 'Not affiliated — demo on public numbers'}</dd>
+          <dt>Creators</dt><dd>{m.affiliated ? 'Opted in — verified via bio code' : m.real ? 'Not affiliated — real public Twitch numbers' : 'Fictional demo — not tradable'}</dd>
         </dl>
       )}
     </section>

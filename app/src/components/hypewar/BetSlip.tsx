@@ -46,7 +46,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const fee = usdc * SWAP_FEE;
   const now = useNow(5_000);
   const finalStretch = m.status === 'live' && now !== null && !isBettingOpen(m, now);
-  const open = m.status === 'live' && !finalStretch;
+  const demo = !m.real; // fictional battles are display-only
+  const open = m.status === 'live' && !finalStretch && !demo;
   const col = sideColor(m, side);
   const closeToast = useCallback(() => setToast(false), []);
   const short = real && connected && balance !== null && usdc > balance;
@@ -118,7 +119,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <span className="hx-slip__eyebrow">Bet slip</span>
           <h2 className="hx-slip__title">{phase === 'done' ? 'You’re in!' : 'Who you got?'}</h2>
         </span>
-        <span className="hx-chip-mono" title={real ? `Real pm-AMM market ${chain?.address}` : 'Demo battle — simulated ticket'}>{real ? 'pm-AMM · devnet · live' : 'demo · simulated'}</span>
+        <span className="hx-chip-mono" title={real ? `Real pm-AMM market ${chain?.address}` : 'Demo battle — simulated ticket'}>{real && !demo ? 'pm-AMM · devnet · live' : 'demo · display only'}</span>
       </div>
 
       {phase === 'done' && ticket ? (
@@ -182,23 +183,33 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             </div>
           </div>
 
-          <div className="hx-win" aria-live="polite">
+          <div className="hx-win">
             <span className="hx-win__cap">Win</span>
             <b className="hx-win__val ax-num">{usd(shares)}</b>
             <span className="hx-win__sub">
-              {usdc > 0 ? <>+{usd(Math.max(0, profit))} profit if <b>{outcomeLabel(m, side)}</b> takes it</> : 'Enter a stake to see your payout'}
+              {usdc > 0 ? <>+{usd(Math.max(0, profit))} profit if <b>{outcomeLabel(m, side)}</b> takes it · <b className="ax-num">{(shares / usdc).toFixed(2)}x</b> your stake</> : 'Enter a stake to see your payout'}
             </span>
           </div>
 
           <dl className="hx-fine" id="hx-amount-help">
-            <dt>Price</dt><dd className="ax-num">{pct(price)}</dd>
+            <dt>Price now</dt><dd className="ax-num">{pct(price)}</dd>
+            {usdc > 0 && shares > 0 && (
+              <>
+                <dt>Your avg price</dt><dd className="ax-num">{pct((usdc * (1 - SWAP_FEE)) / shares)}</dd>
+              </>
+            )}
             <dt>Fee (2%)</dt><dd className="ax-num">{usd(fee)}</dd>
             <dt>Shares</dt><dd className="ax-num">{shares.toFixed(2)}</dd>
           </dl>
+          {usdc > 0 && shares > 0 && (usdc * (1 - SWAP_FEE)) / shares - price > 0.05 && (
+            <p className="hx-slip__disclaimer" role="note" style={{ color: 'var(--ax-warning-500)' }}>
+              Big bet for this pool: your stake moves the odds from {pct(price)} to about {pct((usdc * (1 - SWAP_FEE)) / shares)} on average. Smaller bets get a better price.
+            </p>
+          )}
 
           <button type="submit" className={`hx-cta${phase === 'signing' ? ' is-busy' : ''}`} disabled={!open || usdc <= 0 || phase !== 'idle'} aria-busy={phase === 'signing'}>
             {!open ? (
-              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — betting closed' : 'Betting closed'}</>
+              <><IconLock size={18} /> {demo ? 'Demo battle — not tradable' : m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — betting closed' : 'Betting closed'}</>
             ) : phase === 'signing' ? (
               <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Confirm in wallet…</>
             ) : real && !connected ? (

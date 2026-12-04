@@ -60,3 +60,18 @@ export function sideLabel(m: Market, side: Side): string {
 export const CUTOFF_SHARE = 0.1;
 export const bettingClosesAt = (m: Market) => m.endTs - Math.max(60_000, (m.endTs - m.startTs) * CUTOFF_SHARE);
 export const isBettingOpen = (m: Market, now: number) => m.status === 'live' && now < bettingClosesAt(m);
+
+/** Peak-viewer battles are decided by each side's highest reading, not the latest one. */
+export const isPeak = (m: Market) => /peak/i.test(m.metric);
+
+/**
+ * The number that decides the battle for one side: the peak so far for peak-viewer
+ * battles (readings up to 2 min after the end, same rule as the settlement), otherwise
+ * the latest reading.
+ */
+export function scoreOf(m: Market, side: Side): number | null {
+  const pts = m.series.filter((p) => p.t <= m.endTs + 120_000);
+  const val = (p: { a: number; b?: number }) => (side === 'a' ? p.a : p.b ?? 0);
+  if (!pts.length) return null;
+  return isPeak(m) ? Math.max(...pts.map(val)) : val(pts[pts.length - 1]);
+}

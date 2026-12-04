@@ -55,7 +55,7 @@ export interface Market {
   model?: { p: number; lead: number; tLeftSec: number } | null; // time-aware fair odds for side A (API)
   winner?: Side; // settled markets
   marketPda?: string;
-  evidence?: { label: string; sha256: string; memoSig?: string; t: number }[];
+  evidence?: { label: string; sha256: string; memoSig?: string; t: number; file?: string }[];
 }
 
 export interface Position {

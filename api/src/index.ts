@@ -8,6 +8,7 @@ import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { EVIDENCE_DIR, createBattle, modelFor, setOutcome, startWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 import { pricesFor } from "./prices.js";
@@ -140,7 +141,7 @@ app.post("/faucet", async (c) => {
   // otherwise the socket address (client-supplied headers are ignored, so they can't be spoofed).
   const proxy = process.env.TRUST_PROXY;
   const socketIp = () => { try { return getConnInfo(c).remote.address ?? null; } catch { return null; } };
-  const ip = proxy === "railway" ? c.req.header("x-real-ip") ?? socketIp()
+  const ip = proxy === "railway" ? c.req.header("x-real-ip") || socketIp()
     : proxy === "1" ? c.req.header("x-forwarded-for")?.split(",").pop()?.trim() || socketIp()
     : socketIp();
   const r = await claimFaucet(body.wallet, ip);
@@ -151,6 +152,8 @@ app.post("/faucet", async (c) => {
 // Raw API responses kept as public evidence (their sha256 is posted on Solana).
 app.use("/evidence/*", serveStatic({ root: EVIDENCE_DIR, rewriteRequestPath: (p) => p.replace(/^\/evidence/, "") }));
 
+mkdirSync(EVIDENCE_DIR, { recursive: true });
+if (process.env.NODE_ENV === "production" && !process.env.TRUST_PROXY) console.warn("[api] TRUST_PROXY is not set: behind a proxy every faucet user shares one IP limit");
 await migrate();
 serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {
   console.log(`[api] listening on :${info.port}`);

@@ -29,10 +29,11 @@ export function normCdf(z: number): number {
 
 /** Prior volatility (per √s) when there isn't enough data: ~2%/√min of the audience for viewers. */
 function priorSigma(metric: ModelMetric, scale: number): number {
-  return metric === "peak_viewers" ? (Math.max(50, scale) * 0.02) / Math.sqrt(60) : Math.max(1, scale * 0.0005) / Math.sqrt(60);
+  return metric === "peak_viewers" ? (Math.max(50, scale) * 0.02) / Math.sqrt(60) : Math.max(1, scale * 0.25) / Math.sqrt(60);
 }
 
 export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs: number, nowMs = Date.now()): ModelResult | null {
+  if (!Number.isFinite(endMs) || !Number.isFinite(nowMs)) return null;
   const pts = [...series].filter((p) => Number.isFinite(p.a) && Number.isFinite(p.b)).sort((x, y) => x.t - y.t);
   if (!pts.length) return null;
   const last = pts[pts.length - 1];
@@ -54,11 +55,12 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
   const incs: number[] = [];
   for (let i = 1; i < pts.length; i++) {
     const dt = (pts[i].t - pts[i - 1].t) / 1000;
-    if (dt <= 0) continue;
+    if (dt < 20) continue;
     const dd = (pts[i].a - pts[i].b) - (pts[i - 1].a - pts[i - 1].b);
     incs.push(dd / Math.sqrt(dt));
   }
-  const scale = (last.a + last.b) / 2;
+  // Viewers: audience size. Follower gain: size of the gains so far (totals would swamp them).
+  const scale = metric === "peak_viewers" ? (last.a + last.b) / 2 : Math.max(10, Math.abs(last.a - first.a), Math.abs(last.b - first.b));
   let sigma = priorSigma(metric, scale);
   if (incs.length >= 3) {
     const mean = incs.reduce((s, x) => s + x, 0) / incs.length;

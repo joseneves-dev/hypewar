@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
 import { CREATORS, MARKETS, RECENT_WINS, TOP_PREDICTORS } from '../../hypewar/mock';
-import { PLATFORM, compact, multiplier, pct, usd } from '../../hypewar/format';
+import { PLATFORM, compact, multiplier, pct, usd, scoreOf } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainMarket } from '../../hypewar/useChainMarket';
@@ -254,7 +254,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
   const renderSide = (side: Side) => {
     const c = side === 'a' ? m.a : m.b!;
     const p = side === 'a' ? m.priceA : 1 - m.priceA;
-    const metricNow = last ? (side === 'a' ? last.a : last.b) : undefined;
+    const metricNow = scoreOf(m, side) ?? undefined;
     return (
       <div className={`hw-hero__side hw-hero__side--${side}`} style={{ '--hw-c': c.color } as CSSProperties}>
         <CreatorAvatar c={c} size={112} ring="platform" glow />

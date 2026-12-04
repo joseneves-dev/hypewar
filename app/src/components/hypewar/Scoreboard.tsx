@@ -8,7 +8,7 @@
  */
 import type { CSSProperties } from 'react';
 import type { Market, Side } from '../../hypewar/types';
-import { KIND_LABEL, PLATFORM, compact, multiplier, pct } from '../../hypewar/format';
+import { KIND_LABEL, PLATFORM, compact, multiplier, pct, isPeak, scoreOf } from '../../hypewar/format';
 import { IconFlame, IconTrophy } from '../../hypewar/icons';
 import { CreatorName, NotAffiliated, PlatformBadge } from './Bits';
 import {
@@ -42,7 +42,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
           {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status}</span>}
           <span className="hx-tag">{KIND_LABEL[m.kind]}</span>
           <PlatformBadge platform={m.platform} />
-          {!m.affiliated && <NotAffiliated />}
+          {!m.affiliated && <NotAffiliated real={m.real} />}
         </span>
         <span className="hx-arena__metric">{m.metric}</span>
       </header>
@@ -91,11 +91,12 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
   const s = m.series;
   const first = s[0];
   const last = s[s.length - 1];
-  const raw = last ? (side === 'a' ? last.a : (last.b ?? 0)) : 0;
+  // Peak battles show each side's peak (what decides the result), others the latest reading.
+  const raw = scoreOf(m, side) ?? 0;
   const base = first ? (side === 'a' ? first.a : (first.b ?? 0)) : 0;
   const liveVal = useLiveTicker(raw, m.status === 'live' && !m.real, side === 'a' ? 3 : 7); // real battles show the real number
   const shown = useCountUp(liveVal);
-  const other = last ? (side === 'a' ? (last.b ?? 0) : last.a) : 0;
+  const other = scoreOf(m, side === 'a' ? 'b' : 'a') ?? 0;
   const leading = !!last && raw > other;
   const won = m.winner === side;
   const lost = m.winner !== undefined && !won;
@@ -109,7 +110,7 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
       <span className="hx-fighter__num ax-num" aria-label={`${c.displayName}: ${fmt(raw)} ${m.metricUnit}`}>
         {last ? (pctMetric ? shown.toFixed(0) : fmt(shown)) : '—'}
       </span>
-      <span className="hx-fighter__unit">{m.metricUnit}</span>
+      <span className="hx-fighter__unit">{isPeak(m) ? `peak ${m.metricUnit}` : m.metricUnit}</span>
       <span className="hx-fighter__chips">
         {last && (
           <span className={`hx-delta ${change >= 0 ? 'is-up' : 'is-down'}`}>

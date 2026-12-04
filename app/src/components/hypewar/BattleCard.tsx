@@ -92,7 +92,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
                   <span className="ax-num">{multiplier(Math.min(m.priceA, 1 - m.priceA)).toFixed(2)}x</span>
                 </span>
               )}
-              {!small && !m.affiliated && <NotAffiliated />}
+              {!small && !m.affiliated && <NotAffiliated real={m.real} />}
               <PlatformBadge platform={m.platform} />
             </span>
           </div>
