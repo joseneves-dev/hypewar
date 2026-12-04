@@ -52,6 +52,7 @@ export interface Market {
   trades: Trade[];
   affiliated: boolean; // all creators opted in
   real?: boolean; // backed by live Twitch data + a pm-AMM market (from the API)
+  model?: { p: number; lead: number; tLeftSec: number } | null; // time-aware fair odds for side A (API)
   winner?: Side; // settled markets
   marketPda?: string;
   evidence?: { label: string; sha256: string; memoSig?: string; t: number }[];

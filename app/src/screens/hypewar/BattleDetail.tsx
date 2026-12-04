@@ -11,6 +11,7 @@ import { marketById } from '../../hypewar/mock';
 import { useNow } from '../../hypewar/useNow';
 import { useChainMarket } from '../../hypewar/useChainMarket';
 import { useRealBattle } from '../../hypewar/realBattles';
+import { ModelOdds } from '../../components/hypewar/ModelOdds';
 import type { Market, Side, Trade } from '../../hypewar/types';
 
 export function BattleDetail({ id }: { id: string }) {
@@ -54,6 +55,7 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
           <div className="hx-o-feed"><HypeFeed m={m} now={now} extra={mine} /></div>
         </div>
         <aside className="hx-arena-grid__side" aria-label="Bet and settlement">
+          <ModelOdds m={m} now={now} />
           <div className="hx-o-slip"><BetSlip m={m} onPlaced={onPlaced} initialSide={initialSide} chain={chain} /></div>
           <div className="hx-o-hype"><HypeMeter m={m} /></div>
           <div className="hx-o-trust"><TrustPanel m={m} now={now} /></div>

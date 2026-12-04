@@ -8,7 +8,7 @@ import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { createBattle, setOutcome, startWorker, validateBattle } from "./battles.js";
+import { createBattle, modelFor, setOutcome, startWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 
 const app = new Hono();
@@ -35,6 +35,8 @@ app.get("/battles", async (c) => {
       (SELECT json_object_agg(side, value) FROM (SELECT DISTINCT ON (side) side, value FROM snapshots s WHERE s.market_id = m.id ORDER BY side, taken_at DESC) x) AS latest
     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
     WHERE m.market_pda IS NOT NULL ORDER BY m.created_at DESC LIMIT 50`);
+  // Live model odds for battles still running (cheap: a few hundred rows each).
+  for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts }).catch(() => null);
   return c.json(rows);
 });
 
@@ -47,7 +49,8 @@ app.get("/battles/:id", async (c) => {
   if (!rows[0]) return c.json({ error: "not found" }, 404);
   const { rows: snaps } = await pool.query(
     "SELECT side, value, taken_at, raw_path, sha256, memo_sig FROM snapshots WHERE market_id = $1 ORDER BY taken_at", [rows[0].id]);
-  return c.json({ ...rows[0], snapshots: snaps });
+  const model = await modelFor({ id: rows[0].id, metric: rows[0].metric as Metric, end_ts: rows[0].end_ts }).catch(() => null);
+  return c.json({ ...rows[0], snapshots: snaps, model });
 });
 
 app.get("/markets/:id/snapshots", async (c) => {

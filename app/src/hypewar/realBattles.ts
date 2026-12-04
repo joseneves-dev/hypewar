@@ -16,6 +16,7 @@ interface ApiBattle {
   side_a: ApiSide; side_b: ApiSide; start_ts: string; end_ts: string; status: string;
   outcome: 'yes' | 'no' | null; dispute_until: string | null; end_memo_sig: string | null; resolve_sig: string | null;
   override_reason: string | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
+  model?: { p: number; lead: number; tLeftSec: number } | null;
 }
 
 const COLORS = ['var(--ax-viz-violet)', 'var(--ax-viz-cyan)'];
@@ -58,6 +59,7 @@ function toMarket(b: ApiBattle): Market {
     trades: [],
     affiliated: false,
     real: true,
+    model: b.model ?? null,
     winner: b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined,
     marketPda: b.market_pda,
     evidence: [

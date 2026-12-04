@@ -9,6 +9,7 @@ import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
 import { connection, resolverClient } from "./solana.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
+import { fairProbability, type ModelPoint } from "./model.js";
 
 export type Metric = "peak_viewers" | "follower_gain";
 export const EVIDENCE_DIR = path.resolve("evidence");
@@ -35,15 +36,33 @@ export async function postMemo(text: string): Promise<string> {
  * 20% toward even (the peak can still change) and clamped to 15–85%. Follower gain
  * starts at 0 for both sides, so it opens at 50%.
  */
-export async function seedPriceBps(metric: Metric, loginA: string, loginB: string): Promise<number> {
-  if (metric !== "peak_viewers") return 5000;
+export async function seedPriceBps(metric: Metric, loginA: string, loginB: string, battleSecs = 3600): Promise<number> {
+  if (metric !== "peak_viewers") return 5000; // follower gains both start at 0
   const r = await getStreams([loginA, loginB]).catch(() => null);
   const v = (l: string) => r?.body.data.find((s) => s.user_login === l)?.viewer_count ?? 0;
   const a = v(loginA);
   const b = v(loginB);
   if (a + b === 0) return 5000;
-  const p = 0.5 + (a / (a + b) - 0.5) * 0.8;
-  return Math.round(Math.min(0.85, Math.max(0.15, p)) * 10_000);
+  // Time-aware fair odds (same model as the live "Model odds"), clamped 20–80% so the market opens with real doubt.
+  const now = Date.now();
+  const m = fairProbability([{ t: now, a, b }], "peak_viewers", now + battleSecs * 1000, now);
+  const p = m ? m.p : 0.5;
+  return Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
+}
+
+/** Live model odds for a battle from its snapshots (null before the first reading). */
+export async function modelFor(m: { id: string; metric: Metric; end_ts: Date }) {
+  const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
+    "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
+    [m.id, new Date(m.end_ts.getTime() + 120_000)]);
+  const byT = new Map<number, ModelPoint>();
+  for (const r of rows) {
+    const t = r.taken_at.getTime();
+    const p = byT.get(t) ?? { t, a: 0, b: 0 };
+    if (r.side === "a") p.a = Number(r.value); else p.b = Number(r.value);
+    byT.set(t, p);
+  }
+  return fairProbability([...byT.values()], m.metric, m.end_ts.getTime());
 }
 
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
@@ -80,7 +99,7 @@ export async function createBattle(input: { a: string; b: string; metric: Metric
 
   const { client } = await resolverClient();
   const label = opts.metric === "peak_viewers" ? "peak" : "followers";
-  const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub.login));
+  const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub.login, Math.round(opts.minutes * 60)));
   const battleSecs = Math.round(opts.minutes * 60);
   const start = new Date();
   const res = await client.send.createMarket({

@@ -1,0 +1,69 @@
+'use client';
+/*
+ * "Model odds vs Crowd odds": the time-aware fair probability from live data
+ * (src/hypewar/model.ts) next to the pm-AMM price the crowd is paying.
+ * Real battles get the model from the API; demo battles compute it locally.
+ */
+import { useMemo, type CSSProperties } from 'react';
+import type { Market } from '../../hypewar/types';
+import { fairProbability, type ModelMetric } from '../../hypewar/model';
+import { pct, sideLabel } from '../../hypewar/format';
+import { IconInfo } from '../../hypewar/icons';
+
+const metricOf = (m: Market): ModelMetric => (/peak|viewers/i.test(m.metric) ? 'peak_viewers' : 'follower_gain');
+
+/** Model probability for side A, or null when there's no data / not a head-to-head battle. */
+export function useModelOdds(m: Market, now: number | null): number | null {
+  return useMemo(() => {
+    if (!m.b || m.status !== 'live') return null;
+    if (m.real) return m.model?.p ?? null;
+    if (!m.series.length || now === null) return null;
+    const pts = m.series.map((p) => ({ t: p.t, a: p.a, b: p.b ?? 0 }));
+    // Demo series are anchored to the hour; shift them so the last reading is "now".
+    const shift = now - pts[pts.length - 1].t;
+    return fairProbability(pts.map((p) => ({ ...p, t: p.t + Math.min(0, shift) })), metricOf(m), m.endTs, now)?.p ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [m.id, m.real, m.model?.p, m.series.length, m.status, m.endTs, now === null ? 0 : Math.floor(now / 30_000)]);
+}
+
+export function ModelOdds({ m, now }: { m: Market; now: number | null }) {
+  const model = useModelOdds(m, now);
+  if (model === null || !m.b) return null;
+  const crowd = m.priceA;
+  const edge = model - crowd; // >0: model likes A more than the crowd does
+  const fav: 'a' | 'b' = edge > 0 ? 'a' : 'b';
+  const big = Math.abs(edge) >= 0.08;
+  const row = (label: string, p: number, tone: string) => (
+    <div style={{ display: 'grid', gridTemplateColumns: '88px 1fr 48px', alignItems: 'center', gap: 10 }}>
+      <span style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)', fontWeight: 600 }}>{label}</span>
+      <span aria-hidden="true" style={{ height: 8, borderRadius: 999, background: 'var(--ax-surface-subtle)', overflow: 'hidden', display: 'flex' }}>
+        <span style={{ width: `${p * 100}%`, background: m.a.color }} />
+        <span style={{ flex: 1, background: m.b!.color, opacity: 0.85 }} />
+      </span>
+      <b className="ax-num" style={{ fontFamily: 'var(--ax-font-mono)', textAlign: 'end', color: tone }}>{pct(p)}</b>
+    </div>
+  );
+  return (
+    <section className="ax-card" role="region" aria-label="Model odds versus crowd odds" style={{ margin: 0 } as CSSProperties}>
+      <div className="ax-card__body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-3)' }}>
+        <div className="ax-cluster" style={{ justifyContent: 'space-between' }}>
+          <span style={{ fontWeight: 700, color: 'var(--ax-text-strong)' }}>Model vs crowd</span>
+          <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill" title="Win chance for the left side">{sideLabel(m, 'a')}</span>
+        </div>
+        {row('Model', model, 'var(--ax-text-strong)')}
+        {row('Crowd', crowd, 'var(--ax-text-muted)')}
+        <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
+          {big
+            ? <>The model rates <b>{sideLabel(m, fav)}</b> {Math.round(Math.abs(edge) * 100)} points higher than the crowd.</>
+            : <>Crowd and model agree within {Math.max(1, Math.round(Math.abs(edge) * 100))} points.</>}
+        </p>
+        <p style={{ margin: 0, display: 'flex', gap: 6, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
+          <IconInfo size={14} style={{ flex: 'none', marginTop: 1 }} />
+          Model = current lead, how much the gap usually moves, and time left (P = Φ(lead ÷ σ√t)). Not advice — just maths.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+export default ModelOdds;
