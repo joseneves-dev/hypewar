@@ -115,11 +115,11 @@ export const metadata: Metadata = {
   // `default` covers routes that supply no title of their own; `template` wraps
   // the bare page name each route exports via metadataForSlug().
   title: {
-    default: 'Vireo · Next.js',
-    template: '%s · Vireo',
+    default: 'Hypewar — creator battles on Solana',
+    template: '%s · Hypewar',
   },
   description:
-    'Vireo — premium multipurpose admin & dashboard template with an Aurora glass interface, 17 dashboards, 8 web apps and a full eCommerce suite.',
+    'Hypewar — prediction markets on creator battles. Back your streamer, settle on-chain with public evidence. Who will outhype who?',
   icons: { icon: '/favicon.svg' },
 };
 

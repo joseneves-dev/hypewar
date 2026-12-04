@@ -162,11 +162,12 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
     <aside className="ax-sidebar" role="navigation" aria-label="Primary" ref={rootRef}>
       {/* ===== BRAND ===== */}
       <div className="ax-sidebar__brand">
-        <Link className="ax-sidebar__logo" href="/" aria-label="Vireo home">
+        <Link className="ax-sidebar__logo" href="/" aria-label="Hypewar home">
           <span className="ax-sidebar__mark" aria-hidden="true">
-            <svg className="ax-icon" viewBox="0 0 32 32" width={24} height={24} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="axmk0" x1={4} y1={4} x2={28} y2={28} gradientUnits="userSpaceOnUse"><stop stopColor="#2BC4B0" /><stop offset="0.55" stopColor="#1E9E96" /><stop offset="1" stopColor="#6D5CF0" /></linearGradient></defs><path d="M4 4 H16 A12 12 0 0 1 28 16 V28 A0 0 0 0 1 28 28 H16 A12 12 0 0 1 4 16 V4 Z" fill="url(#axmk0)" stroke="none" /><circle cx="20.5" cy="11.5" r="2.6" fill="#0A0C11" fillOpacity="0.92" stroke="none" /></svg>
+            {/* Hypewar mark: two opposing chevrons meeting in a spark */}
+            <svg className="ax-icon" viewBox="0 0 32 32" width={24} height={24} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="hwmk0" x1={2} y1={4} x2={30} y2={28} gradientUnits="userSpaceOnUse"><stop stopColor="#8B5CF6" /><stop offset="0.5" stopColor="#EC4899" /><stop offset="1" stopColor="#F59E0B" /></linearGradient></defs><rect x={2} y={2} width={28} height={28} rx={9} fill="url(#hwmk0)" /><path d="M8 10l6 6l-6 6" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" /><path d="M24 10l-6 6l6 6" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" /><circle cx={16} cy={16} r={1.6} fill="#fff" /></svg>
           </span>
-          <span className="ax-sidebar__wordmark">VIREO</span>
+          <span className="ax-sidebar__wordmark">HYPEWAR</span>
         </Link>
       </div>
 
@@ -251,6 +252,8 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
 function sectionLabel(s: string): string {
   // Manifest sections are upper-case; reference renders them title-ish.
   const map: Record<string, string> = {
+    PLAY: 'Play',
+    CREATORS: 'Creators',
     MAIN: 'Main',
     APPLICATIONS: 'Applications',
     MODULES: 'Modules',

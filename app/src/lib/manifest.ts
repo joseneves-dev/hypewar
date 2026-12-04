@@ -88,7 +88,7 @@ export const manifest: ManifestIndex = index(raw as RawManifest);
 export function sections(): string[] {
   const seen: string[] = [];
   for (const n of manifest.childrenOf('__root__')) {
-    if (n.section && !seen.includes(n.section)) seen.push(n.section);
+    if (n.inMenu && n.section && !seen.includes(n.section)) seen.push(n.section);
   }
   return seen;
 }
@@ -104,11 +104,11 @@ export function groupsInSection(section: string): NavNode[] {
  */
 export function slugFromPath(pathname: string): string {
   let p = (pathname || '/').replace(/\/+$/, '').replace(/^\/+/, '');
-  if (!p || p === 'index') return 'dashboards/sales';
+  if (!p || p === 'index') return 'battles';
   return p;
 }
 
-/** Build a router href for a slug. */
+/** Build a router href for a slug. Hypewar's home ("battles") lives at "/". */
 export function hrefForSlug(slug: string): string {
-  return '/' + slug;
+  return slug === 'battles' ? '/' : '/' + slug;
 }

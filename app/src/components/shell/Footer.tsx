@@ -8,15 +8,14 @@ export function Footer() {
   return (
     <footer className="ax-footer">
       <div className="ax-footer__left">
-        <span className="ax-footer__copy">© 2026 Vireo</span>
+        <span className="ax-footer__copy">© 2026 Hypewar</span>
         <span className="ax-footer__sep" aria-hidden="true">·</span>
-        <span className="ax-footer__version ax-mono">v1.0.0</span>
+        <span className="ax-footer__version ax-mono">Solana devnet · test tokens only</span>
       </div>
       <nav className="ax-footer__links" aria-label="Footer">
-        <Link className="ax-footer__link" href="/pages/landing">About</Link>
-        <Link className="ax-footer__link" href="/pages/support">Support</Link>
-        <Link className="ax-footer__link" href="/pages/terms">Terms</Link>
-        <Link className="ax-footer__link" href="/pages/privacy">Privacy</Link>
+        <Link className="ax-footer__link" href="/verify">For creators</Link>
+        <a className="ax-footer__link" href="https://github.com/joseneves-dev/hypewar" target="_blank" rel="noreferrer">GitHub</a>
+        <a className="ax-footer__link" href="https://predict-pm-amm.dev" target="_blank" rel="noreferrer">Powered by pm-AMM</a>
       </nav>
     </footer>
   );

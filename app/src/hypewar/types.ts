@@ -1,0 +1,63 @@
+/* Hypewar domain types — shared by screens and (later) the API client. */
+
+export type Platform = 'twitch' | 'youtube' | 'instagram' | 'tiktok';
+export type MarketKind = 'battle' | 'live_battle' | 'over_under' | 'milestone';
+export type MarketStatus = 'upcoming' | 'live' | 'disputing' | 'settled' | 'refunded';
+export type Side = 'a' | 'b';
+
+export interface Creator {
+  handle: string;
+  displayName: string;
+  platform: Platform;
+  verified: boolean; // opted in via bio code
+  followers: number;
+  color: string; // avatar tint (css color / token)
+}
+
+export interface MetricPoint {
+  t: number; // unix ms
+  a: number;
+  b?: number;
+}
+
+export interface Trade {
+  id: string;
+  wallet: string;
+  side: Side;
+  usdc: number;
+  price: number; // 0..1 price paid for the side
+  t: number;
+}
+
+export interface Market {
+  id: string;
+  kind: MarketKind;
+  title: string;
+  question: string; // full rule in one sentence
+  platform: Platform;
+  metric: string; // human label, e.g. "Peak live viewers"
+  metricUnit: string; // e.g. "viewers"
+  a: Creator; // YES side
+  b?: Creator; // NO side (battles only)
+  threshold?: number; // over/under, milestone
+  startTs: number;
+  endTs: number;
+  status: MarketStatus;
+  priceA: number; // pm-AMM YES price, 0..1
+  volume: number; // USDC
+  traders: number;
+  liquidity: number; // USDC
+  series: MetricPoint[];
+  trades: Trade[];
+  affiliated: boolean; // all creators opted in
+  winner?: Side; // settled markets
+  marketPda?: string;
+  evidence?: { label: string; sha256: string; memoSig?: string; t: number }[];
+}
+
+export interface Position {
+  marketId: string;
+  side: Side;
+  shares: number; // outcome tokens (1 = 1 USDC if it wins)
+  cost: number; // USDC spent
+}

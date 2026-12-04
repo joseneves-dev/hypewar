@@ -1,0 +1,57 @@
+import type { Market, Platform, Side } from './types';
+
+export const SWAP_FEE = 0.02; // pm-AMM: 2% on the USDC leg
+
+export const usd = (n: number, dp = 2) =>
+  `$${n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+
+export const compact = (n: number) =>
+  Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+
+export const pct = (p: number) => `${Math.round(p * 100)}%`;
+
+/** Decimal odds for a side bought at price p (before fee and slippage). */
+export const multiplier = (p: number) => (p > 0 ? 1 / p : 0);
+
+export const priceOf = (m: Market, side: Side) => (side === 'a' ? m.priceA : 1 - m.priceA);
+
+/**
+ * Estimated outcome tokens for `usdc` spent on `side` — linear approximation
+ * (fee off the input, no curve slippage). The real quote comes from
+ * @pm-amm/sdk/math once wired to chain.
+ */
+export const estShares = (usdc: number, price: number) => (price > 0 ? (usdc * (1 - SWAP_FEE)) / price : 0);
+
+export function timeLeft(endTs: number, now: number): string {
+  const s = Math.max(0, Math.floor((endTs - now) / 1000));
+  if (s === 0) return 'Ended';
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`;
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+export const shortAddr = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+
+export const PLATFORM: Record<Platform, { label: string; color: string }> = {
+  twitch: { label: 'Twitch', color: '#9146FF' },
+  youtube: { label: 'YouTube', color: '#FF0033' },
+  instagram: { label: 'Instagram', color: '#E1306C' },
+  tiktok: { label: 'TikTok', color: '#25F4EE' },
+};
+
+export const KIND_LABEL: Record<Market['kind'], string> = {
+  battle: 'Battle',
+  live_battle: 'Live battle',
+  over_under: 'Over / under',
+  milestone: 'Milestone',
+};
+
+/** Labels for the two outcomes of a market. */
+export function sideLabel(m: Market, side: Side): string {
+  if (m.b) return side === 'a' ? m.a.displayName : m.b.displayName;
+  return side === 'a' ? 'Yes' : 'No';
+}
