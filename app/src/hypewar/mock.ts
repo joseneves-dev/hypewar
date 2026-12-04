@@ -88,8 +88,6 @@ export const MARKETS: Market[] = [
     series: series(11, 24, 5 * 60_000, BASE - HOUR, 8_400, 7_900, [0.012, 0.009]),
     trades: trades(11, 12, BASE),
     affiliated: true,
-    marketPda: 'BJbhn18uiFgaNtjuwM8hSGEkwrMPyMamsNHmiemAbPPP',
-    evidence: [{ label: 'Start snapshot', sha256: '9c1e4f…a72b', memoSig: '3h8Ywu…Ff3i2', t: BASE - HOUR }],
   },
   {
     id: 'mila-vs-dex-week',
@@ -196,11 +194,6 @@ export const MARKETS: Market[] = [
     trades: trades(55, 8, BASE - 20 * HOUR),
     affiliated: true,
     winner: 'b',
-    marketPda: '5xSFHztHnePutDVfSkXruCoEPtuKCWoPCK78BcK6VwA4',
-    evidence: [
-      { label: 'Start snapshot', sha256: '1f0a9b…3c44', memoSig: '46C88z…mqi3M', t: BASE - 6 * 24 * HOUR },
-      { label: 'End snapshot', sha256: 'e77d02…b9a1', memoSig: '4MTFQv…FHGkJ', t: BASE - 20 * HOUR },
-    ],
   },
 ];
 

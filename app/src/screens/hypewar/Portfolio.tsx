@@ -149,7 +149,7 @@ export function Portfolio() {
               <span className="ax-statgroup__icon ax-statgroup__icon--c3"><IconCoins size={18} /></span>
               <span className="ax-statgroup__text">
                 <span className="ax-statgroup__label">Profit / loss</span>
-                <span className="ax-statgroup__value ax-num" style={{ color: pnl >= 0 ? 'var(--ax-success-500)' : 'var(--ax-danger-500)' }}>{pnl >= 0 ? '+' : ''}{usd(pnl)}</span>
+                <span className="ax-statgroup__value ax-num" style={{ color: Math.abs(pnl) < 0.005 ? 'var(--ax-text)' : pnl > 0 ? 'var(--ax-success-500)' : 'var(--ax-danger-500)' }}>{pnl > 0.005 ? '+' : ''}{usd(pnl)}</span>
               </span>
             </div>
             <div className="ax-statgroup__cell">
@@ -186,7 +186,7 @@ export function Portfolio() {
         )}
       </div>
 
-      {toast && <HwToast title={`${usd(wonTotal)} claimed`} message="Winnings are in your wallet. Devnet mUSDC — bragging rights are real though." onClose={closeToast} icon={<IconTrophy size={18} />} />}
+      {toast && <HwToast title={real ? `${usd(wonTotal)} claimed` : 'Demo claim'} message={real ? 'Winnings are in your wallet. Devnet mUSDC — bragging rights are real though.' : 'These are demo tickets — nothing was sent. Connect a wallet to claim real winnings.'} onClose={closeToast} icon={<IconTrophy size={18} />} />}
     </div>
   );
 }

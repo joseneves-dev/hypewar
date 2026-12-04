@@ -46,7 +46,7 @@ export function Battles() {
 
   const list = useMemo(() => {
     const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
-    return ALL.filter((m) => (filter === 'all' ? true : filter === 'settled' ? m.status === 'settled' || m.status === 'refunded' : m.status === filter))
+    return ALL.filter((m) => (filter === 'all' ? true : filter === 'settled' ? ['settled', 'refunded', 'disputing', 'review'].includes(m.status) : m.status === filter))
       .filter((m) => platform === 'all' || m.platform === platform)
       .sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs);
   }, [ALL, filter, platform]);
@@ -54,14 +54,14 @@ export function Battles() {
   const rails: Record<Rail, Market[]> = useMemo(() => ({
     trending: [...live].sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || heatOf(b) - heatOf(a) || b.traders - a.traders),
     ending: [...live].sort((a, b) => a.endTs - b.endTs),
-    pots: ALL.filter((m) => m.volume > 0).sort((a, b) => b.volume - a.volume),
+    pots: ALL.filter((m) => m.volume > 0 && m.status === 'live').sort((a, b) => b.volume - a.volume),
   }), [live, ALL]);
 
   const tabs: { id: Filter; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: ALL.length },
     { id: 'live', label: 'Live', count: live.length },
     { id: 'upcoming', label: 'Upcoming', count: ALL.filter((m) => m.status === 'upcoming').length },
-    { id: 'settled', label: 'Settled', count: ALL.filter((m) => m.status === 'settled' || m.status === 'refunded').length },
+    { id: 'settled', label: 'Finished', count: ALL.filter((m) => ['settled', 'refunded', 'disputing', 'review'].includes(m.status)).length },
   ];
   const platforms = Array.from(new Set(ALL.map((m) => m.platform)));
 
@@ -181,7 +181,7 @@ export function Battles() {
             <div className="hw-filters">
               <div className="hw-seg" role="group" aria-label="Status">
                 {tabs.map((t) => (
-                  <button key={t.id} type="button" className="hw-seg__btn" onClick={() => setFilter(t.id)} aria-pressed={filter === t.id}>
+                  <button key={t.id} type="button" className="hw-seg__btn" onClick={() => { setFilter(t.id); window.history.replaceState(null, '', t.id === 'all' ? '/#arena' : `/?filter=${t.id}#arena`); }} aria-pressed={filter === t.id}>
                     {t.id === 'live' && <span className="hw-live__dot" aria-hidden="true" />}
                     {t.label}
                     <span className="hw-seg__count ax-num">{t.count}</span>
@@ -279,6 +279,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
           <LiveDot label="Live now" />
           <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> Featured battle</span>
+          {m.real ? <span className="hw-chip hw-chip--glass">Real · Twitch data</span> : <span className="hw-chip hw-chip--glass" style={{ color: 'var(--ax-warning-500)' }}>Demo · fictional</span>}
           <HotBadge m={m} />
         </span>
         {watching > 0 && <span className="hw-chip hw-chip--glass"><IconEye size={14} /><span className="ax-num">{compact(watching)}</span> watching</span>}
@@ -428,7 +429,7 @@ function TopCreators() {
               </span>
               <span className="ax-ranklist__value">
                 {usd(r.hype, 0)}
-                <span className="ax-ranklist__meta" style={{ textAlign: 'end' }}>{r.battles} battles{r.wins ? ` · ${r.wins}W` : ''}</span>
+                <span className="ax-ranklist__meta" style={{ textAlign: 'end' }}>{r.battles} battle{r.battles === 1 ? '' : 's'}{r.wins ? ` · ${r.wins}W` : ''}</span>
               </span>
               <span className="ax-ranklist__bar hw-bar" style={{ '--hw-c': r.c.color } as CSSProperties}><i style={{ width: `${(r.hype / max) * 100}%` }} /></span>
             </li>

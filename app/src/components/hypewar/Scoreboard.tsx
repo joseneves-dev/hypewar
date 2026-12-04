@@ -42,7 +42,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
           {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status}</span>}
           <span className="hx-tag">{KIND_LABEL[m.kind]}</span>
           <PlatformBadge platform={m.platform} />
-          {!m.affiliated && <NotAffiliated real={m.real} />}
+          {(!m.real || !m.affiliated) && <NotAffiliated real={m.real} />}
         </span>
         <span className="hx-arena__metric">{m.metric}</span>
       </header>

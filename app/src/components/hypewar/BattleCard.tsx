@@ -72,7 +72,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
           {settled ? (
             <div className="hw-bcard__winner">
               <IconTrophy size={16} />
-              {m.winner === 'a' ? m.a.displayName : (m.b?.displayName ?? 'No')} won
+              {m.winner ? `${m.winner === 'a' ? m.a.displayName : (m.b?.displayName ?? 'No')} won` : 'Result pending'}
             </div>
           ) : (
             <OddsBar m={m} showMultipliers={!small && m.status !== 'upcoming'} />
@@ -92,7 +92,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
                   <span className="ax-num">{multiplier(Math.min(m.priceA, 1 - m.priceA)).toFixed(2)}x</span>
                 </span>
               )}
-              {!small && !m.affiliated && <NotAffiliated real={m.real} />}
+              {!small && (!m.real || !m.affiliated) && <NotAffiliated real={m.real} />}
               <PlatformBadge platform={m.platform} />
             </span>
           </div>

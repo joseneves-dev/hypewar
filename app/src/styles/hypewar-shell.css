@@ -92,3 +92,25 @@
 @media (max-width: 420px) {
   .hw-nav__word { display: none; }
 }
+
+/* ── Readability ─────────────────────────────────────────────────────────
+   Secondary text was #646E80 on #0A0C11 (≈3.9:1, fails WCAG AA): lift it to ≈4.6:1. */
+html[data-ax-theme="dark"] { --ax-text-subtle: #7C8699; }
+/* Same page width whether or not a page scrolls (no nav shift between pages). */
+html { scrollbar-gutter: stable; }
+
+/* ── Calmer arena ────────────────────────────────────────────────────────
+   Live cards rest with a quiet gradient border; the spinning glow appears on hover/focus only,
+   so the featured hero is what stands out. */
+.hw-bcard--live, .hw-bcard--fire {
+  animation: none;
+  background: linear-gradient(135deg, color-mix(in oklab, var(--hw-a) 40%, var(--ax-border)), var(--ax-border) 45%, color-mix(in oklab, var(--hw-b) 40%, var(--ax-border)));
+  box-shadow: var(--ax-shadow-card);
+}
+.hw-bcard--live:hover, .hw-bcard--live:focus-visible {
+  background: conic-gradient(from var(--hw-angle), var(--hw-a), transparent 28%, var(--hw-b) 50%, transparent 78%, var(--hw-a));
+  animation: hw-spin 6s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hw-bcard--live:hover, .hw-bcard--live:focus-visible { animation: none; }
+}

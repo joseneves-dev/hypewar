@@ -109,9 +109,15 @@ export function useRealBattle(id: string, ms = 20_000): { market: Market | null;
   useEffect(() => {
     if (!id) { setLoading(false); return; }
     let alive = true;
-    const load = () => fetchRealBattle(id).then((m) => { if (alive) { setMarket(m); setLoading(false); } }).catch(() => alive && setLoading(false));
+    let t: ReturnType<typeof setInterval> | undefined;
+    const load = () => fetchRealBattle(id).then((m) => {
+      if (!alive) return;
+      setMarket(m);
+      setLoading(false);
+      if (m?.status === 'settled' && t) clearInterval(t); // final: nothing left to poll
+    }).catch(() => alive && setLoading(false));
     load();
-    const t = setInterval(load, ms);
+    t = setInterval(load, ms);
     return () => { alive = false; clearInterval(t); };
   }, [id, ms]);
   return { market, loading };

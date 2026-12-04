@@ -7,7 +7,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { ApexChart } from '../charts/ApexChart';
 import type { Market, Trade } from '../../hypewar/types';
-import { PLATFORM, compact, shortAddr, usd, scoreOf } from '../../hypewar/format';
+import { PLATFORM, compact, shortAddr, usd, scoreOf, isPeak } from '../../hypewar/format';
 import { IconCheck, IconClock, IconCoins, IconExternal, IconFile, IconFlame, IconShield, IconUsers } from '../../hypewar/icons';
 import {
   FanAvatar, IconBlocks, IconBroadcast, IconChevronDown, IconHash, IconScale, ago, hypeScore, hypeTier, outcomeLabel,
@@ -20,6 +20,17 @@ const fmtDate = (t: number) => `${new Date(t).toLocaleString('en-GB', { day: 'nu
 const sourceName = (m: Market) => (m.platform === 'twitch' ? 'Twitch Helix API' : m.platform === 'youtube' ? 'YouTube Data API v3' : `${PLATFORM[m.platform].label} API`);
 
 /* ───────────────────────── race chart ───────────────────────── */
+
+/** Chart points per side. Peak battles plot the running peak (what decides the result). */
+function plotOf(m: Market, side: 'a' | 'b'): [number, number][] {
+  let best = -Infinity;
+  return m.series.map((p) => {
+    const v = side === 'a' ? p.a : p.b ?? 0;
+    if (!isPeak(m)) return [p.t, v];
+    best = Math.max(best, v);
+    return [p.t, best];
+  });
+}
 
 export function RaceChart({ m }: { m: Market }) {
   const themeKey = useThemeKey();
@@ -35,7 +46,7 @@ export function RaceChart({ m }: { m: Market }) {
     <section className="ax-card ax-card--bleed hx-race" role="region" aria-label="Race chart">
       <div className="ax-card__header">
         <div className="ax-card__titles">
-          <span className="ax-card__eyebrow">Live from the {sourceName(m)}</span>
+          <span className="ax-card__eyebrow">{!m.real ? 'Simulated demo data' : m.status === 'live' ? `Live from the ${sourceName(m)}` : `Final data from the ${sourceName(m)}`}</span>
           <h2 className="ax-card__title">The race</h2>
         </div>
         {last && (
@@ -53,8 +64,8 @@ export function RaceChart({ m }: { m: Market }) {
             legend="none"
             ariaLabel={`${m.metric} over time`}
             series={[
-              { name: m.a.displayName, data: m.series.map((p) => [p.t, p.a]) },
-              ...(m.b ? [{ name: m.b.displayName, data: m.series.map((p) => [p.t, p.b ?? 0]) }] : []),
+              { name: m.a.displayName, data: plotOf(m, 'a') },
+              ...(m.b ? [{ name: m.b.displayName, data: plotOf(m, 'b') }] : []),
             ]}
             apex={{
               colors: m.b ? [cols[0], cols[1]] : [cols[0]],
@@ -103,10 +114,10 @@ export function HypeMeter({ m }: { m: Market }) {
     <section className="ax-card hx-hype" role="region" aria-label="Hype meter">
       <div className="ax-card__header">
         <div className="ax-card__titles">
-          <span className="ax-card__eyebrow">Crowd heat</span>
+          <span className="ax-card__eyebrow">{m.status === 'live' ? 'Crowd heat' : 'Final crowd heat'}</span>
           <h2 className="ax-card__title">Hype meter</h2>
         </div>
-        <span className="hx-hype__tier" style={{ '--t': tier.tone } as CSSProperties}><IconFlame size={14} /> {tier.label}</span>
+        <span className="hx-hype__tier" style={{ '--t': tier.tone } as CSSProperties}><IconFlame size={14} /> {m.status === 'live' ? tier.label : `Final · ${tier.label}`}</span>
       </div>
       <div className="ax-card__body ax-gauge">
         <div className="ax-gauge__chart hx-hype__chart" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={h} aria-label={`Hype ${h} out of 100: ${tier.label}`}>
@@ -152,6 +163,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
   const [open, setOpen] = useState(false);
   const start = m.evidence?.find((e) => /start/i.test(e.label));
   const end = m.evidence?.find((e) => /end/i.test(e.label));
+  const resolved = m.evidence?.find((e) => /^Resolved/.test(e.label));
   const ended = now !== null && now >= m.endTs;
   const settled = m.status === 'settled';
 
@@ -172,7 +184,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
       state: end || settled ? 'done' : m.status === 'live' ? 'next' : 'todo', icon: <IconHash size={14} />,
     },
     { title: 'Dispute window', sub: 'Anyone can challenge with the public data before payout', state: settled ? 'done' : ended ? 'next' : 'todo', icon: <IconScale size={14} /> },
-    { title: 'Winners paid', sub: '1 mUSDC per winning share, claim any time', state: settled ? 'done' : 'todo', icon: <IconCoins size={14} /> },
+    { title: 'Winners paid', sub: resolved?.memoSig ? <span className="hx-hash">resolved on pm-AMM · <a href={explorer('tx', resolved.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">tx <IconExternal size={12} /></a> · claim from My bets</span> : '1 mUSDC per winning share, claim any time', state: settled ? 'done' : 'todo', icon: <IconCoins size={14} /> },
   ];
 
   return (
@@ -181,7 +193,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
         <span className="hx-trust__seal" aria-hidden="true"><IconShield size={30} /></span>
         <span>
           <span className="hx-trust__eyebrow">Provably fair</span>
-          <h2 className="hx-trust__title">Settled by the official {PLATFORM[m.platform].label} API</h2>
+          <h2 className="hx-trust__title">{m.real ? <>Settled by the official {PLATFORM[m.platform].label} API</> : <>How a real battle would settle</>}</h2>
           <span className="hx-trust__sub">Evidence hashed on Solana. No oracles, no vibes.</span>
         </span>
       </div>
@@ -211,7 +223,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           <dt>Source</dt><dd>{sourceName(m)} (official)</dd>
           <dt>Tie / missing data</dt><dd>Goes to review — an admin decides and the reason is shown</dd><dt>Last 10%</dt><dd>No new bets (the on-chain market closes at 90%)</dd>
           <dt>Dispute window</dt><dd>After the end snapshot, before payout</dd>
-          <dt>Creators</dt><dd>{m.affiliated ? 'Opted in — verified via bio code' : m.real ? 'Not affiliated — real public Twitch numbers' : 'Fictional demo — not tradable'}</dd>
+          <dt>Creators</dt><dd>{!m.real ? 'Fictional demo — not tradable' : m.affiliated ? 'Opted in — verified via bio code' : 'Not affiliated — real public Twitch numbers'}</dd>
         </dl>
       )}
     </section>
@@ -279,8 +291,8 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
         {list.length === 0 && (
           <li className="hx-empty">
             <IconUsers size={28} />
-            <b>No bets yet</b>
-            <span>Be the first name on the board.</span>
+            <b>{m.status === 'live' ? 'No bets yet' : m.status === 'upcoming' ? 'Opens soon' : 'No one called this one'}</b>
+            <span>{m.status === 'live' ? 'Be the first name on the board.' : m.status === 'upcoming' ? 'Bets open when the battle starts.' : 'This battle closed without bets from the crowd.'}</span>
           </li>
         )}
       </ul>

@@ -33,7 +33,8 @@ export function BattleDetail({ id }: { id: string }) {
 
 function Arena({ m: demo, now }: { m: Market; now: number | null }) {
   // Real devnet market (if this battle was seeded): live price replaces the demo price.
-  const chain = useChainMarket(demo);
+  // Settled markets don't move: poll the chain rarely.
+  const chain = useChainMarket(demo, demo.status === 'settled' ? 3_600_000 : 10_000);
   const m = chain.market ?? demo;
   const [mine, setMine] = useState<Trade[]>([]);
   const onPlaced = useCallback((t: Trade) => setMine((x) => [t, ...x]), []);
@@ -55,8 +56,8 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
           <div className="hx-o-feed"><HypeFeed m={m} now={now} extra={mine} /></div>
         </div>
         <aside className="hx-arena-grid__side" aria-label="Bet and settlement">
-          <ModelOdds m={m} now={now} />
           <div className="hx-o-slip"><BetSlip m={m} onPlaced={onPlaced} initialSide={initialSide} chain={chain} /></div>
+          <ModelOdds m={m} now={now} />
           <div className="hx-o-hype"><HypeMeter m={m} /></div>
           <div className="hx-o-trust"><TrustPanel m={m} now={now} /></div>
         </aside>

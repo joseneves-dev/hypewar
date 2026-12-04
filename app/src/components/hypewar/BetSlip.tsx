@@ -20,6 +20,16 @@ import { refreshBalances, useMusdcBalance } from './WalletBar';
 import { addCost, refreshPositions } from '../../hypewar/usePositions';
 
 const QUICK = [5, 10, 25, 50, 100];
+const MAX_STAKE = 10_000;
+
+/** Stake input: digits and one dot, at most 2 decimals, capped at MAX_STAKE. */
+function cleanStake(raw: string): string {
+  let v = raw.replace(/[^0-9.]/g, '');
+  const dot = v.indexOf('.');
+  if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+  if (Number(v) > MAX_STAKE) v = String(MAX_STAKE);
+  return v;
+}
 
 type Chain = { address?: string; account?: MarketAccount | null; refresh?: () => Promise<MarketAccount | null> | void };
 
@@ -173,7 +183,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <label className="hx-amount__label" htmlFor="hx-amount">Stake</label>
             <div className="hx-amount__field">
               <span aria-hidden="true">$</span>
-              <input id="hx-amount" inputMode="decimal" autoComplete="off" value={amount} disabled={!open} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, '').slice(0, 8))} aria-describedby="hx-amount-help" />
+              <input id="hx-amount" inputMode="decimal" autoComplete="off" value={amount} disabled={!open} onChange={(e) => setAmount(cleanStake(e.target.value))} aria-describedby="hx-amount-help" />
               <span className="hx-amount__unit">mUSDC</span>
             </div>
             <div className="hx-quick" role="group" aria-label="Quick amounts">
@@ -187,7 +197,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <span className="hx-win__cap">Win</span>
             <b className="hx-win__val ax-num">{usd(shares)}</b>
             <span className="hx-win__sub">
-              {usdc > 0 ? <>+{usd(Math.max(0, profit))} profit if <b>{outcomeLabel(m, side)}</b> takes it · <b className="ax-num">{(shares / usdc).toFixed(2)}x</b> your stake</> : 'Enter a stake to see your payout'}
+              {usdc > 0 ? <>{profit >= 0 ? `+${usd(profit)} profit` : `−${usd(-profit)} loss even if it wins`} if <b>{outcomeLabel(m, side)}</b> takes it · <b className="ax-num">{(shares / usdc).toFixed(2)}x</b> your stake</> : 'Enter a stake to see your payout'}
             </span>
           </div>
 

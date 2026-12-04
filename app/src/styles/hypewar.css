@@ -142,7 +142,7 @@
   box-shadow: 0 0 18px -2px rgba(217, 15, 63, 0.55);
   white-space: nowrap;
 }
-.hw-live--sm { padding: 1px 8px 1px 6px; font-size: 10px; box-shadow: none; }
+.hw-live--sm { padding: 1px 8px 1px 6px; font-size: 11px; box-shadow: none; }
 .hw-live__dot {
   width: 7px; height: 7px; border-radius: 50%; flex: none;
   background: currentColor;
@@ -219,7 +219,7 @@
   font-size: clamp(1.35rem, 3.2vw, 2.1rem);
   color: var(--ax-text-strong);
 }
-.hw-bigclock__unit { font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ax-text-subtle); }
+.hw-bigclock__unit { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ax-text-subtle); }
 .hw-bigclock--urgent .hw-bigclock__num { color: var(--ax-danger-500); }
 
 /* Odds bar */
@@ -365,7 +365,7 @@
   margin-top: auto; padding-top: var(--ax-space-3); border-top: 1px solid var(--ax-border);
 }
 .hw-pot { display: flex; flex-direction: column; gap: 2px; }
-.hw-pot__label { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ax-text-subtle); }
+.hw-pot__label { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ax-text-subtle); }
 .hw-pot__value { font-family: var(--hw-font-hype); font-weight: 700; font-size: var(--ax-text-lg); color: var(--ax-text-strong); line-height: 1.1; }
 .hw-meta { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ax-text-xs); color: var(--ax-text-muted); }
 .hw-bcard--compact .hw-bcard__q { -webkit-line-clamp: 2; }
@@ -594,7 +594,7 @@
 .hw-streak {
   display: inline-flex; align-items: center; gap: 2px; flex: none;
   padding: 0 6px; border-radius: var(--ax-radius-pill);
-  background: var(--hw-fire); color: #2A0E00; font-family: var(--ax-font-sans); font-size: 10px; font-weight: 800;
+  background: var(--hw-fire); color: #2A0E00; font-family: var(--ax-font-sans); font-size: 11px; font-weight: 800;
 }
 .hw-wallet { width: 32px; height: 32px; flex: none; border-radius: 50%; box-shadow: 0 0 0 2px var(--ax-surface-solid), 0 0 0 3px var(--ax-border-strong); }
 
@@ -631,9 +631,9 @@
   .hw-bigclock__seg { padding: 5px 8px 4px; }
   .hw-intro__stats { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ax-space-2); }
   .hw-stat { min-width: 0; padding: var(--ax-space-2) var(--ax-space-3); }
-  .hw-stat dt { font-size: 9.5px; letter-spacing: 0.06em; }
+  .hw-stat dt { font-size: 11px; letter-spacing: 0.06em; }
   .hw-stat dd { font-size: 1.05rem; }
-  .hw-ticker__tag { padding-inline: 10px; font-size: 10px; }
+  .hw-ticker__tag { padding-inline: 10px; font-size: 11px; }
   .hw-seg__hide-sm { display: none; }
   .hw-rail { grid-auto-columns: 84%; }
   .hw-section-head { align-items: flex-start; }
