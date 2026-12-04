@@ -24,7 +24,7 @@ const creator = (s: ApiSide, i: number): Creator => ({ handle: s.login, displayN
 
 function toMarket(b: ApiBattle): Market {
   const end = new Date(b.end_ts).getTime();
-  const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'proposed' ? 'disputing' : Date.now() < end ? 'live' : 'disputing';
+  const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'review' ? 'review' : b.status === 'proposed' ? 'disputing' : Date.now() < end ? 'live' : 'disputing';
   const snaps = b.snapshots ?? [];
   const byTime = new Map<string, MetricPoint>();
   for (const s of snaps) {
@@ -60,7 +60,7 @@ function toMarket(b: ApiBattle): Market {
     affiliated: false,
     real: true,
     model: b.model ?? null,
-    winner: b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined,
+    winner: b.status === 'resolved' || b.status === 'proposed' ? (b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined) : undefined,
     marketPda: b.market_pda,
     evidence: [
       ...memos.map((s, i) => ({ label: i === 0 ? 'Start snapshot' : 'End snapshot', sha256: `${s.sha256.slice(0, 6)}…${s.sha256.slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime() })),
@@ -107,6 +107,7 @@ export function useRealBattle(id: string, ms = 20_000): { market: Market | null;
   const [market, setMarket] = useState<Market | null>(null);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
+    if (!id) { setLoading(false); return; }
     let alive = true;
     const load = () => fetchRealBattle(id).then((m) => { if (alive) { setMarket(m); setLoading(false); } }).catch(() => alive && setLoading(false));
     load();

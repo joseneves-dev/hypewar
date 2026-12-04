@@ -15,7 +15,8 @@ import {
 } from './ArenaKit';
 
 const explorer = (kind: 'address' | 'tx', id: string) => `https://explorer.solana.com/${kind}/${id}?cluster=devnet`;
-const fmtDate = (t: number) => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// Fixed time zone so server and browser render the same text (no hydration mismatch).
+const fmtDate = (t: number) => `${new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`;
 const sourceName = (m: Market) => (m.platform === 'twitch' ? 'Twitch Helix API' : m.platform === 'youtube' ? 'YouTube Data API v3' : `${PLATFORM[m.platform].label} API`);
 
 /* ───────────────────────── race chart ───────────────────────── */
@@ -185,7 +186,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
       <div className="hx-trust__pillars">
         <span><IconBroadcast size={16} /><b>Official data</b><small>{sourceName(m)}</small></span>
         <span><IconHash size={16} /><b>On-chain proof</b><small>SHA-256 via Memo</small></span>
-        <span><IconScale size={16} /><b>Tie = NO</b><small>Settles NO, flagged publicly</small></span>
+        <span><IconScale size={16} /><b>Tie = review</b><small>An admin decides, publicly</small></span>
       </div>
       <ol className="ax-timeline hx-trust__tl">
         {steps.map((s) => (
@@ -206,8 +207,8 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           <dt>Metric</dt><dd>{m.metric}</dd>
           <dt>Window</dt><dd>{fmtDate(m.startTs)} → {fmtDate(m.endTs)}</dd>
           <dt>Source</dt><dd>{sourceName(m)} (official)</dd>
-          <dt>Tie / missing data</dt><dd>Settles NO and is flagged (pm-AMM markets are binary)</dd><dt>Last 10%</dt><dd>No new bets in the app (on-chain trading stays open)</dd>
-          <dt>Dispute window</dt><dd>1 hour after the end snapshot</dd>
+          <dt>Tie / missing data</dt><dd>Goes to review — an admin decides and the reason is shown</dd><dt>Last 10%</dt><dd>No new bets (the on-chain market closes at 90%)</dd>
+          <dt>Dispute window</dt><dd>After the end snapshot, before payout</dd>
           <dt>Creators</dt><dd>{m.affiliated ? 'Opted in — verified via bio code' : 'Not affiliated — demo on public numbers'}</dd>
         </dl>
       )}

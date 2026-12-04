@@ -40,7 +40,8 @@ export function Portfolio() {
     ? (positions ?? []).flatMap((cp) => {
         const base = findMarket(cp.marketId);
         if (!base) return [];
-        const m: Market = { ...base, endTs: cp.endTs, status: cp.resolved ? 'settled' : 'live', priceA: cp.priceSide === null ? base.priceA : cp.side === 'a' ? cp.priceSide : 1 - cp.priceSide, marketPda: cp.address };
+        const endTs = base.real ? base.endTs : cp.endTs; // real battles: battle end (the chain market closes at 90%)
+        const m: Market = { ...base, endTs, status: cp.resolved ? 'settled' : Date.now() < endTs ? 'live' : base.status === 'review' ? 'review' : 'disputing', priceA: cp.priceSide === null ? base.priceA : cp.side === 'a' ? cp.priceSide : 1 - cp.priceSide, marketPda: cp.address };
         const settled = cp.resolved;
         const won = Boolean(cp.won);
         const value = settled ? (won ? cp.shares : 0) : cp.shares * (cp.priceSide ?? priceOf(m, cp.side));
@@ -61,10 +62,17 @@ export function Portfolio() {
     if (!pmamm) return setVisible(true);
     setClaiming(true);
     try {
+      const failed: string[] = [];
       for (const r of rows.filter((x) => x.won && x.address)) {
-        await pmamm.send.claimWinnings(new PublicKey(r.address!));
+        try {
+          await pmamm.send.claimWinnings(new PublicKey(r.address!));
+        } catch (err) {
+          if (/reject|denied|cancel/i.test(String((err as Error).message))) throw err;
+          failed.push(r.m.title);
+        }
       }
-      setClaimed(true);
+      if (failed.length) setClaimError(`Couldn't claim: ${failed.join(', ')} — try again.`);
+      setClaimed(failed.length === 0);
       setToast(true);
       refreshBalances();
       refreshPositions();

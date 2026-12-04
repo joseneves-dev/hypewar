@@ -30,13 +30,8 @@ const NAV: NavItem[] = [
 function Logo() {
   return (
     <Link href="/" className="hw-nav__logo" aria-label="Hypewar home">
-      <svg viewBox="0 0 32 32" width={30} height={30} aria-hidden="true">
-        <defs><linearGradient id="hwnav-mk" x1={2} y1={4} x2={30} y2={28} gradientUnits="userSpaceOnUse"><stop stopColor="#8B5CF6" /><stop offset="0.5" stopColor="#FF3D8E" /><stop offset="1" stopColor="#F59E0B" /></linearGradient></defs>
-        <rect x={2} y={2} width={28} height={28} rx={9} fill="url(#hwnav-mk)" />
-        <path d="M8 10l6 6l-6 6" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        <path d="M24 10l-6 6l6 6" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        <circle cx={16} cy={16} r={1.6} fill="#fff" />
-      </svg>
+      {/* Split Bolt mark: two halves (the two sides) split by a lightning seam */}
+      <img src="/brand/hypewar-mark.svg" width={30} height={30} alt="" aria-hidden="true" />
       <span className="hw-nav__word">HYPEWAR</span>
     </Link>
   );

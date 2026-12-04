@@ -14,6 +14,7 @@ import { PLATFORM, compact, multiplier, pct, usd } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainMarket } from '../../hypewar/useChainMarket';
+import { useChainPrices } from '../../hypewar/useChainPrices';
 import {
   IconArrowRight, IconBolt, IconCoins, IconCrown, IconEye, IconFlame, IconHourglass, IconPlus, IconRocket,
   IconShield, IconSparkles, IconSwords, IconTrophy, IconUsers,
@@ -32,7 +33,9 @@ export function Battles() {
 
   // Real Twitch battles (API + pm-AMM) first, then the demo battles.
   const realBattles = useRealBattles();
-  const ALL = useMemo(() => [...realBattles, ...MARKETS], [realBattles]);
+  const merged = useMemo(() => [...realBattles, ...MARKETS], [realBattles]);
+  // Cards show the live on-chain odds (one batched API call), not the demo numbers.
+  const ALL = useChainPrices(merged);
 
   const featured =
     realBattles.find((m) => m.status === 'live') ??
@@ -42,7 +45,7 @@ export function Battles() {
   const totalTraders = ALL.reduce((s, m) => s + m.traders, 0);
 
   const list = useMemo(() => {
-    const order: Record<Market['status'], number> = { live: 0, disputing: 1, upcoming: 2, settled: 3, refunded: 4 };
+    const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
     return ALL.filter((m) => (filter === 'all' ? true : filter === 'settled' ? m.status === 'settled' || m.status === 'refunded' : m.status === filter))
       .filter((m) => platform === 'all' || m.platform === platform)
       .sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs);
@@ -465,7 +468,7 @@ function FilterFromUrl({ onFilter }: { onFilter: (f: Filter) => void }) {
   const sp = useSearchParams();
   const f = sp?.get('filter');
   useEffect(() => {
-    if (f === 'live' || f === 'upcoming' || f === 'settled' || f === 'all') onFilter(f);
+    onFilter(f === 'live' || f === 'upcoming' || f === 'settled' ? f : 'all');
   }, [f, onFilter]);
   return null;
 }

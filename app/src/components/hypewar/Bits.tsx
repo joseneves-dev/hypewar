@@ -158,6 +158,7 @@ export function StatusBadge({ m }: { m: Market }) {
   const map: Record<Exclude<Market['status'], 'live'>, [string, string]> = {
     upcoming: ['ax-badge--neutral ax-badge--soft', 'Upcoming'],
     disputing: ['ax-badge--warning ax-badge--soft', 'Dispute window'],
+    review: ['ax-badge--warning ax-badge--soft', 'Under review'],
     settled: ['ax-badge--neutral ax-badge--soft', 'Settled'],
     refunded: ['ax-badge--neutral ax-badge--soft', 'Refunded'],
   };

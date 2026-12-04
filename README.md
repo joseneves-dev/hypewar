@@ -1,21 +1,31 @@
+<p align="center"><img src="app/public/brand/hypewar-lockup.svg" alt="Hypewar" height="56"></p>
+
 # Hypewar — creator battles on Solana
 
-Prediction markets on social numbers: head-to-head battles between streamers and influencers
-("who gains more followers this week?", "higher peak viewers tonight?") and over/under markets,
-priced by [pm-AMM](https://predict-pm-amm.dev) on Solana devnet.
+**Who will outhype who?** Hypewar runs prediction markets on head-to-head battles between streamers:
+*"who hits the higher peak live viewers tonight?"*, *"who gains more Twitch followers this week?"*.
+Fans pick a side with test USDC; odds come from [pm-AMM](https://predict-pm-amm.dev) on Solana devnet;
+results are settled from the **official Twitch API**, with every raw reading kept as public evidence and
+its hash posted on Solana.
 
-Built for the Solana Foundation "Perps and Prediction Markets" hackathon (Dec 2026). Plan: [`docs/PLAN.md`](docs/PLAN.md).
+Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Dec 2026) — main track and
+the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · Demo video: *(link)*
 
-## Layout
+## Try it in 2 minutes
+1. Set your wallet (Phantom / Solflare) to **Devnet**.
+2. Open the app → **Connect wallet** → wallet menu → **Get test funds** (1,000 mUSDC + a little SOL for fees).
+3. Open a live battle, pick a side, bet $5 — the ticket links the transaction on Solana Explorer.
+4. When the battle ends: end snapshot → dispute window → resolved on-chain → **My bets → Claim**.
 
-| Folder | What |
-|---|---|
-| `app/` | Frontend — Next.js 15 + React 19 + Tailwind 4 (Vireo template), Solana wallet adapter, pm-AMM SDK |
-| `api/` | TypeScript: Hono REST API, Postgres, snapshotter (Twitch/YouTube), resolver (Memo evidence + pm-AMM resolve) |
-| `docs/` | Plans |
-
-No custom on-chain program: markets live in pm-AMM (`GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`),
-evidence hashes are posted with the SPL Memo program.
+## What's in it
+- **Real battles** between live Twitch channels: snapshots every minute (Twitch Helix), raw JSON evidence
+  at `/evidence/<battle>/<time>.json`, sha256 posted with an SPL Memo at start and end, automatic
+  settlement on pm-AMM after a dispute window.
+- **Odds:** the crowd's price (pm-AMM) next to a time-aware **model** built from the live data
+  (`P = Φ(lead ÷ σ√time left)`) — "Model vs crowd" on every battle.
+- **Betting UI:** wallet connect (Wallet Standard), live on-chain quotes with slippage protection,
+  positions read from chain, one-click claim, devnet faucet.
+- Demo battles with fictional creators fill the arena around the real ones (labelled).
 
 ## How odds, backing and settlement work
 
@@ -23,49 +33,94 @@ evidence hashes are posted with the SPL Memo program.
 and each winning share pays exactly 1 mUSDC. All collateral sits in the market's on-chain vault, so every
 payout is fully funded up front.
 
-**Odds.** The pool holds YES and NO reserves. The price of A (its implied chance) is
+**Crowd odds.** The pool holds YES and NO reserves. The price of A (its implied chance) is
 `P = Φ((reserveNo − reserveYes) / L_eff)`, with `L_eff = L₀ · √(time left)` (Paradigm's pm-AMM).
-Betting on A takes YES out of the pool, so A's price rises. The payout multiplier is `1 / P`.
+Betting on A takes YES out of the pool, so A's price rises. Payout multiplier = `1 / P`.
 Each bet pays a 2% fee: half to the protocol, half to the market creator.
 
-**Who backs it.** The market creator deposits liquidity (our resolver wallet on devnet) and is the
-counterparty: the liquidity provider earns fees and the losing side's money, and loses when bettors beat
-the odds. Liquidity shrinks with `√(time left)`, which limits losses to informed traders late in the window.
-After settlement the LP withdraws what is left.
+**Model odds.** `P(A wins) = Φ(expected lead / (σ · √time left))`: lead from the live snapshots (peak
+viewers: difference of peaks so far; follower gain: difference of gains plus a capped trend), σ from how the
+gap has moved. The same lead is uncertain early and decisive late. Real battles **open at the model's odds**
+for their length (clamped 20–80%), so nobody gets a free 50/50.
 
-**Starting odds.** Real battles don't open at a free 50/50. For peak-viewer battles the starting price is
-side A's share of current live viewers, pulled 20% toward even and clamped to 15–85%
-(e.g. 15,300 vs 13,200 viewers ≈ 53/47; 32,600 vs 18,400 ≈ 61/39). Follower-gain battles start at 50/50 (both gains start at 0).
+**Who backs it.** The market creator deposits liquidity (the resolver wallet on devnet) and is the
+counterparty: the LP earns fees and the losing side's stakes, and loses when bettors beat the odds.
+Liquidity shrinks with `√(time left)`, limiting losses to informed traders late in the window.
 
-**Settlement.** The API reads the official Twitch Helix API every minute and keeps every raw response as
-public evidence (`/evidence/<battle>/<time>.json`). At the start and end it posts the sha256 of the
-snapshot on Solana with a Memo, so anyone can check the files weren't changed. At the end it proposes the
-outcome (peak viewers: highest reading per side; follower gain: last − first), waits out a dispute window
-(60 min by default), then calls pm-AMM `resolveMarket`. Winners claim from **My bets**.
+**Settlement.**
+1. The worker reads the Twitch API every `SNAPSHOT_SECONDS` and stores each raw response as evidence.
+2. At the end it proposes the outcome — peak viewers: highest reading per side; follower gain: last − first —
+   using only readings up to 2 minutes after the end, and posts the end hash with a Memo.
+3. **Ties, missing data or a late end snapshot go to review**: an admin decides
+   (`POST /battles/:id/outcome`), and the reason is stored and shown.
+4. After the dispute window (`DISPUTE_MINUTES`) it calls pm-AMM `resolveMarket` (idempotent: it checks the
+   chain first). Winners claim from **My bets**.
 
 **Honest limits (devnet hackathon build)**
-- **Ties / missing data:** pm-AMM markets are binary with no refund leg, so a tie or missing data settles
-  **NO** and is flagged on the battle. A production version would add a refund path.
-- **Late bets:** the app stops taking bets in the last 10% of a battle (the result is often clear from
-  public data by then). The pm-AMM market itself stays open on-chain until it ends.
+- **No refunds:** pm-AMM markets are binary, so a reviewed tie still has to be decided YES or NO.
+- **Betting closes at 90%:** the on-chain market (and the app) stop taking bets after 90% of the battle,
+  because the result is often clear from public data by then.
 - **Centralised resolver:** one key proposes and resolves; mitigated by public raw evidence, on-chain
-  hashes and the dispute window. Roadmap: bonded optimistic resolution / multiple resolvers.
-- **Consent:** demo markets on public streamers are labelled "not affiliated". Production lists only
-  creators who opt in (bio-code verification).
+  hashes, the dispute window and an audit trail. Roadmap: bonded optimistic resolution / multiple resolvers.
+- **Oracle risk:** peak viewers can be inflated with view-bots; sampled once per minute.
+- **Consent:** real battles on public streamers are labelled "not affiliated". The creator opt-in flow
+  (bio code checked via the Twitch API) and self-serve battle creation are shown as **previews**.
 - Devnet test tokens only — no real money.
 
-## Dev
+## Built during the hackathon vs reused
+- **Built (Dec 2026):** everything in `api/` (Twitch snapshotter, evidence + Memo pipeline, resolver
+  worker, odds model, faucet, REST API) and all Hypewar code in `app/` (`src/hypewar`,
+  `src/components/hypewar`, `src/screens/hypewar`, `src/styles/hypewar*.css`).
+- **Reused:** the [pm-AMM](https://predict-pm-amm.dev) program and `@pm-amm/sdk`; the licensed **Vireo**
+  design system (tokens, base components, charts) for the UI foundation.
 
-```bash
-cp .env.example .env          # fill in Twitch / YouTube keys
-docker compose watch          # db :5434, api :8787, app :3000 (hot reload)
+## On-chain
+| | |
+|---|---|
+| pm-AMM program (devnet) | `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y` |
+| Collateral (mock USDC, 6 dp) | `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ` |
+| Resolver / market creator | `4a1NxgG8Vb6yP4btX7VvaXBRVz16Yw6vqycuWyYWor78` |
+| Evidence | SPL Memo `hypewar:<start\|end>:<market>:a=<n>:b=<n>:sha256=<hash>` |
+
+Verify a reading: download `/evidence/<battle>/<time>.json`, run `sha256sum`, and compare with the hash in
+the Memo transaction linked on the battle page.
+
+## Architecture
+```
+Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  Postgres
+        │                              │
+        │ wallet: bets, claims         ├─► Twitch Helix (snapshots)
+        └────────────► Solana devnet ◄─┘   pm-AMM create/resolve + Memo evidence
 ```
 
-Devnet resolver wallet (creates and resolves markets):
+| Endpoint | |
+|---|---|
+| `GET /health` | API + database status |
+| `GET /battles`, `GET /battles/:id` | real battles, snapshots, model odds, resolution |
+| `GET /prices?addrs=a,b` | on-chain prices for many markets (cached 30 s) |
+| `GET /twitch/live` | live Twitch channels (cached 60 s) |
+| `POST /faucet` | devnet test funds (limited per wallet / IP / day) |
+| `GET /evidence/*` | raw Twitch responses |
+| `POST /battles` *(admin)* | create a battle `{a, b, metric: peak_viewers\|follower_gain, minutes, liquidity}` |
+| `POST /battles/:id/outcome` *(admin)* | decide a battle in review `{outcome: yes\|no, reason}` |
 
+Admin calls need the header `x-admin-token: $ADMIN_TOKEN`, e.g.
+`curl -X POST $API/battles -H "x-admin-token: $ADMIN_TOKEN" -H "content-type: application/json" -d '{"a":"chan1","b":"chan2","metric":"peak_viewers","minutes":60}'`
+
+## Run locally
 ```bash
-cd api
-npm run wallet:new            # writes api/.secrets/resolver.json (gitignored), gets mUSDC
-# devnet SOL: https://faucet.solana.com
-npm run pmamm:smoke           # create market -> buy YES/NO -> resolve -> claim
+cp .env.example .env          # Twitch keys, ADMIN_TOKEN
+cd api && npm install && npm run wallet:new && cd ..   # resolver wallet (gitignored) + mUSDC
+#   then fund it with devnet SOL: https://faucet.solana.com
+docker compose watch          # db 127.0.0.1:5434, api 127.0.0.1:8787, app :3000 (hot reload)
 ```
+Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_viewers|follower_gain] [minutes]`,
+`npm run markets:seed` (devnet markets for the demo battles), `npm run pmamm:smoke`.
+
+## Deploy
+- **API (Railway):** root `api/`, Dockerfile (prod stage), 1 replica, healthcheck `/health`, volume at
+  `/app/evidence`, Postgres plugin (`DATABASE_URL`), variables from `.env.example` with
+  `RESOLVER_KEYPAIR`, `TRUST_PROXY=railway`, `CORS_ORIGINS=https://hypewar.fun`.
+- **App (Vercel):** root `app/`, `NEXT_PUBLIC_API_URL=https://api.hypewar.fun`, `NEXT_PUBLIC_SOLANA_RPC_URL`.
+
+The original planning docs are in [`docs/`](docs/) (historical — the build evolved from them).

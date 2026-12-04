@@ -1,3 +1,5 @@
+> **Historical planning document** (3 Dec 2026). The build evolved from it — see the README for what Hypewar does today.
+
 # Attention Perps — 5-day hackathon plan
 
 **Hackathon:** Solana Foundation "Perps and Prediction Markets" — https://hackathons.solana.com/hackathons/perps-and-prediction-markets

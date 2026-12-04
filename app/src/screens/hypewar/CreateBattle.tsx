@@ -106,7 +106,7 @@ export function CreateBattle() {
   };
   const launch = () => {
     setPhase('launching');
-    setTimeout(() => { setPhase('done'); setToast('Battle created on Solana'); }, 1300);
+    setTimeout(() => { setPhase('done'); setToast('Preview complete — nothing was sent on-chain'); }, 1300);
   };
   const reset = () => { setPhase('edit'); setStep(0); setMaxReached(0); };
 
@@ -116,6 +116,10 @@ export function CreateBattle() {
         <span className="hx-pagehead__eyebrow"><IconBolt size={14} /> For verified creators</span>
         <h1 className="hx-pagehead__title">Start a battle</h1>
         <p className="hx-pagehead__sub">Call out a rival, give your chat something to root for, and earn half of every trading fee. Opens 10 minutes after launch.</p>
+      <div className="ax-alert ax-alert--info" role="note" style={{ margin: 0 }}>
+        <b>Preview.</b> Self-serve battle creation for verified creators is coming next. Today, real battles are created by the Hypewar team (pm-AMM market + live Twitch data); this page shows the creator flow without sending anything on-chain.
+      </div>
+
       </header>
 
       <div className="hx-create">
@@ -126,7 +130,7 @@ export function CreateBattle() {
               <span className="hx-launched__icon"><IconRocket size={34} /></span>
               <span className="hx-launched__eyebrow">It’s on</span>
               <h2 className="hx-launched__title">{preview.title}</h2>
-              <p className="hx-launched__sub">Your market is live on devnet and opens for bets in 10 minutes. Drop the link in chat and let the hype do the rest.</p>
+              <p className="hx-launched__sub">This is a preview of the creator flow — no market was created. During the hackathon, live battles are opened by the Hypewar team from real Twitch data.</p>
               <div className="hx-sharelink">
                 <code>hypewar.fun/battles/{(a + '-vs-' + (isBattle ? b : threshold)).toLowerCase()}</code>
                 <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { navigator.clipboard?.writeText(`https://hypewar.fun/battles/${(a + '-vs-' + (isBattle ? b : threshold)).toLowerCase()}`).catch(() => {}); setToast('Link copied — paste it in chat'); }}>

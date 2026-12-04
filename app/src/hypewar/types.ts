@@ -2,7 +2,7 @@
 
 export type Platform = 'twitch' | 'youtube' | 'instagram' | 'tiktok';
 export type MarketKind = 'battle' | 'live_battle' | 'over_under' | 'milestone';
-export type MarketStatus = 'upcoming' | 'live' | 'disputing' | 'settled' | 'refunded';
+export type MarketStatus = 'upcoming' | 'live' | 'disputing' | 'review' | 'settled' | 'refunded';
 export type Side = 'a' | 'b';
 
 export interface Creator {

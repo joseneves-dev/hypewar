@@ -16,5 +16,4 @@ export const config = {
   faucetUrl: env("PM_AMM_FAUCET_URL", "https://pm-amm-devnet.vercel.app/api/faucet"),
   twitchClientId: process.env.TWITCH_CLIENT_ID ?? "",
   twitchClientSecret: process.env.TWITCH_CLIENT_SECRET ?? "",
-  youtubeApiKey: process.env.YOUTUBE_API_KEY ?? "",
 };

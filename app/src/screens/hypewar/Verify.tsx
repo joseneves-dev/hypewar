@@ -38,6 +38,10 @@ export function Verify() {
         <span className="hx-pagehead__eyebrow"><IconShield size={14} /> Creator verification</span>
         <h1 className="hx-pagehead__title">Get verified, get paid</h1>
         <p className="hx-pagehead__sub">Prove the channel is yours in about a minute. Verified creators launch battles and earn half of every trading fee on them.</p>
+      <div className="ax-alert ax-alert--info" role="note" style={{ margin: 0 }}>
+        <b>Preview.</b> This is the creator opt-in flow (code in your bio, checked through the official Twitch API). It is simulated in this build — nothing is checked or written on-chain yet.
+      </div>
+
       </header>
 
       <div className="hx-verify">
@@ -51,7 +55,7 @@ export function Verify() {
               <span className="hx-verified__eyebrow">You’re verified</span>
               <h2 className="hx-verified__title">Welcome to the arena, @{clean}</h2>
               <p className="hx-verified__sub">
-                Your {platform === 'twitch' ? 'Twitch' : 'YouTube'} channel is linked to <span className="ax-num" style={{ fontFamily: 'var(--ax-font-mono)' }}>{DEMO_WALLET}</span>. The proof is recorded on Solana. You can delete the code from your bio now.
+                Your {platform === 'twitch' ? 'Twitch' : 'YouTube'} channel is linked to <span className="ax-num" style={{ fontFamily: 'var(--ax-font-mono)' }}>{DEMO_WALLET}</span>. (Preview — in the live version the API checks your bio via the Twitch API and records the link on Solana.)
               </p>
               <div className="hx-verified__perks">
                 <span><IconRocket size={18} /> Launch battles</span>

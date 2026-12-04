@@ -1,12 +1,13 @@
-<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="ax-fav" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#2BC4B0"/>
-      <stop offset="0.55" stop-color="#1E9E96"/>
-      <stop offset="1" stop-color="#6D5CF0"/>
-    </linearGradient>
-  </defs>
-  <!-- The Notch: one corner squared (top-left), three at radius -->
-  <path d="M4 4 H16 A12 12 0 0 1 28 16 V28 A0 0 0 0 1 28 28 H16 A12 12 0 0 1 4 16 V4 Z" fill="url(#ax-fav)"/>
-  <circle cx="20.5" cy="11.5" r="2.6" fill="#0A0C11" fill-opacity="0.92"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+<title>Hypewar mark — Split Bolt</title>
+<defs>
+  <clipPath id="o1c"><rect x="2" y="2" width="60" height="60" rx="16"/></clipPath>
+  <linearGradient id="o1l" x1="2" y1="2" x2="30" y2="62" gradientUnits="userSpaceOnUse"><stop stop-color="#A78BFA"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
+  <linearGradient id="o1r" x1="34" y1="2" x2="62" y2="62" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3D8E"/><stop offset="1" stop-color="#F59E0B"/></linearGradient>
+</defs>
+<g clip-path="url(#o1c)">
+  <rect x="0" y="0" width="64" height="64" fill="url(#o1r)"/>
+  <path d="M0 0H33L26 30H34L22 64H0Z" fill="url(#o1l)"/>
+  <path d="M33-2H45L38.5 27.5H47L28 66H16L24.5 35H16Z" fill="#fff"/>
+</g>
 </svg>

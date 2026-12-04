@@ -5,6 +5,7 @@
  * state, then a ticket stub with a burst and a toast. Respects reduced motion.
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import Link from 'next/link';
 import type { Market, Side, Trade } from '../../hypewar/types';
 import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, usd } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
@@ -74,7 +75,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     try {
       const market = new PublicKey(chain!.address!);
       // Re-read reserves right before quoting so minOut reflects the current price.
-      const fresh = (await chain?.refresh?.()) ?? chain?.account ?? null;
+      const fresh = (await chain?.refresh?.()) ?? null;
       const q = fresh ? quoteBuy(fresh, side, usdc) : null;
       if (!q || !(q.minOut > 0)) {
         setError('Couldn’t get a price quote from Solana — try again in a moment.');
@@ -103,8 +104,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <span className="hx-slip__trophy"><IconTrophy size={34} /></span>
           <span className="hx-slip__eyebrow">Final result</span>
           <b className="hx-slip__winname">{w ? outcomeLabel(m, w) : 'Refunded'}</b>
-          <span className="hx-slip__note">{w ? 'took the win. Winning tickets paid 1 mUSDC per share.' : 'Tie or missing data — settled as NO and flagged.'}</span>
-          <a className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my bets</span></a>
+          <span className="hx-slip__note">{w ? 'took the win. Winning tickets paid 1 mUSDC per share.' : 'Under review — an admin decides ties and missing data.'}</span>
+          <Link className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my bets</span></Link>
         </div>
       </section>
     );
@@ -136,7 +137,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           )}
           <div className="hx-ticket__actions">
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Bet again</button>
-            <a className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</a>
+            <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</Link>
           </div>
         </div>
       ) : (
@@ -207,7 +208,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             )}
           </button>
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
-          {m.status === 'live' && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
+          {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
           <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only.</p>
         </form>
       )}

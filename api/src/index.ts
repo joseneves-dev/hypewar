@@ -8,8 +8,9 @@ import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { createBattle, modelFor, setOutcome, startWorker, validateBattle, type Metric } from "./battles.js";
+import { EVIDENCE_DIR, createBattle, modelFor, setOutcome, startWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
+import { pricesFor } from "./prices.js";
 
 const app = new Hono();
 
@@ -21,11 +22,18 @@ function isAdmin(given: string | undefined): boolean {
   return timingSafeEqual(h(given), h(want));
 }
 let creating = false;
-app.use("*", cors());
+const ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(",").map((o) => o.trim()).filter(Boolean);
+app.use("*", cors({ origin: (o) => (ORIGINS.includes(o) ? o : null), allowHeaders: ["content-type", "x-admin-token"] }));
+
+// Never leak internals (SQL, RPC, upstream bodies) to clients.
+app.onError((e, c) => {
+  console.error(`[api] ${c.req.method} ${c.req.path}:`, e);
+  return c.json({ error: "internal error" }, 500);
+});
 
 app.get("/health", async (c) => {
   const db = await pool.query("SELECT 1 AS ok").then(() => true).catch(() => false);
-  return c.json({ ok: db, db, rpc: config.rpcUrl, programId: config.pmAmmProgramId.toBase58() }, db ? 200 : 503);
+  return c.json({ ok: db, db, programId: config.pmAmmProgramId.toBase58() }, db ? 200 : 503);
 });
 
 /** Real battles with their latest values and resolution (newest first). */
@@ -43,22 +51,36 @@ app.get("/battles", async (c) => {
 /** One battle: row, resolution, full snapshot series and evidence (start/end memos). */
 app.get("/battles/:id", async (c) => {
   const id = c.req.param("id");
+  if (!/^\d+$/.test(id) && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)) return c.json({ error: "not found" }, 404);
   const { rows } = await pool.query(
     `SELECT m.*, r.outcome, r.dispute_until, r.memo_sig AS end_memo_sig, r.resolve_sig, r.finalized_at, r.override_reason
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.id::text = $1 OR m.market_pda = $1`, [id]);
   if (!rows[0]) return c.json({ error: "not found" }, 404);
   const { rows: snaps } = await pool.query(
     "SELECT side, value, taken_at, raw_path, sha256, memo_sig FROM snapshots WHERE market_id = $1 ORDER BY taken_at", [rows[0].id]);
+  if (snaps.length > 1200) {
+    const step = Math.ceil(snaps.length / 1200);
+    const keep = snaps.filter((s, i) => s.memo_sig || Math.floor(i / 2) % step === 0); // rows come in a/b pairs
+    snaps.length = 0;
+    snaps.push(...keep);
+  }
   const model = await modelFor({ id: rows[0].id, metric: rows[0].metric as Metric, end_ts: rows[0].end_ts }).catch(() => null);
   return c.json({ ...rows[0], snapshots: snaps, model });
 });
 
 app.get("/markets/:id/snapshots", async (c) => {
+  if (!/^\d+$/.test(c.req.param("id"))) return c.json({ error: "not found" }, 404);
   const { rows } = await pool.query(
     "SELECT side, value, taken_at, raw_path, sha256 FROM snapshots WHERE market_id = $1 ORDER BY taken_at",
     [c.req.param("id")],
   );
   return c.json(rows);
+});
+
+/** On-chain YES prices for up to 60 pm-AMM markets: GET /prices?addrs=a,b,c (cached 30 s). */
+app.get("/prices", async (c) => {
+  const addrs = [...new Set((c.req.query("addrs") ?? "").split(",").map((x) => x.trim()).filter((x) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(x)))].slice(0, 60);
+  return c.json(await pricesFor(addrs));
 });
 
 /** Live Twitch channels right now — to pick battle opponents. */
@@ -114,16 +136,20 @@ app.post("/battles/:id/outcome", async (c) => {
 app.post("/faucet", async (c) => {
   const body = await c.req.json<{ wallet?: string }>().catch(() => ({}) as { wallet?: string });
   if (!body.wallet) return c.json({ error: "wallet is required" }, 400);
-  // Behind a proxy (Railway, Vercel) the client IP is the first x-forwarded-for entry.
-  const fwd = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = fwd || (() => { try { return getConnInfo(c).remote.address ?? null; } catch { return null; } })();
+  // TRUST_PROXY=railway → Railway edge sets x-real-ip; TRUST_PROXY=1 → last x-forwarded-for hop;
+  // otherwise the socket address (client-supplied headers are ignored, so they can't be spoofed).
+  const proxy = process.env.TRUST_PROXY;
+  const socketIp = () => { try { return getConnInfo(c).remote.address ?? null; } catch { return null; } };
+  const ip = proxy === "railway" ? c.req.header("x-real-ip") ?? socketIp()
+    : proxy === "1" ? c.req.header("x-forwarded-for")?.split(",").pop()?.trim() || socketIp()
+    : socketIp();
   const r = await claimFaucet(body.wallet, ip);
   if (!r.ok) return c.json({ error: r.error }, r.status as 400 | 429 | 502);
   return c.json(r);
 });
 
 // Raw API responses kept as public evidence (their sha256 is posted on Solana).
-app.use("/evidence/*", serveStatic({ root: "./" }));
+app.use("/evidence/*", serveStatic({ root: EVIDENCE_DIR, rewriteRequestPath: (p) => p.replace(/^\/evidence/, "") }));
 
 await migrate();
 serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {

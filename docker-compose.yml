@@ -18,14 +18,16 @@ services:
       retries: 20
 
   api:
-    build: ./api
+    build:
+      context: ./api
+      target: dev
     env_file: .env
     environment:
       DATABASE_URL: postgres://hypewar:${POSTGRES_PASSWORD:-hypewar}@db:5432/hypewar
       RESOLVER_KEYPAIR_PATH: /app/.secrets/resolver.json
       PORT: "8787"
     ports:
-      - "8787:8787"
+      - "127.0.0.1:8787:8787"
     volumes:
       - ./api/.secrets:/app/.secrets # devnet resolver wallet (gitignored)
       - ./api/evidence:/app/evidence # raw API responses (public evidence)

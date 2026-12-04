@@ -84,3 +84,11 @@
 @media (prefers-reduced-motion: reduce) {
   .hw-nav__live { animation: none; }
 }
+
+/* Content sits above the fixed ambient glow layer (.ax-ambient, z-index 0). */
+.hw-main, .hw-foot { position: relative; z-index: 1; }
+
+/* Very small phones: keep the top bar on one line. */
+@media (max-width: 420px) {
+  .hw-nav__word { display: none; }
+}

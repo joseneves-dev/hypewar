@@ -6,7 +6,7 @@
 //     resolver pays for memos and market settlement — the faucet must never starve it.
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { pool } from "./db.js";
-import { connection, faucetMusdc, loadResolver } from "./solana.js";
+import { connection, faucetMusdc, loadFaucetPayer, withTimeout } from "./solana.js";
 
 const SOL_DRIP = 0.05 * LAMPORTS_PER_SOL;
 const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 2) * LAMPORTS_PER_SOL;
@@ -56,12 +56,12 @@ export async function claimFaucet(wallet: string, ip: string | null): Promise<Fa
       if ((await connection.getBalance(pk)) >= SOL_DRIP) {
         notes.push("Wallet already has enough SOL for fees");
       } else {
-        const resolver = await loadResolver();
-        if ((await connection.getBalance(resolver.publicKey)) - SOL_DRIP < SOL_FLOOR) {
+        const payer = await loadFaucetPayer();
+        if ((await connection.getBalance(payer.publicKey)) - SOL_DRIP < SOL_FLOOR) {
           notes.push("SOL faucet is low — get devnet SOL at faucet.solana.com");
         } else {
-          const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: resolver.publicKey, toPubkey: pk, lamports: SOL_DRIP }));
-          await sendAndConfirmTransaction(connection, tx, [resolver], { commitment: "confirmed" });
+          const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: pk, lamports: SOL_DRIP }));
+          await withTimeout(sendAndConfirmTransaction(connection, tx, [payer], { commitment: "confirmed" }), 30_000, "SOL drip");
           sol = true;
         }
       }

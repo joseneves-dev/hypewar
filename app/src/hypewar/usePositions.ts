@@ -82,7 +82,7 @@ export function usePositions() {
         const address = addresses[id];
         const p = yesPrice(a);
         const resolved = a.resolved;
-        const winner: Side | null = resolved ? (a.winningSide === 1 ? 'a' : a.winningSide === 2 ? 'b' : null) : null;
+        const winner: Side | null = resolved ? (a.winningSide === 1 ? 'a' : 'b') : null;
         (['a', 'b'] as Side[]).forEach((side, j) => {
           const info = infos[i * 2 + j];
           if (!info) return;

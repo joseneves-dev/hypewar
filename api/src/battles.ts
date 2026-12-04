@@ -12,7 +12,7 @@ import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
 import { fairProbability, type ModelPoint } from "./model.js";
 
 export type Metric = "peak_viewers" | "follower_gain";
-export const EVIDENCE_DIR = path.resolve("evidence");
+export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
 const DISPUTE_MINUTES = Number(process.env.DISPUTE_MINUTES ?? 60);
 
 export interface SideInfo { login: string; id: string; displayName: string; image: string }
@@ -20,6 +20,9 @@ interface MarketRow {
   id: string; market_pda: string; metric: Metric; side_a: SideInfo; side_b: SideInfo;
   start_ts: Date; end_ts: Date; status: string;
 }
+
+/** Only one worker across all API instances: a Postgres advisory lock guards each tick (and admin overrides). */
+const LOCK_ID = 7_310_442;
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -222,7 +225,10 @@ async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
   let sig: string | null = null;
   if (onchain?.resolved) {
     const side = onchain.winningSide === 1 ? "yes" : "no";
-    if (side !== outcome) console.warn(`[battles] ${m.id} already resolved ${side} on-chain but DB says ${outcome}`);
+    if (side !== outcome) {
+      console.warn(`[battles] ${m.id} already resolved ${side} on-chain but DB said ${outcome} — recording the on-chain result`);
+      await pool.query("UPDATE resolutions SET outcome = $2, override_reason = COALESCE(override_reason, 'on-chain result differs from proposal') WHERE market_id = $1", [m.id, side]);
+    }
   } else {
     sig = await client.send.resolveMarket(pda, outcome);
   }
@@ -233,24 +239,49 @@ async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
 
 /** Admin decision for a battle in 'review' (or override during the dispute window). */
 export async function setOutcome(marketId: string, outcome: "yes" | "no", reason: string) {
-  const r = await pool.query(
-    "UPDATE resolutions SET outcome = $2, override_reason = $3, dispute_until = now() WHERE market_id = $1",
-    [marketId, outcome, reason]);
-  if (!r.rowCount) throw new Error("battle has no proposed result yet");
-  await pool.query("UPDATE markets SET status = 'proposed' WHERE id = $1 AND status IN ('review','proposed')", [marketId]);
+  if (!/^\d+$/.test(marketId)) throw new Error("invalid battle id");
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    // Same key as the worker's lock: waits for a running tick, so it can't race resolveOnChain.
+    await db.query("SELECT pg_advisory_xact_lock($1)", [LOCK_ID]);
+    const r = await db.query(
+      `UPDATE resolutions r SET outcome = $2, override_reason = $3, dispute_until = now()
+       FROM markets m WHERE m.id = r.market_id AND r.market_id = $1 AND r.finalized_at IS NULL AND m.status IN ('review','proposed')`,
+      [marketId, outcome, reason]);
+    if (!r.rowCount) throw new Error("battle is not awaiting a result (not in review/dispute, or already settled)");
+    await db.query("UPDATE markets SET status = 'proposed' WHERE id = $1", [marketId]);
+    await db.query("COMMIT");
+  } catch (e) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    db.release();
+  }
 }
 
 /** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
 export async function tick() {
   const now = new Date();
-  const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed') AND market_pda IS NOT NULL ORDER BY end_ts");
+  const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
   for (const m of rows) {
+    if (m.status === "review") {
+      console.warn(`[battles] battle ${m.id} needs an admin decision: POST /battles/${m.id}/outcome {"outcome":"yes"|"no"}`);
+      continue;
+    }
     try {
       if (m.status === "open" && now < m.end_ts) {
         await snapshotMarket(m.id);
       } else if (m.status === "open") {
         const late = now.getTime() > m.end_ts.getTime() + END_GRACE_MS;
-        const end = await snapshotMarket(m.id, { memo: "end" });
+        let end: { hash: string; memoSig: string | null };
+        try {
+          end = await snapshotMarket(m.id, { memo: "end" });
+        } catch (e) {
+          if (!late) throw e; // retry next tick while still inside the grace period
+          console.warn(`[battles] ${m.id} end snapshot failed after grace: ${(e as Error).message} — sending to review`);
+          end = { hash: "unavailable", memoSig: null };
+        }
         await propose(m, end, late);
       } else if (m.status === "proposed") {
         const { rows: rr } = await pool.query<{ outcome: "yes" | "no"; dispute_until: Date }>("SELECT outcome, dispute_until FROM resolutions WHERE market_id = $1", [m.id]);
@@ -264,16 +295,20 @@ export async function tick() {
   }
 }
 
-/** Only one worker across all API instances: a Postgres advisory lock guards each tick. */
-const LOCK_ID = 7_310_442;
+const TICK_TIMEOUT_MS = 5 * 60_000;
 async function lockedTick() {
   const db = await pool.connect();
+  let broken: Error | undefined;
   try {
     const { rows } = await db.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_ID]);
     if (!rows[0].ok) return;
-    try { await tick(); } finally { await db.query("SELECT pg_advisory_unlock($1)", [LOCK_ID]); }
+    try {
+      await Promise.race([tick(), new Promise((_, rej) => setTimeout(() => rej(new Error("tick timed out")), TICK_TIMEOUT_MS))]);
+    } finally {
+      await db.query("SELECT pg_advisory_unlock($1)", [LOCK_ID]).catch((e) => { broken = e; });
+    }
   } finally {
-    db.release();
+    db.release(broken); // destroy a connection that may still hold the lock
   }
 }
 

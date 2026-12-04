@@ -9,7 +9,9 @@
     "migrate": "tsx src/migrate.ts",
     "typecheck": "tsc --noEmit",
     "wallet:new": "tsx src/scripts/new-wallet.ts",
-    "pmamm:smoke": "tsx src/scripts/pmamm-smoke.ts"
+    "pmamm:smoke": "tsx src/scripts/pmamm-smoke.ts",
+    "battle:create": "tsx src/scripts/create-battle.ts",
+    "markets:seed": "tsx src/scripts/seed-markets.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "1.2.2",
@@ -19,12 +21,12 @@
     "@solana/spl-token": "0.4.15",
     "@solana/web3.js": "1.99.0",
     "hono": "4.13.23",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "tsx": "4.23.15"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/pg": "^8.23.1",
-    "tsx": "4.23.15",
     "typescript": "5.9.3"
   },
   "overrides": {
