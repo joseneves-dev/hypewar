@@ -29,6 +29,23 @@ export async function postMemo(text: string): Promise<string> {
   return sendAndConfirmTransaction(connection, tx, [kp], { commitment: "confirmed" });
 }
 
+/**
+ * Starting YES price from the live numbers, so the market doesn't open at a free 50/50
+ * when one side is clearly ahead. Peak viewers: A's share of current viewers, pulled
+ * 20% toward even (the peak can still change) and clamped to 15–85%. Follower gain
+ * starts at 0 for both sides, so it opens at 50%.
+ */
+export async function seedPriceBps(metric: Metric, loginA: string, loginB: string): Promise<number> {
+  if (metric !== "peak_viewers") return 5000;
+  const r = await getStreams([loginA, loginB]).catch(() => null);
+  const v = (l: string) => r?.body.data.find((s) => s.user_login === l)?.viewer_count ?? 0;
+  const a = v(loginA);
+  const b = v(loginB);
+  if (a + b === 0) return 5000;
+  const p = 0.5 + (a / (a + b) - 0.5) * 0.8;
+  return Math.round(Math.min(0.85, Math.max(0.15, p)) * 10_000);
+}
+
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
 export async function createBattle(opts: { a: string; b: string; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
   const users = (await getUsers([opts.a.toLowerCase(), opts.b.toLowerCase()])).body.data;
@@ -40,10 +57,11 @@ export async function createBattle(opts: { a: string; b: string; metric: Metric;
 
   const { client } = await resolverClient();
   const label = opts.metric === "peak_viewers" ? "peak" : "followers";
+  const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub.login));
   const res = await client.send.createMarket({
     name: `HW ${ua.login} v ${ub.login} ${label}`.slice(0, 32),
     durationSecs: Math.max(300, Math.round(opts.minutes * 60)),
-    initialPriceBps: opts.startPriceBps ?? 5000,
+    initialPriceBps: startPriceBps,
     depositUsdc: opts.liquidity ?? 100,
   });
   const pda = String(res.marketPda);

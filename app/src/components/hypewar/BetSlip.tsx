@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { Market, Side, Trade } from '../../hypewar/types';
-import { SWAP_FEE, estShares, multiplier, pct, priceOf, usd } from '../../hypewar/format';
+import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, usd } from '../../hypewar/format';
+import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
@@ -42,7 +43,9 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const shares = useMemo(() => (quote && quote.sharesRaw > 0 ? quote.sharesRaw / 1e6 : estShares(usdc, price)), [quote, usdc, price]);
   const profit = shares - usdc;
   const fee = usdc * SWAP_FEE;
-  const open = m.status === 'live';
+  const now = useNow(5_000);
+  const finalStretch = m.status === 'live' && now !== null && !isBettingOpen(m, now);
+  const open = m.status === 'live' && !finalStretch;
   const col = sideColor(m, side);
   const closeToast = useCallback(() => setToast(false), []);
   const short = real && connected && balance !== null && usdc > balance;
@@ -92,7 +95,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <span className="hx-slip__trophy"><IconTrophy size={34} /></span>
           <span className="hx-slip__eyebrow">Final result</span>
           <b className="hx-slip__winname">{w ? outcomeLabel(m, w) : 'Refunded'}</b>
-          <span className="hx-slip__note">{w ? 'took the win. Winning tickets paid 1 mUSDC per share.' : 'Tie or missing data — both sides refunded.'}</span>
+          <span className="hx-slip__note">{w ? 'took the win. Winning tickets paid 1 mUSDC per share.' : 'Tie or missing data — settled as NO and flagged.'}</span>
           <a className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my bets</span></a>
         </div>
       </section>
@@ -186,7 +189,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
 
           <button type="submit" className={`hx-cta${phase === 'signing' ? ' is-busy' : ''}`} disabled={!open || usdc <= 0 || phase !== 'idle'} aria-busy={phase === 'signing'}>
             {!open ? (
-              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : 'Betting closed'}</>
+              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — betting closed' : 'Betting closed'}</>
             ) : phase === 'signing' ? (
               <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Confirm in wallet…</>
             ) : real && !connected ? (
@@ -196,6 +199,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             )}
           </button>
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
+          {m.status === 'live' && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
           <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only.</p>
         </form>
       )}

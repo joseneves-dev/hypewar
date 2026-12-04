@@ -185,7 +185,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
       <div className="hx-trust__pillars">
         <span><IconBroadcast size={16} /><b>Official data</b><small>{sourceName(m)}</small></span>
         <span><IconHash size={16} /><b>On-chain proof</b><small>SHA-256 via Memo</small></span>
-        <span><IconScale size={16} /><b>Tie = refund</b><small>Both sides made whole</small></span>
+        <span><IconScale size={16} /><b>Tie = NO</b><small>Settles NO, flagged publicly</small></span>
       </div>
       <ol className="ax-timeline hx-trust__tl">
         {steps.map((s) => (
@@ -206,7 +206,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           <dt>Metric</dt><dd>{m.metric}</dd>
           <dt>Window</dt><dd>{fmtDate(m.startTs)} → {fmtDate(m.endTs)}</dd>
           <dt>Source</dt><dd>{sourceName(m)} (official)</dd>
-          <dt>Tie / missing data</dt><dd>Refund both sides</dd>
+          <dt>Tie / missing data</dt><dd>Settles NO and is flagged (pm-AMM markets are binary)</dd><dt>Last 10%</dt><dd>No new bets in the app (on-chain trading stays open)</dd>
           <dt>Dispute window</dt><dd>1 hour after the end snapshot</dd>
           <dt>Creators</dt><dd>{m.affiliated ? 'Opted in — verified via bio code' : 'Not affiliated — demo on public numbers'}</dd>
         </dl>
