@@ -102,7 +102,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       refreshPositions();
     } catch (err) {
       const msg = (err as Error).message || String(err);
-      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6005|6007|InsufficientOutput|Slippage|stale/i.test(msg) ? 'Price moved — try again.' : /6002|MarketExpired/i.test(msg) ? 'Betting has closed for this battle.' : /insufficient (funds|lamports)|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : `Transaction failed: ${msg.slice(0, 140)}`);
+      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6005|6007|InsufficientOutput|Slippage|stale/i.test(msg) ? 'Price moved — try again.' : /6002|MarketExpired/i.test(msg) ? 'Betting has closed for this battle.' : /insufficient (funds|lamports)|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : /simulat|revert|unknown error|unexpected error|AccountNotFound|could not find|blockhash/i.test(msg) ? 'Your wallet may be on Solana Mainnet — switch it to Solana Devnet (wallet settings → test networks) and try again.' : `Transaction failed: ${msg.slice(0, 140)}`);
       setPhase('idle');
     }
   };
@@ -230,7 +230,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           </button>
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
           {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
-          <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only.</p>
+          <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only — <b>set your wallet to Solana Devnet</b>.</p>
         </form>
       )}
 
