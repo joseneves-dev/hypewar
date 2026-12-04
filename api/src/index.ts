@@ -32,6 +32,17 @@ app.onError((e, c) => {
   return c.json({ error: "internal error" }, 500);
 });
 
+/** Root: say what this is (it's the API — the app lives at hypewar.fun). */
+app.get("/", (c) =>
+  c.json({
+    name: "Hypewar API",
+    about: "Prediction markets on Twitch creator battles, settled on Solana (pm-AMM, devnet) from official Twitch data.",
+    app: "https://hypewar.fun",
+    repo: "https://github.com/joseneves-dev/hypewar",
+    endpoints: ["GET /health", "GET /battles", "GET /battles/:id", "GET /prices?addrs=a,b", "GET /twitch/live", "GET /evidence/<battle>/<file>.json", "POST /faucet"],
+  }),
+);
+
 app.get("/health", async (c) => {
   const db = await pool.query("SELECT 1 AS ok").then(() => true).catch(() => false);
   return c.json({ ok: db, db, programId: config.pmAmmProgramId.toBase58() }, db ? 200 : 503);
