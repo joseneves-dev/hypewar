@@ -1,0 +1,115 @@
+'use client';
+/*
+ * Real Twitch battles from the API (GET /battles, /battles/:id) mapped onto the
+ * UI's Market shape, so the existing cards, arena and bet slip render them.
+ * Ids are "tw-<db id>". Live price comes from the chain (useChainMarket).
+ */
+import { useEffect, useState } from 'react';
+import { API_URL } from './chain';
+import { marketById } from './mock';
+import type { Creator, Market, MarketStatus, MetricPoint } from './types';
+
+interface ApiSide { login: string; id: string; displayName: string; image: string }
+interface ApiSnapshot { side: 'a' | 'b'; value: string; taken_at: string; raw_path: string; sha256: string; memo_sig: string | null }
+interface ApiBattle {
+  id: string; market_pda: string; title: string; metric: 'peak_viewers' | 'follower_gain';
+  side_a: ApiSide; side_b: ApiSide; start_ts: string; end_ts: string; status: string;
+  outcome: 'yes' | 'no' | null; dispute_until: string | null; end_memo_sig: string | null; resolve_sig: string | null;
+  override_reason: string | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
+}
+
+const COLORS = ['var(--ax-viz-violet)', 'var(--ax-viz-cyan)'];
+const creator = (s: ApiSide, i: number): Creator => ({ handle: s.login, displayName: s.displayName, platform: 'twitch', verified: false, followers: 0, color: COLORS[i], image: s.image });
+
+function toMarket(b: ApiBattle): Market {
+  const end = new Date(b.end_ts).getTime();
+  const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'proposed' ? 'disputing' : Date.now() < end ? 'live' : 'disputing';
+  const snaps = b.snapshots ?? [];
+  const byTime = new Map<string, MetricPoint>();
+  for (const s of snaps) {
+    const p = byTime.get(s.taken_at) ?? { t: new Date(s.taken_at).getTime(), a: 0, b: 0 };
+    if (s.side === 'a') p.a = Number(s.value); else p.b = Number(s.value);
+    byTime.set(s.taken_at, p);
+  }
+  let series = [...byTime.values()].sort((x, y) => x.t - y.t);
+  if (!series.length && b.latest) series = [{ t: Date.now(), a: Number(b.latest.a ?? 0), b: Number(b.latest.b ?? 0) }];
+  const memos = snaps.filter((s) => s.memo_sig && s.side === 'a');
+  const metric = b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
+  return {
+    id: `tw-${b.id}`,
+    kind: 'live_battle',
+    title: b.title,
+    question: b.metric === 'peak_viewers'
+      ? `Who hits the higher peak live viewers on Twitch before ${new Date(end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}?`
+      : `Who gains more Twitch followers before ${new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}?`,
+    platform: 'twitch',
+    metric,
+    metricUnit: b.metric === 'peak_viewers' ? 'viewers' : 'followers',
+    a: creator(b.side_a, 0),
+    b: creator(b.side_b, 1),
+    startTs: new Date(b.start_ts).getTime(),
+    endTs: end,
+    status,
+    priceA: 0.5, // replaced by the on-chain price
+    volume: 0,
+    traders: 0,
+    liquidity: 0,
+    series,
+    trades: [],
+    affiliated: false,
+    real: true,
+    winner: b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined,
+    marketPda: b.market_pda,
+    evidence: [
+      ...memos.map((s, i) => ({ label: i === 0 ? 'Start snapshot' : 'End snapshot', sha256: `${s.sha256.slice(0, 6)}…${s.sha256.slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime() })),
+      ...(b.resolve_sig ? [{ label: `Resolved ${b.outcome?.toUpperCase()} on-chain`, sha256: '—', memoSig: b.resolve_sig, t: Date.now() }] : []),
+    ],
+  };
+}
+
+let cache: Market[] = [];
+/** Any market by id: real battle (from the last API fetch) or demo battle. */
+export const findMarket = (id: string): Market | undefined => cache.find((m) => m.id === id) ?? marketById(id);
+
+export async function fetchRealBattles(): Promise<Market[]> {
+  const r = await fetch(`${API_URL}/battles`, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`API ${r.status}`);
+  const list = ((await r.json()) as ApiBattle[]).map(toMarket);
+  cache = [...list, ...cache.filter((m) => !list.some((x) => x.id === m.id))];
+  return list;
+}
+
+export async function fetchRealBattle(id: string): Promise<Market | null> {
+  const r = await fetch(`${API_URL}/battles/${id.replace(/^tw-/, '')}`, { cache: 'no-store' });
+  if (!r.ok) return null;
+  const m = toMarket((await r.json()) as ApiBattle);
+  cache = [m, ...cache.filter((x) => x.id !== m.id)];
+  return m;
+}
+
+/** Real battles list, refreshed every `ms`. Empty (not an error) if the API is down. */
+export function useRealBattles(ms = 30_000): Market[] {
+  const [list, setList] = useState<Market[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchRealBattles().then((l) => alive && setList(l)).catch(() => {});
+    load();
+    const t = setInterval(load, ms);
+    return () => { alive = false; clearInterval(t); };
+  }, [ms]);
+  return list;
+}
+
+/** One real battle with its full snapshot series, refreshed every `ms`. */
+export function useRealBattle(id: string, ms = 20_000): { market: Market | null; loading: boolean } {
+  const [market, setMarket] = useState<Market | null>(null);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchRealBattle(id).then((m) => { if (alive) { setMarket(m); setLoading(false); } }).catch(() => alive && setLoading(false));
+    load();
+    const t = setInterval(load, ms);
+    return () => { alive = false; clearInterval(t); };
+  }, [id, ms]);
+  return { market, loading };
+}

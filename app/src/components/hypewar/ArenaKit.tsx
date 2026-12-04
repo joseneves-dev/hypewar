@@ -215,7 +215,7 @@ export function GlowAvatar({ c, size = 96, live = false, dim = false, crown = fa
       style={{ '--c': c.color, '--p': PLATFORM[c.platform].color, '--s': `${size}px` } as CSSProperties}
     >
       <span className="hx-glowav__ring" aria-hidden="true" />
-      <span className="hx-glowav__face" aria-hidden="true">{initialsOf(c.displayName)}</span>
+      <span className="hx-glowav__face" aria-hidden="true">{c.image ? <img src={c.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} /> : initialsOf(c.displayName)}</span>
       <span className="hx-glowav__plat" title={PLATFORM[c.platform].label}><PlatformIcon platform={c.platform} size={Math.max(12, size * 0.2)} /></span>
       {c.verified && size >= 56 && <span className="hx-glowav__ver"><IconVerified size={Math.max(14, size * 0.2)} /></span>}
       {crown && <span className="hx-glowav__crown" aria-label="Winner"><CrownGlyph size={Math.max(18, size * 0.32)} /></span>}

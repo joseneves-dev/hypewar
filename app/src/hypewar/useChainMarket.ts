@@ -12,7 +12,7 @@ import type { Market } from './types';
  */
 export function useChainMarket(m: Market | undefined, ms = 10_000) {
   const { connection } = useConnection();
-  const address = m ? ONCHAIN[m.id] : undefined;
+  const address = m ? (ONCHAIN[m.id] ?? (m.real ? m.marketPda : undefined)) : undefined;
   const [account, setAccount] = useState<MarketAccount | null>(null);
   const [error, setError] = useState<string | null>(null);
 

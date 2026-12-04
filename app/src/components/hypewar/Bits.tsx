@@ -68,7 +68,7 @@ export function CreatorAvatar({
           background: `linear-gradient(135deg, color-mix(in oklab, ${c.color} 85%, white), color-mix(in oklab, ${c.color} 70%, black))`,
         }}
       >
-        {initials}
+        {c.image ? <img src={c.image} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} /> : initials}
       </span>
       <span className="hw-avatar__platform" style={{ padding: `calc(${dim} * 0.06 + 1px)` }}>
         <PlatformIcon platform={c.platform} size={Math.max(10, Math.round(size * 0.26))} />

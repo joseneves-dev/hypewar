@@ -11,6 +11,7 @@ import { getAssociatedTokenAddressSync, unpackAccount } from '@solana/spl-token'
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { ONCHAIN, readOnlyClient, yesPrice, type MarketAccount } from './chain';
 import type { Side } from './types';
+import { fetchRealBattles } from './realBattles';
 
 export interface ChainPosition {
   marketId: string; // demo battle id
@@ -43,16 +44,20 @@ function getCost(wallet: string, market: string, side: Side): number | null {
 export const refreshPositions = () => window.dispatchEvent(new Event('hw:positions'));
 
 /** Market accounts are shared by everyone — cache them briefly to spare the rate-limited RPC. */
-let marketCache: { at: number; data: Record<string, MarketAccount | null> } | null = null;
-async function loadMarkets(force = false): Promise<Record<string, MarketAccount | null>> {
-  if (!force && marketCache && Date.now() - marketCache.at < 20_000) return marketCache.data;
+let marketCache: { at: number; data: Record<string, MarketAccount | null>; addr: Record<string, string> } | null = null;
+async function loadMarkets(force = false): Promise<{ data: Record<string, MarketAccount | null>; addr: Record<string, string> }> {
+  if (!force && marketCache && Date.now() - marketCache.at < 20_000) return marketCache;
   const client = readOnlyClient();
   const data: Record<string, MarketAccount | null> = {};
-  for (const [id, addr] of Object.entries(ONCHAIN)) {
-    data[id] = await client.fetchMarket(new PublicKey(addr)).catch(() => null);
+  // Seeded demo markets + real Twitch battles from the API.
+  const real = await fetchRealBattles().catch(() => []);
+  const addr: Record<string, string> = { ...ONCHAIN, ...Object.fromEntries(real.filter((m) => m.marketPda).map((m) => [m.id, m.marketPda!])) };
+  for (const [id, a] of Object.entries(addr)) {
+    const addr_ = a;
+    data[id] = await client.fetchMarket(new PublicKey(addr_)).catch(() => null);
   }
-  marketCache = { at: Date.now(), data };
-  return data;
+  marketCache = { at: Date.now(), data, addr };
+  return marketCache;
 }
 
 export function usePositions() {
@@ -66,7 +71,7 @@ export function usePositions() {
     if (!publicKey) return setPositions(null);
     setLoading(true);
     try {
-      const markets = await loadMarkets(force);
+      const { data: markets, addr: addresses } = await loadMarkets(force);
       const entries = Object.entries(markets).filter(([, a]) => a) as [string, MarketAccount][];
       // One RPC call for every YES and NO token account of this wallet.
       const atas = entries.flatMap(([, a]) => [getAssociatedTokenAddressSync(a.yesMint, publicKey), getAssociatedTokenAddressSync(a.noMint, publicKey)]);
@@ -74,7 +79,7 @@ export function usePositions() {
       const wallet = publicKey.toBase58();
       const out: ChainPosition[] = [];
       entries.forEach(([id, a], i) => {
-        const address = ONCHAIN[id];
+        const address = addresses[id];
         const p = yesPrice(a);
         const resolved = a.resolved;
         const winner: Side | null = resolved ? (a.winningSide === 1 ? 'a' : a.winningSide === 2 ? 'b' : null) : null;

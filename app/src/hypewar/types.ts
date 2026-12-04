@@ -12,6 +12,7 @@ export interface Creator {
   verified: boolean; // opted in via bio code
   followers: number;
   color: string; // avatar tint (css color / token)
+  image?: string; // profile picture (real Twitch channels)
 }
 
 export interface MetricPoint {
@@ -50,6 +51,7 @@ export interface Market {
   series: MetricPoint[];
   trades: Trade[];
   affiliated: boolean; // all creators opted in
+  real?: boolean; // backed by live Twitch data + a pm-AMM market (from the API)
   winner?: Side; // settled markets
   marketPda?: string;
   evidence?: { label: string; sha256: string; memoSig?: string; t: number }[];

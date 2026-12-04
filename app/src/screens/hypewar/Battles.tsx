@@ -12,6 +12,8 @@ import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, 
 import { CREATORS, MARKETS, RECENT_WINS, TOP_PREDICTORS } from '../../hypewar/mock';
 import { PLATFORM, compact, multiplier, pct, usd } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
+import { useRealBattles } from '../../hypewar/realBattles';
+import { useChainMarket } from '../../hypewar/useChainMarket';
 import {
   IconArrowRight, IconBolt, IconCoins, IconCrown, IconEye, IconFlame, IconHourglass, IconPlus, IconRocket,
   IconShield, IconSparkles, IconSwords, IconTrophy, IconUsers,
@@ -28,31 +30,37 @@ export function Battles() {
   const [platform, setPlatform] = useState<'all' | Platform>('all');
   const [rail, setRail] = useState<Rail>('trending');
 
-  const featured = MARKETS.find((m) => m.status === 'live' && m.kind === 'live_battle') ?? MARKETS[0];
-  const live = MARKETS.filter((m) => m.status === 'live');
+  // Real Twitch battles (API + pm-AMM) first, then the demo battles.
+  const realBattles = useRealBattles();
+  const ALL = useMemo(() => [...realBattles, ...MARKETS], [realBattles]);
+
+  const featured =
+    realBattles.find((m) => m.status === 'live') ??
+    ALL.find((m) => m.status === 'live' && m.kind === 'live_battle') ?? ALL[0];
+  const live = ALL.filter((m) => m.status === 'live');
   const livePot = live.reduce((s, m) => s + m.volume, 0);
-  const totalTraders = MARKETS.reduce((s, m) => s + m.traders, 0);
+  const totalTraders = ALL.reduce((s, m) => s + m.traders, 0);
 
   const list = useMemo(() => {
     const order: Record<Market['status'], number> = { live: 0, disputing: 1, upcoming: 2, settled: 3, refunded: 4 };
-    return MARKETS.filter((m) => (filter === 'all' ? true : filter === 'settled' ? m.status === 'settled' || m.status === 'refunded' : m.status === filter))
+    return ALL.filter((m) => (filter === 'all' ? true : filter === 'settled' ? m.status === 'settled' || m.status === 'refunded' : m.status === filter))
       .filter((m) => platform === 'all' || m.platform === platform)
-      .sort((a, b) => order[a.status] - order[b.status] || a.endTs - b.endTs);
-  }, [filter, platform]);
+      .sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs);
+  }, [ALL, filter, platform]);
 
   const rails: Record<Rail, Market[]> = useMemo(() => ({
-    trending: [...live].sort((a, b) => heatOf(b) - heatOf(a) || b.traders - a.traders),
+    trending: [...live].sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || heatOf(b) - heatOf(a) || b.traders - a.traders),
     ending: [...live].sort((a, b) => a.endTs - b.endTs),
-    pots: MARKETS.filter((m) => m.volume > 0).sort((a, b) => b.volume - a.volume),
-  }), [live]);
+    pots: ALL.filter((m) => m.volume > 0).sort((a, b) => b.volume - a.volume),
+  }), [live, ALL]);
 
   const tabs: { id: Filter; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: MARKETS.length },
+    { id: 'all', label: 'All', count: ALL.length },
     { id: 'live', label: 'Live', count: live.length },
-    { id: 'upcoming', label: 'Upcoming', count: MARKETS.filter((m) => m.status === 'upcoming').length },
-    { id: 'settled', label: 'Settled', count: MARKETS.filter((m) => m.status === 'settled' || m.status === 'refunded').length },
+    { id: 'upcoming', label: 'Upcoming', count: ALL.filter((m) => m.status === 'upcoming').length },
+    { id: 'settled', label: 'Settled', count: ALL.filter((m) => m.status === 'settled' || m.status === 'refunded').length },
   ];
-  const platforms = Array.from(new Set(MARKETS.map((m) => m.platform)));
+  const platforms = Array.from(new Set(ALL.map((m) => m.platform)));
 
   return (
     <div className="hw-home">
@@ -95,7 +103,7 @@ export function Battles() {
       <BetTicker />
 
       <div className="ax-dash-grid">
-        <FeaturedHero m={featured} now={now} />
+        <LiveHero m={featured} now={now} />
 
         {/* ── Top predictors ── */}
         <section className="ax-card ax-col--4 hw-board" aria-labelledby="hw-predictors">
@@ -445,6 +453,12 @@ function WalletAvatar({ wallet }: { wallet: string }) {
 
 export default Battles;
 
+
+/** Hero with the live on-chain price when the battle has a pm-AMM market. */
+function LiveHero({ m, now }: { m: Market; now: number | null }) {
+  const chain = useChainMarket(m, 20_000);
+  return <FeaturedHero m={chain.market ?? m} now={now} />;
+}
 
 /** Keeps the arena filter in sync with ?filter= (the top nav "Live" link). */
 function FilterFromUrl({ onFilter }: { onFilter: (f: Filter) => void }) {

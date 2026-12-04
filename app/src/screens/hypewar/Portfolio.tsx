@@ -5,6 +5,7 @@ import { useCallback, useState, type CSSProperties } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { usePositions, refreshPositions } from '../../hypewar/usePositions';
+import { findMarket } from '../../hypewar/realBattles';
 import { usePmAmm } from '../../hypewar/usePmAmm';
 import { refreshBalances } from '../../components/hypewar/WalletBar';
 import Link from 'next/link';
@@ -37,7 +38,7 @@ export function Portfolio() {
 
   const rows: Row[] = real
     ? (positions ?? []).flatMap((cp) => {
-        const base = marketById(cp.marketId);
+        const base = findMarket(cp.marketId);
         if (!base) return [];
         const m: Market = { ...base, endTs: cp.endTs, status: cp.resolved ? 'settled' : 'live', priceA: cp.priceSide === null ? base.priceA : cp.side === 'a' ? cp.priceSide : 1 - cp.priceSide, marketPda: cp.address };
         const settled = cp.resolved;
