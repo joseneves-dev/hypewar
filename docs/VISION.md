@@ -21,6 +21,35 @@ from a link shared in chat. Everything — copy, demo, real battles — is built
 | Traders | an edge | model-vs-crowd odds that show when the crowd is wrong |
 | Hackathon judges (now) | "could this be a real product?" | a working end-to-end loop with on-chain proof |
 
+## Market types
+Every market is a binary pm-AMM market (YES/NO), so all of these fit the same engine.
+
+**1. Battles (head-to-head)** — who wins between two public figures by a date/time.
+- Streamer vs streamer: higher peak live viewers tonight, more followers gained this week.
+- Influencer / athlete vs influencer / athlete: e.g. *"Ronaldo gains more Instagram followers than
+  Messi by 31 Dec"*, *"MrBeast vs another channel: more YouTube subscribers gained this month"*.
+
+**2. Over / under (separate section)** — one subject against a line.
+- A single post: *"Will this Musk post pass 50M views / 200K likes in 24h?"*, *"Will this Reddit post
+  pass 10K upvotes?"*, *"Will this YouTube video pass 5M views by Friday?"*
+- A single creator: *"Will streamer X peak above 80K viewers tonight?"*, *"Will X gain 50K followers
+  this week?"*
+
+**Data sources (what is realistic)**
+| Source | Public metrics we can settle on | Status |
+|---|---|---|
+| Twitch (Helix) | live viewers, follower totals | ✅ live in production |
+| YouTube Data API | video views/likes, channel subscribers (rounded to 3 significant figures) | next — free API key |
+| Reddit API | post score (upvotes), comments | next — free with limits |
+| X (Twitter) | post views/likes, followers | needs the paid X API |
+| Instagram / TikTok | follower counts, post likes/views | no open API for other people's accounts — needs creator login (opt-in) or a data provider |
+
+Twitch **subscriptions** are not public (only the broadcaster can read them), so subscription markets
+need the streamer's own opt-in login.
+
+**Who can be listed:** public figures, on their public metrics only, labelled "not affiliated";
+creators who opt in get fee share and can launch markets themselves. Never private individuals.
+
 ## What makes it different
 1. Head-to-head battles between creators, not yes/no on one celebrity.
 2. Verifiable settlement: official Twitch API → sha256 on Solana (Memo) → pm-AMM resolve.
@@ -37,10 +66,11 @@ from a link shared in chat. Everything — copy, demo, real battles — is built
 **After the hackathon**
 - North Star: weekly volume bet on battles.
 - Supporting: creators opted in, battles/week, returning bettors, settlements without dispute.
-- Path: real creator opt-ins → mainnet only where permitted → more platforms (YouTube; TikTok via
-  creator login) → OBS overlay so battles appear on stream.
+- Path: over/under section → YouTube + Reddit data → real creator opt-ins → mainnet only where
+  permitted → Instagram/TikTok/X via creator login or a data provider → OBS overlay so battles appear
+  on stream.
 
 ## Not (for now)
 - Not a casino/sportsbook: devnet test tokens only.
-- No private individuals; production lists only creators who opt in.
+- No private individuals; public figures only on public metrics, labelled "not affiliated".
 - No token.
