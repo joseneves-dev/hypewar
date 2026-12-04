@@ -2,6 +2,7 @@
 /*
  * Real Twitch battles from the API (GET /battles, /battles/:id) mapped onto the
  * UI's Market shape, so the existing cards, arena and bet slip render them.
+ * Over/under markets (kind over_under) have one channel and a line (rule.threshold).
  * Ids are "tw-<db id>". Live price comes from the chain (useChainMarket).
  */
 import { useEffect, useState } from 'react';
@@ -13,7 +14,8 @@ interface ApiSide { login: string; id: string; displayName: string; image: strin
 interface ApiSnapshot { side: 'a' | 'b'; value: string; taken_at: string; raw_path: string; sha256: string; memo_sig: string | null }
 interface ApiBattle {
   id: string; market_pda: string; title: string; metric: 'peak_viewers' | 'follower_gain';
-  side_a: ApiSide; side_b: ApiSide; start_ts: string; end_ts: string; status: string;
+  kind?: string; rule?: { threshold?: number } | null;
+  side_a: ApiSide; side_b: ApiSide | null; start_ts: string; end_ts: string; status: string;
   outcome: 'yes' | 'no' | null; dispute_until: string | null; end_memo_sig: string | null; resolve_sig: string | null;
   override_reason: string | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
   model?: { p: number; lead: number; tLeftSec: number } | null;
@@ -26,28 +28,41 @@ function toMarket(b: ApiBattle): Market {
   const end = new Date(b.end_ts).getTime();
   const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'review' ? 'review' : b.status === 'proposed' ? 'disputing' : Date.now() < end ? 'live' : 'disputing';
   const snaps = b.snapshots ?? [];
+  const line = b.kind === 'over_under' && typeof b.rule?.threshold === 'number' ? b.rule.threshold : undefined;
+  const ou = line !== undefined || !b.side_b;
   const byTime = new Map<string, MetricPoint>();
   for (const s of snaps) {
-    const p = byTime.get(s.taken_at) ?? { t: new Date(s.taken_at).getTime(), a: 0, b: 0 };
+    const p: MetricPoint = byTime.get(s.taken_at) ?? (ou ? { t: new Date(s.taken_at).getTime(), a: 0 } : { t: new Date(s.taken_at).getTime(), a: 0, b: 0 });
     if (s.side === 'a') p.a = Number(s.value); else p.b = Number(s.value);
     byTime.set(s.taken_at, p);
   }
   let series = [...byTime.values()].sort((x, y) => x.t - y.t);
-  if (!series.length && b.latest) series = [{ t: Date.now(), a: Number(b.latest.a ?? 0), b: Number(b.latest.b ?? 0) }];
+  // Follower-gain over/under: the line is the gain, so chart followers gained since the start.
+  if (ou && b.metric === 'follower_gain' && series.length) { const base = series[0].a; series = series.map((p) => ({ ...p, a: p.a - base })); }
+  if (!series.length && b.latest) series = [ou ? { t: Date.now(), a: Number(b.latest.a ?? 0) } : { t: Date.now(), a: Number(b.latest.a ?? 0), b: Number(b.latest.b ?? 0) }];
   const memos = snaps.filter((s) => s.memo_sig && s.side === 'a');
   const metric = b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
+  const at = b.metric === 'peak_viewers'
+    ? new Date(end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const lineTxt = (line ?? 0).toLocaleString('en-US');
   return {
     id: `tw-${b.id}`,
-    kind: 'live_battle',
+    kind: ou ? 'over_under' : 'live_battle',
     title: b.title,
-    question: b.metric === 'peak_viewers'
-      ? `Who hits the higher peak live viewers on Twitch before ${new Date(end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}?`
-      : `Who gains more Twitch followers before ${new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}?`,
+    question: ou
+      ? b.metric === 'peak_viewers'
+        ? `Will ${b.side_a.displayName} peak above ${lineTxt} live viewers on Twitch before ${at}?`
+        : `Will ${b.side_a.displayName} gain more than ${lineTxt} Twitch followers before ${at}?`
+      : b.metric === 'peak_viewers'
+        ? `Who hits the higher peak live viewers on Twitch before ${at}?`
+        : `Who gains more Twitch followers before ${at}?`,
     platform: 'twitch',
     metric,
     metricUnit: b.metric === 'peak_viewers' ? 'viewers' : 'followers',
     a: creator(b.side_a, 0),
-    b: creator(b.side_b, 1),
+    b: b.side_b && !ou ? creator(b.side_b, 1) : undefined,
+    threshold: line,
     startTs: new Date(b.start_ts).getTime(),
     endTs: end,
     status,

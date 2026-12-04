@@ -40,6 +40,7 @@ app.get("/", (c) =>
     app: "https://hypewar.fun",
     repo: "https://github.com/joseneves-dev/hypewar",
     endpoints: ["GET /health", "GET /battles", "GET /battles/:id", "GET /prices?addrs=a,b", "GET /twitch/live", "GET /evidence/<battle>/<file>.json", "POST /faucet"],
+    markets: "battles (a vs b) and over/under (one channel vs a line); metric peak_viewers or follower_gain",
   }),
 );
 
@@ -56,7 +57,7 @@ app.get("/battles", async (c) => {
     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
     WHERE m.market_pda IS NOT NULL ORDER BY m.created_at DESC LIMIT 50`);
   // Live model odds for battles still running (cheap: a few hundred rows each).
-  for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts }).catch(() => null);
+  for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts, kind: r.kind, rule: r.rule }).catch(() => null);
   return c.json(rows);
 });
 
@@ -76,7 +77,7 @@ app.get("/battles/:id", async (c) => {
     snaps.length = 0;
     snaps.push(...keep);
   }
-  const model = await modelFor({ id: rows[0].id, metric: rows[0].metric as Metric, end_ts: rows[0].end_ts }).catch(() => null);
+  const model = await modelFor({ id: rows[0].id, metric: rows[0].metric as Metric, end_ts: rows[0].end_ts, kind: rows[0].kind, rule: rows[0].rule }).catch(() => null);
   return c.json({ ...rows[0], snapshots: snaps, model });
 });
 

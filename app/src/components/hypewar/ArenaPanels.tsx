@@ -71,7 +71,8 @@ export function RaceChart({ m }: { m: Market }) {
               colors: m.b ? [cols[0], cols[1]] : [cols[0]],
               chart: { dropShadow: { enabled: true, top: 6, left: 0, blur: 10, opacity: 0.35 } } as never,
               xaxis: { type: 'datetime', tickAmount: 6, labels: { datetimeUTC: false, hideOverlappingLabels: true, rotate: 0, format: span > 86_400_000 ? 'dd MMM' : 'HH:mm' } },
-              yaxis: { labels: { formatter: (v: number) => compact(v) } },
+              // Over / under: keep the line in view (the axis would otherwise stop at the data).
+              yaxis: { labels: { formatter: (v: number) => compact(v) }, ...(m.threshold && !m.b ? (() => { const v = plotOf(m, 'a').map((p) => p[1]); const lo = Math.min(m.threshold, ...v); const hi = Math.max(m.threshold, ...v); const pad = Math.max(1, (hi - lo) * 0.25); return { min: Math.max(0, Math.floor(lo - pad)), max: Math.ceil(hi + pad) }; })() : {}) },
               stroke: { width: 3.5, curve: 'smooth' },
               fill: { type: 'gradient', gradient: { shadeIntensity: 0, opacityFrom: 0.42, opacityTo: 0, stops: [0, 95] } },
               grid: { padding: { left: 16, right: 16 } },

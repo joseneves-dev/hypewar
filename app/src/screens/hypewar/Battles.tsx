@@ -1,13 +1,14 @@
 'use client';
 /*
  * Hypewar — home: the arena. Hype intro band + live bet ticker, a big featured
- * battle hero, rails (trending / ending soon / biggest pots), leaderboards and
- * the filterable grid of every market.
+ * battle hero, rails (trending / ending soon / biggest pots), the Over / under section
+ * (one creator vs a line), leaderboards and the filterable grid of head-to-head battles.
  */
 import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
+import { IconTarget, outcomeLabel, sideColor } from '../../components/hypewar/ArenaKit';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
 import { CREATORS, MARKETS, RECENT_WINS, TOP_PREDICTORS } from '../../hypewar/mock';
 import { PLATFORM, compact, multiplier, pct, usd, scoreOf } from '../../hypewar/format';
@@ -44,12 +45,17 @@ export function Battles() {
   const livePot = live.reduce((s, m) => s + m.volume, 0);
   const totalTraders = ALL.reduce((s, m) => s + m.traders, 0);
 
+  const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
+  const byRelevance = (a: Market, b: Market) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs;
+  // Head-to-head battles live in the arena; one-creator lines get their own section.
+  const BATTLES = useMemo(() => ALL.filter((m) => m.b), [ALL]);
+  const LINES = useMemo(() => ALL.filter((m) => !m.b).sort(byRelevance), [ALL]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const list = useMemo(() => {
-    const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
-    return ALL.filter((m) => (filter === 'all' ? true : filter === 'settled' ? ['settled', 'refunded', 'disputing', 'review'].includes(m.status) : m.status === filter))
+    return BATTLES.filter((m) => (filter === 'all' ? true : filter === 'settled' ? ['settled', 'refunded', 'disputing', 'review'].includes(m.status) : m.status === filter))
       .filter((m) => platform === 'all' || m.platform === platform)
-      .sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs);
-  }, [ALL, filter, platform]);
+      .sort(byRelevance);
+  }, [BATTLES, filter, platform]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rails: Record<Rail, Market[]> = useMemo(() => ({
     trending: [...live].sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || heatOf(b) - heatOf(a) || b.traders - a.traders),
@@ -58,12 +64,12 @@ export function Battles() {
   }), [live, ALL]);
 
   const tabs: { id: Filter; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: ALL.length },
-    { id: 'live', label: 'Live', count: live.length },
-    { id: 'upcoming', label: 'Upcoming', count: ALL.filter((m) => m.status === 'upcoming').length },
-    { id: 'settled', label: 'Finished', count: ALL.filter((m) => ['settled', 'refunded', 'disputing', 'review'].includes(m.status)).length },
+    { id: 'all', label: 'All', count: BATTLES.length },
+    { id: 'live', label: 'Live', count: BATTLES.filter((m) => m.status === 'live').length },
+    { id: 'upcoming', label: 'Upcoming', count: BATTLES.filter((m) => m.status === 'upcoming').length },
+    { id: 'settled', label: 'Finished', count: BATTLES.filter((m) => ['settled', 'refunded', 'disputing', 'review'].includes(m.status)).length },
   ];
-  const platforms = Array.from(new Set(ALL.map((m) => m.platform)));
+  const platforms = Array.from(new Set(BATTLES.map((m) => m.platform)));
 
   return (
     <div className="hw-home">
@@ -174,6 +180,25 @@ export function Battles() {
           </div>
         </section>
 
+        {/* ── Over / under: one creator vs a number ── */}
+        {LINES.length > 0 && (
+          <section id="lines" className="ax-col--12 hw-rails" aria-labelledby="hw-lines-title">
+            <div className="hw-section-head">
+              <div>
+                <h2 className="hw-section-title" id="hw-lines-title"><IconTarget size={20} /> Over / under</h2>
+                <p style={{ margin: '4px 0 0', color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>One creator against a line. Will they clear it — or fall short?</p>
+              </div>
+            </div>
+            <div className="hw-rail" tabIndex={0} aria-label="Over / under markets, scroll horizontally">
+              {LINES.map((m) => (
+                <div key={m.id} className="hw-rail__item">
+                  <BattleCard m={m} now={now} variant="compact" />
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* ── All battles ── */}
         <section id="arena" className="ax-col--12 hw-arena" aria-labelledby="hw-arena-title">
           <div className="hw-section-head">
@@ -272,13 +297,31 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
     );
   };
 
+  // Over / under: the two outcomes are Over and Under the line, the creator sits in the middle.
+  const renderPick = (side: Side) => {
+    const p = side === 'a' ? m.priceA : 1 - m.priceA;
+    const label = outcomeLabel(m, side);
+    return (
+      <div className={`hw-hero__side hw-hero__side--${side}`} style={{ '--hw-c': sideColor(m, side) } as CSSProperties}>
+        <span className="hw-hero__metric" style={{ fontSize: 'var(--ax-text-lg)', fontWeight: 800, color: sideColor(m, side) }}>{side === 'a' ? '▲' : '▼'} {label}</span>
+        <span className="hw-hero__pct ax-num">{pct(p)}</span>
+        <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
+        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={`Bet ${label}`}>
+          <IconBolt size={16} />
+          <span className="ax-text-truncate">Bet<span className="hw-pick__name"> {outcomeLabel(m, side, true)}</span></span>
+        </Link>
+      </div>
+    );
+  };
+  const nowA = scoreOf(m, 'a');
+
   return (
     <section className="hw-hero ax-col--8" style={style} aria-labelledby="hw-hero-title">
       <div className="hw-hero__bg" aria-hidden="true"><i /></div>
       <div className="hw-hero__top">
         <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
           <LiveDot label="Live now" />
-          <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> Featured battle</span>
+          <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> {m.b ? 'Featured battle' : 'Featured over / under'}</span>
           {m.real ? <span className="hw-chip hw-chip--glass">Real · Twitch data</span> : <span className="hw-chip hw-chip--glass" style={{ color: 'var(--ax-warning-500)' }}>Demo · fictional</span>}
           <HotBadge m={m} />
         </span>
@@ -297,7 +340,17 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
           {renderSide('b')}
         </div>
       ) : (
-        <div style={{ display: 'flex', justifyContent: 'center' }}><CreatorAvatar c={m.a} size={112} glow /></div>
+        <div className="hw-hero__arena">
+          {renderPick('a')}
+          <div className="hw-hero__center" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+            <CreatorAvatar c={m.a} size={112} ring="platform" glow />
+            <CreatorName c={m.a} align="center" />
+            <span className="hw-hero__metric">
+              {nowA !== null && <><b className="ax-num">{compact(nowA)}</b> now · </>}line <b className="ax-num">{compact(m.threshold ?? 0)}</b>
+            </span>
+          </div>
+          {renderPick('b')}
+        </div>
       )}
 
       <div className="hw-hero__odds">

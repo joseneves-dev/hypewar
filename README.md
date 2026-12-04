@@ -25,6 +25,8 @@ the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · Demo video
   (`P = Φ(lead ÷ σ√time left)`) — "Model vs crowd" on every battle.
 - **Betting UI:** wallet connect (Wallet Standard), live on-chain quotes with slippage protection,
   positions read from chain, one-click claim, devnet faucet.
+- **Over / under:** one channel against a line (*"Will X peak above 80,000 viewers tonight?"*), in its own
+  section. YES = over; settled the same way (peak or follower gain vs the line; exactly on the line → review).
 - Demo battles with fictional creators fill the arena around the real ones (labelled).
 
 ## How odds, backing and settlement work
@@ -101,7 +103,7 @@ Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  P
 | `GET /twitch/live` | live Twitch channels (cached 60 s) |
 | `POST /faucet` | devnet test funds (limited per wallet / IP / day) |
 | `GET /evidence/*` | raw Twitch responses |
-| `POST /battles` *(admin)* | create a battle `{a, b, metric: peak_viewers\|follower_gain, minutes, liquidity}` |
+| `POST /battles` *(admin)* | create a battle `{a, b, metric: peak_viewers\|follower_gain, minutes, liquidity}` or an over/under `{a, line, metric, minutes}` |
 | `POST /battles/:id/outcome` *(admin)* | decide a battle in review `{outcome: yes\|no, reason}` |
 
 Admin calls need the header `x-admin-token: $ADMIN_TOKEN`, e.g.
@@ -114,7 +116,7 @@ cd api && npm install && npm run wallet:new && cd ..   # resolver wallet (gitign
 #   then fund it with devnet SOL: https://faucet.solana.com
 docker compose watch          # db 127.0.0.1:5434, api 127.0.0.1:8787, app :3000 (hot reload)
 ```
-Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_viewers|follower_gain] [minutes]`,
+Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB|line> [peak_viewers|follower_gain] [minutes]` (a number instead of loginB = over/under),
 `npm run markets:seed` (devnet markets for the demo battles), `npm run pmamm:smoke`.
 
 ## Deploy

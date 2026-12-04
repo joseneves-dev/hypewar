@@ -42,7 +42,8 @@ Every market is a binary pm-AMM market (YES/NO), so all of these fit the same en
 | YouTube Data API | video views/likes, channel subscribers (rounded to 3 significant figures) | next — free API key |
 | Reddit API | post score (upvotes), comments | next — free with limits |
 | X (Twitter) | post views/likes, followers | needs the paid X API |
-| Instagram / TikTok | follower counts, post likes/views | no open API for other people's accounts — needs creator login (opt-in) or a data provider |
+| Instagram | followers, post likes/comments of Business/Creator accounts | later — official Graph API "Business Discovery" (needs our own IG business account + Meta app). Not scraping: blocked from server IPs, breaks Meta's terms, and settlement must be reproducible |
+| TikTok | follower counts, video views | needs creator login (opt-in) or a data provider |
 
 Twitch **subscriptions** are not public (only the broadcaster can read them), so subscription markets
 need the streamer's own opt-in login.

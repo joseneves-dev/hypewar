@@ -49,7 +49,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
 
       <H className="hx-arena__q">{m.question}</H>
 
-      {m.b ? <HeadToHead m={m} /> : <VsLine m={m} last={last?.a ?? 0} />}
+      {m.b ? <HeadToHead m={m} /> : <VsLine m={m} last={scoreOf(m, 'a') ?? last?.a ?? 0} />}
 
       <div className="hx-arena__core">
         <div className={`hx-clock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={settled ? 'Battle closed' : `${m.status === 'upcoming' ? 'Starts in' : 'Ends in'} ${cells.map((c) => `${c.v} ${c.l}`).join(' ')}`}>

@@ -17,9 +17,12 @@ const DISPUTE_MINUTES = Number(process.env.DISPUTE_MINUTES ?? 60);
 
 export interface SideInfo { login: string; id: string; displayName: string; image: string }
 interface MarketRow {
-  id: string; market_pda: string; metric: Metric; side_a: SideInfo; side_b: SideInfo;
-  start_ts: Date; end_ts: Date; status: string;
+  id: string; market_pda: string; kind: string; metric: Metric; side_a: SideInfo; side_b: SideInfo | null;
+  rule: { type: string; threshold?: number }; start_ts: Date; end_ts: Date; status: string;
 }
+/** Over/under markets: one channel vs a fixed line (side_b is null). */
+export const lineOf = (m: { kind?: string; rule?: { threshold?: number } | null }) =>
+  m.kind === "over_under" && typeof m.rule?.threshold === "number" ? m.rule.threshold : undefined;
 
 /** Only one worker across all API instances: a Postgres advisory lock guards each tick (and admin overrides). */
 const LOCK_ID = 7_310_442;
@@ -39,23 +42,29 @@ export async function postMemo(text: string): Promise<string> {
  * 20% toward even (the peak can still change) and clamped to 15–85%. Follower gain
  * starts at 0 for both sides, so it opens at 50%.
  */
-export async function seedPriceBps(metric: Metric, loginA: string, loginB: string, battleSecs = 3600): Promise<number> {
-  if (metric !== "peak_viewers") return 5000; // follower gains both start at 0
-  const r = await getStreams([loginA, loginB]).catch(() => null);
+export async function seedPriceBps(metric: Metric, loginA: string, loginB: string | null, battleSecs = 3600, line?: number): Promise<number> {
+  const now = Date.now();
+  if (metric !== "peak_viewers") {
+    if (line === undefined) return 5000; // follower gains both start at 0
+    // Over/under on follower gain: gain starts at 0, so the opening odds come from the prior alone.
+    const m = fairProbability([{ t: now, a: 0, b: 0 }], "follower_gain", now + battleSecs * 1000, now, { line });
+    const p = m ? normCdf(m.expectedLead / (m.sigma * 2.5 * Math.sqrt(Math.max(1, m.tLeftSec)))) : 0.5;
+    return Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
+  }
+  const r = await getStreams(loginB ? [loginA, loginB] : [loginA]).catch(() => null);
   const v = (l: string) => r?.body.data.find((s) => s.user_login === l)?.viewer_count ?? 0;
   const a = v(loginA);
-  const b = v(loginB);
-  if (a + b === 0) return 5000;
+  const b = loginB ? v(loginB) : 0;
+  if (line === undefined && a + b === 0) return 5000;
   // Time-aware fair odds (same model as the live "Model odds"), clamped 20–80% so the market opens with real doubt.
-  const now = Date.now();
-  const m = fairProbability([{ t: now, a, b }], "peak_viewers", now + battleSecs * 1000, now);
+  const m = fairProbability([{ t: now, a, b }], "peak_viewers", now + battleSecs * 1000, now, { line });
   // One reading is thin evidence: widen the prior 2.5x (≈5%/√min) before pricing the open.
   const p = m ? normCdf(m.expectedLead / (m.sigma * 2.5 * Math.sqrt(Math.max(1, m.tLeftSec)))) : 0.5;
   return Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
 }
 
 /** Live model odds for a battle from its snapshots (null before the first reading). */
-export async function modelFor(m: { id: string; metric: Metric; end_ts: Date }) {
+export async function modelFor(m: { id: string; metric: Metric; end_ts: Date; kind?: string; rule?: { threshold?: number } | null }) {
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
     [m.id, new Date(m.end_ts.getTime() + 120_000)]);
@@ -66,7 +75,7 @@ export async function modelFor(m: { id: string; metric: Metric; end_ts: Date }) 
     if (r.side === "a") p.a = Number(r.value); else p.b = Number(r.value);
     byT.set(t, p);
   }
-  return fairProbability([...byT.values()], m.metric, m.end_ts.getTime());
+  return fairProbability([...byT.values()], m.metric, m.end_ts.getTime(), Date.now(), { line: lineOf(m) });
 }
 
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
@@ -75,39 +84,44 @@ const MIN_MINUTES = 6;
 const MAX_MINUTES = 7 * 24 * 60;
 const LOGIN = /^[a-z0-9_]{3,25}$/;
 
-export function validateBattle(o: { a?: unknown; b?: unknown; metric?: unknown; minutes?: unknown; liquidity?: unknown }) {
+export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; metric?: unknown; minutes?: unknown; liquidity?: unknown }) {
   const a = String(o.a ?? "").toLowerCase().trim();
-  const b = String(o.b ?? "").toLowerCase().trim();
-  if (!LOGIN.test(a) || !LOGIN.test(b)) throw new Error("a and b must be Twitch logins (3–25 chars: a-z, 0-9, _)");
+  const hasLine = o.line !== undefined && o.line !== null && o.line !== "";
+  const b = hasLine ? null : String(o.b ?? "").toLowerCase().trim();
+  if (hasLine && o.b) throw new Error("give either b (battle) or line (over/under), not both");
+  if (!LOGIN.test(a) || (b !== null && !LOGIN.test(b))) throw new Error("a (and b for a battle) must be Twitch logins (3–25 chars: a-z, 0-9, _)");
   if (a === b) throw new Error("a and b must be different channels");
+  const line = hasLine ? Number(o.line) : undefined;
+  if (line !== undefined && (!Number.isInteger(line) || line < 1 || line > 10_000_000)) throw new Error("line must be a whole number 1–10,000,000");
   const metric = o.metric ?? "peak_viewers";
   if (metric !== "peak_viewers" && metric !== "follower_gain") throw new Error("metric must be peak_viewers or follower_gain");
   const minutes = Number(o.minutes ?? 60);
   if (!Number.isFinite(minutes) || minutes < MIN_MINUTES || minutes > MAX_MINUTES) throw new Error(`minutes must be ${MIN_MINUTES}–${MAX_MINUTES}`);
   const liquidity = Number(o.liquidity ?? 100);
   if (!Number.isFinite(liquidity) || liquidity < 10 || liquidity > 2000) throw new Error("liquidity must be 10–2000 mUSDC");
-  return { a, b, metric: metric as Metric, minutes, liquidity };
+  return { a, b, line, metric: metric as Metric, minutes, liquidity };
 }
 
 /** On-chain trading closes after this share of the battle (late bets on public data would drain the LP). */
 const TRADING_SHARE = 0.9;
 
-export async function createBattle(input: { a: string; b: string; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
+export async function createBattle(input: { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
   const opts = { ...validateBattle(input), startPriceBps: input.startPriceBps };
-  const users = (await getUsers([opts.a.toLowerCase(), opts.b.toLowerCase()])).body.data;
+  const users = (await getUsers(opts.b ? [opts.a, opts.b] : [opts.a])).body.data;
   const find = (l: string) => users.find((u) => u.login === l.toLowerCase());
   const ua = find(opts.a);
-  const ub = find(opts.b);
-  if (!ua || !ub) throw new Error(`Twitch channel not found: ${!ua ? opts.a : opts.b}`);
+  const ub = opts.b ? find(opts.b) : null;
+  if (!ua || (opts.b && !ub)) throw new Error(`Twitch channel not found: ${!ua ? opts.a : opts.b}`);
+  const ou = opts.line !== undefined;
   const side = (u: typeof ua): SideInfo => ({ login: u.login, id: u.id, displayName: u.display_name, image: u.profile_image_url });
 
   const { client } = await resolverClient();
   const label = opts.metric === "peak_viewers" ? "peak" : "followers";
-  const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub.login, Math.round(opts.minutes * 60)));
+  const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line));
   const battleSecs = Math.round(opts.minutes * 60);
   const start = new Date();
   const res = await client.send.createMarket({
-    name: `HW ${ua.login} v ${ub.login} ${label}`.slice(0, 32),
+    name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : `HW ${ua.login} ${label} o${opts.line}`).slice(0, 32),
     // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`.
     durationSecs: Math.max(300, Math.round(battleSecs * TRADING_SHARE)),
     initialPriceBps: startPriceBps,
@@ -115,15 +129,17 @@ export async function createBattle(input: { a: string; b: string; metric: Metric
   });
   const pda = String(res.marketPda);
   const end = new Date(start.getTime() + battleSecs * 1000);
-  const title = `${ua.display_name} vs ${ub.display_name}`;
+  const title = ub ? `${ua.display_name} vs ${ub.display_name}` : `${ua.display_name} over ${opts.line!.toLocaleString("en-US")} ${opts.metric === "peak_viewers" ? "peak viewers" : "followers gained"}`;
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status)
-     VALUES ($1, 'live_battle', $2, 'twitch', $3, $4, $5, $6, $7, $8, false, 'open') RETURNING id`,
-    [pda, title, opts.metric, side(ua), side(ub), { type: opts.metric === "peak_viewers" ? "peak" : "delta_abs" }, start, end],
+     VALUES ($1, $2, $3, 'twitch', $4, $5, $6, $7, $8, $9, false, 'open') RETURNING id`,
+    [pda, ou ? "over_under" : "live_battle", title, opts.metric, side(ua), ub ? side(ub) : null,
+      ou ? { type: "threshold", threshold: opts.line, base: opts.metric === "peak_viewers" ? "peak" : "delta_abs" } : { type: opts.metric === "peak_viewers" ? "peak" : "delta_abs" },
+      start, end],
   );
   const id = rows[0].id;
   await snapshotMarket(id, { memo: "start" });
-  return { id, pda, title, end };
+  return { id, pda, title, end, kind: ou ? "over_under" : "live_battle", line: opts.line ?? null };
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
@@ -135,22 +151,24 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
   const dir = path.join(EVIDENCE_DIR, String(m.id));
   await mkdir(dir, { recursive: true });
 
-  let values: Record<"a" | "b", number>;
+  let values: { a: number; b?: number };
+  const sb = m.side_b;
   let raw: string;
   let source: string;
   if (m.metric === "peak_viewers") {
-    const r = await getStreams([m.side_a.login, m.side_b.login]);
+    const r = await getStreams(sb ? [m.side_a.login, sb.login] : [m.side_a.login]);
     const v = (login: string) => r.body.data.find((s) => s.user_login === login)?.viewer_count ?? 0; // offline = 0
-    values = { a: v(m.side_a.login), b: v(m.side_b.login) };
+    values = sb ? { a: v(m.side_a.login), b: v(sb.login) } : { a: v(m.side_a.login) };
     raw = r.raw;
     source = r.url;
   } else {
-    const [ra, rb] = await Promise.all([getFollowerTotal(m.side_a.id), getFollowerTotal(m.side_b.id)]);
-    values = { a: ra.body.total, b: rb.body.total };
-    raw = JSON.stringify({ a: JSON.parse(ra.raw), b: JSON.parse(rb.raw) });
-    source = `${ra.url} | ${rb.url}`;
+    const [ra, rb] = await Promise.all([getFollowerTotal(m.side_a.id), sb ? getFollowerTotal(sb.id) : null]);
+    values = rb ? { a: ra.body.total, b: rb.body.total } : { a: ra.body.total };
+    raw = JSON.stringify(rb ? { a: JSON.parse(ra.raw), b: JSON.parse(rb.raw) } : { a: JSON.parse(ra.raw) });
+    source = rb ? `${ra.url} | ${rb.url}` : ra.url;
   }
-  const doc = JSON.stringify({ market: m.market_pda, metric: m.metric, takenAt: t.toISOString(), source, values, response: JSON.parse(raw) });
+  const line = lineOf(m);
+  const doc = JSON.stringify({ market: m.market_pda, metric: m.metric, ...(line !== undefined ? { line } : {}), takenAt: t.toISOString(), source, values, response: JSON.parse(raw) });
   const hash = sha256(doc);
   const file = `${t.getTime()}.json`;
   await writeFile(path.join(dir, file), doc);
@@ -158,14 +176,20 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
 
   let memoSig: string | null = null;
   if (opts.memo) {
-    memoSig = await postMemo(`hypewar:${opts.memo}:${m.market_pda}:a=${values.a}:b=${values.b}:sha256=${hash}`).catch((e) => {
+    memoSig = await postMemo(`hypewar:${opts.memo}:${m.market_pda}:a=${values.a}:${values.b !== undefined ? `b=${values.b}` : `line=${line}`}:sha256=${hash}`).catch((e) => {
       console.warn(`[battles] memo failed for ${m.id}: ${(e as Error).message}`);
       return null;
     });
   }
-  await pool.query(
-    "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$4,$5,$6,$7), ($1,'b',$3,$4,$5,$6,$7)",
-    [m.id, values.a, values.b, t, rawPath, hash, memoSig]);
+  if (values.b !== undefined) {
+    await pool.query(
+      "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$4,$5,$6,$7), ($1,'b',$3,$4,$5,$6,$7)",
+      [m.id, values.a, values.b, t, rawPath, hash, memoSig]);
+  } else {
+    await pool.query(
+      "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$3,$4,$5,$6)",
+      [m.id, values.a, t, rawPath, hash, memoSig]);
+  }
   return { values, hash, rawPath, memoSig };
 }
 
@@ -183,8 +207,9 @@ async function computeOutcome(m: MarketRow) {
     if (!v.length) return null;
     return m.metric === "peak_viewers" ? Math.max(...v) : v[v.length - 1] - v[0];
   };
+  const line = lineOf(m);
   const a = score("a");
-  const b = score("b");
+  const b = line !== undefined ? line : score("b"); // over/under: A against the line (YES = over)
   const first = (s: "a" | "b") => series(s)[0] ?? null;
   const last = (s: "a" | "b") => series(s).at(-1) ?? null;
   const outcome: "yes" | "no" = a !== null && b !== null && a > b ? "yes" : "no";
@@ -197,7 +222,7 @@ async function computeOutcome(m: MarketRow) {
 /** Record the outcome and move to 'proposed' (dispute window) or 'review' (admin decides) atomically. */
 async function propose(m: MarketRow, end: { hash: string; memoSig: string | null }, late: boolean) {
   const o = await computeOutcome(m);
-  const reason = late ? "end snapshot taken late (API was down at end time)" : o.flagged ? (o.a === o.b ? "tie" : "missing data") : null;
+  const reason = late ? "end snapshot taken late (API was down at end time)" : o.flagged ? (o.a === o.b ? (lineOf(m) !== undefined ? "landed exactly on the line" : "tie") : "missing data") : null;
   const disputeUntil = new Date(Date.now() + DISPUTE_MINUTES * 60_000);
   const db = await pool.connect();
   try {

@@ -11,6 +11,8 @@
  *   (falls back to a prior when there are too few readings).
  * With lots of time left a lead is uncertain (≈50%); near the end the same lead is decisive.
  * Peak viewers is approximate (the result is the maximum reached, not the final value).
+ * Over/under (opts.line): one channel against a fixed line — side b is ignored and the lead is
+ * A's score minus the line, so P is the chance of finishing OVER the line.
  *
  * NOTE: keep in sync with app/src/hypewar/model.ts (same file).
  */
@@ -32,7 +34,9 @@ function priorSigma(metric: ModelMetric, scale: number): number {
   return metric === "peak_viewers" ? (Math.max(50, scale) * 0.02) / Math.sqrt(60) : Math.max(1, scale * 0.25) / Math.sqrt(60);
 }
 
-export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs: number, nowMs = Date.now()): ModelResult | null {
+export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs: number, nowMs = Date.now(), opts: { line?: number } = {}): ModelResult | null {
+  const line = opts.line;
+  if (line !== undefined) series = series.map((p) => ({ ...p, b: 0 })); // over/under: compare A with the line
   if (!Number.isFinite(endMs) || !Number.isFinite(nowMs)) return null;
   const pts = [...series].filter((p) => Number.isFinite(p.a) && Number.isFinite(p.b)).sort((x, y) => x.t - y.t);
   if (!pts.length) return null;
@@ -44,9 +48,9 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
   let lead: number;
   let drift = 0; // per second, follower gain only
   if (metric === "peak_viewers") {
-    lead = Math.max(...pts.map((p) => p.a)) - Math.max(...pts.map((p) => p.b));
+    lead = line !== undefined ? Math.max(...pts.map((p) => p.a)) - line : Math.max(...pts.map((p) => p.a)) - Math.max(...pts.map((p) => p.b));
   } else {
-    lead = (last.a - first.a) - (last.b - first.b);
+    lead = (last.a - first.a) - (line !== undefined ? line : last.b - first.b);
     const recent = pts.slice(-6);
     const dt = (recent[recent.length - 1].t - recent[0].t) / 1000;
     if (dt > 0) drift = ((recent[recent.length - 1].a - recent[0].a) - (recent[recent.length - 1].b - recent[0].b)) / dt;
@@ -60,7 +64,7 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
     incs.push(dd / Math.sqrt(dt));
   }
   // Viewers: audience size. Follower gain: size of the gains so far (totals would swamp them).
-  const scale = metric === "peak_viewers" ? (last.a + last.b) / 2 : Math.max(10, Math.abs(last.a - first.a), Math.abs(last.b - first.b));
+  const scale = metric === "peak_viewers" ? (line !== undefined ? last.a : (last.a + last.b) / 2) : Math.max(10, Math.abs(last.a - first.a), Math.abs(last.b - first.b));
   let sigma = priorSigma(metric, scale);
   if (incs.length >= 3) {
     const mean = incs.reduce((s, x) => s + x, 0) / incs.length;
