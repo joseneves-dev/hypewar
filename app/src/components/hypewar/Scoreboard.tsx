@@ -1,0 +1,222 @@
+'use client';
+/*
+ * Hypewar arena scoreboard — the hero of the battle page.
+ * Head-to-head: glowing avatars, huge count-up numbers, VS core with a giant
+ * countdown, momentum strip and a tug-of-war odds bar with payout multipliers.
+ * Over/under & milestones: one creator vs the line, with a progress track and
+ * a projection at close.
+ */
+import type { CSSProperties } from 'react';
+import type { Market, Side } from '../../hypewar/types';
+import { KIND_LABEL, PLATFORM, compact, multiplier, pct } from '../../hypewar/format';
+import { IconFlame, IconTrophy } from '../../hypewar/icons';
+import { CreatorName, NotAffiliated, PlatformBadge } from './Bits';
+import {
+  GlowAvatar, IconTrendDown, IconTrendUp, LivePill, clockCells, momentum, outcomeLabel, projection, sideColor,
+  useCountUp, useLiveTicker,
+} from './ArenaKit';
+
+const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
+
+export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: number | null; headingLevel?: 1 | 2 }) {
+  const H = headingLevel === 1 ? 'h1' : 'h2';
+  const live = m.status === 'live';
+  const settled = m.status === 'settled';
+  const last = m.series[m.series.length - 1];
+  const target = m.status === 'upcoming' ? m.startTs : m.endTs;
+  const urgent = now !== null && live && target - now < 15 * 60_000;
+  const cells = clockCells(target, now);
+  const colB = m.b ? m.b.color : 'var(--ax-danger-500)';
+
+  return (
+    <section
+      className={`hx-arena${settled ? ' is-settled' : ''}`}
+      role="region"
+      aria-label="Scoreboard"
+      style={{ '--ca': m.a.color, '--cb': colB, '--pa': PLATFORM[m.platform].color } as CSSProperties}
+    >
+      <div className="hx-arena__bg" aria-hidden="true" />
+
+      <header className="hx-arena__top">
+        <span className="hx-arena__tags">
+          {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status}</span>}
+          <span className="hx-tag">{KIND_LABEL[m.kind]}</span>
+          <PlatformBadge platform={m.platform} />
+          {!m.affiliated && <NotAffiliated />}
+        </span>
+        <span className="hx-arena__metric">{m.metric}</span>
+      </header>
+
+      <H className="hx-arena__q">{m.question}</H>
+
+      {m.b ? <HeadToHead m={m} /> : <VsLine m={m} last={last?.a ?? 0} />}
+
+      <div className="hx-arena__core">
+        <div className={`hx-clock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={settled ? 'Battle closed' : `${m.status === 'upcoming' ? 'Starts in' : 'Ends in'} ${cells.map((c) => `${c.v} ${c.l}`).join(' ')}`}>
+          <span className="hx-clock__cap">{settled ? 'Battle closed' : m.status === 'upcoming' ? 'Starts in' : urgent ? 'Final minutes' : 'Ends in'}</span>
+          {!settled && (
+            <span className="hx-clock__cells" aria-hidden="true">
+              {cells.map((c, i) => (
+                <span key={c.l} className="hx-clock__cellwrap">
+                  {i > 0 && <span className="hx-clock__sep">:</span>}
+                  <span className="hx-clock__cell"><b className="ax-num">{c.v}</b><small>{c.l}</small></span>
+                </span>
+              ))}
+            </span>
+          )}
+          {settled && m.winner && (
+            <span className="hx-clock__winner"><IconTrophy size={20} /> {outcomeLabel(m, m.winner)} takes it</span>
+          )}
+        </div>
+      </div>
+
+      {m.series.length > 1 && !settled && <MomentumStrip m={m} />}
+      {!settled && <TugOfWar m={m} />}
+    </section>
+  );
+}
+
+function HeadToHead({ m }: { m: Market }) {
+  return (
+    <div className="hx-h2h">
+      <Fighter m={m} side="a" />
+      <span className="hx-vs" aria-hidden="true"><span>VS</span></span>
+      <Fighter m={m} side="b" />
+    </div>
+  );
+}
+
+function Fighter({ m, side }: { m: Market; side: Side }) {
+  const c = side === 'a' ? m.a : m.b!;
+  const s = m.series;
+  const first = s[0];
+  const last = s[s.length - 1];
+  const raw = last ? (side === 'a' ? last.a : (last.b ?? 0)) : 0;
+  const base = first ? (side === 'a' ? first.a : (first.b ?? 0)) : 0;
+  const liveVal = useLiveTicker(raw, m.status === 'live', side === 'a' ? 3 : 7);
+  const shown = useCountUp(liveVal);
+  const other = last ? (side === 'a' ? (last.b ?? 0) : last.a) : 0;
+  const leading = !!last && raw > other;
+  const won = m.winner === side;
+  const lost = m.winner !== undefined && !won;
+  const change = raw - base;
+  const pctMetric = m.metricUnit === '%';
+
+  return (
+    <div className={`hx-fighter hx-fighter--${side}${lost ? ' is-lost' : ''}${won ? ' is-won' : ''}`} style={{ '--c': c.color } as CSSProperties}>
+      <GlowAvatar c={c} size={104} live={m.status === 'live'} dim={lost} crown={won} />
+      <CreatorName c={c} align="center" />
+      <span className="hx-fighter__num ax-num" aria-label={`${c.displayName}: ${fmt(raw)} ${m.metricUnit}`}>
+        {last ? (pctMetric ? shown.toFixed(0) : fmt(shown)) : '—'}
+      </span>
+      <span className="hx-fighter__unit">{m.metricUnit}</span>
+      <span className="hx-fighter__chips">
+        {last && (
+          <span className={`hx-delta ${change >= 0 ? 'is-up' : 'is-down'}`}>
+            {change >= 0 ? <IconTrendUp size={14} /> : <IconTrendDown size={14} />}
+            <span className="ax-num">{change >= 0 ? '+' : ''}{compact(change)}</span>
+          </span>
+        )}
+        {leading && !m.winner && <span className="hx-lead"><IconFlame size={13} /> Leading</span>}
+      </span>
+    </div>
+  );
+}
+
+function VsLine({ m, last }: { m: Market; last: number }) {
+  const line = m.threshold ?? 0;
+  const liveVal = useLiveTicker(last, m.status === 'live', 5);
+  const shown = useCountUp(liveVal);
+  const proj = projection(m);
+  const prog = line ? liveVal / line : 0;
+  const projP = proj && line ? proj / line : null;
+  const scale = Math.max(1.15, prog * 1.06, (projP ?? 0) * 1.08); // track spans 0 .. scale x line
+  const at = (v: number) => `${(v / scale) * 100}%`;
+  const need = Math.max(0, line - liveVal);
+  const won = m.winner;
+
+  return (
+    <div className="hx-solo" style={{ '--c': m.a.color } as CSSProperties}>
+      <div className="hx-solo__who">
+        <GlowAvatar c={m.a} size={112} live={m.status === 'live'} crown={won === 'a'} />
+        <CreatorName c={m.a} align="center" />
+      </div>
+      <div className="hx-solo__body">
+        <div className="hx-solo__nums">
+          <span className="hx-solo__now">
+            <span className="hx-solo__cap">Right now</span>
+            <span className="hx-fighter__num ax-num" aria-label={`${fmt(liveVal)} ${m.metricUnit}`}>{fmt(shown)}</span>
+          </span>
+          <span className="hx-solo__line">
+            <span className="hx-solo__cap">The line</span>
+            <span className="hx-solo__linev ax-num">{fmt(line)}</span>
+          </span>
+        </div>
+        <div className="hx-track" role="img" aria-label={`${pct(prog)} of the way to ${fmt(line)} ${m.metricUnit}${proj ? `, projected ${fmt(proj)} at close` : ''}`}>
+          <span className="hx-track__fill" style={{ width: at(prog) }} />
+          {projP !== null && <span className="hx-track__proj" style={{ insetInlineStart: at(projP) }}><span className={projP / scale > 0.8 ? 'is-end' : undefined}>Projected {compact(proj!)}</span></span>}
+          <span className="hx-track__line" style={{ insetInlineStart: at(1) }}><span>Line {compact(line)}</span></span>
+        </div>
+        <p className="hx-solo__say">
+          {need > 0 ? (
+            <>Needs <b className="ax-num">+{fmt(need)}</b> more {m.metricUnit}.{proj ? <> On this pace: <b className="ax-num">{compact(proj)}</b> at close {proj >= line ? '— clears the line.' : '— falls short.'}</> : null}</>
+          ) : (
+            <>Over the line by <b className="ax-num">{fmt(liveVal - line)}</b>. Can it hold?</>
+          )}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function MomentumStrip({ m }: { m: Market }) {
+  const mo = momentum(m);
+  const pos = 50 - mo.score * 46; // side A sits on the left
+  const leaderName = mo.leader ? outcomeLabel(m, mo.leader) : null;
+  const text = m.b
+    ? mo.leader
+      ? <><b>{leaderName}</b> is surging — {mo.leader === 'a' ? `+${(mo.relA * 100).toFixed(1)}%` : `+${(mo.relB * 100).toFixed(1)}%`} in the last {mo.window} snapshots</>
+      : <>Dead heat — nobody is pulling away</>
+    : mo.score > 0.15 ? <>Climbing — <b>+{(mo.relA * 100).toFixed(1)}%</b> in the last {mo.window} snapshots</> : mo.score < -0.1 ? <>Cooling off — {(mo.relA * 100).toFixed(1)}% in the last {mo.window} snapshots</> : <>Holding steady</>;
+
+  return (
+    <div className="hx-momo" style={{ '--ca': sideColor(m, 'a'), '--cb': sideColor(m, 'b') } as CSSProperties}>
+      <span className="hx-momo__cap">Momentum</span>
+      <div className="hx-momo__track" role="meter" aria-valuemin={-100} aria-valuemax={100} aria-valuenow={Math.round(mo.score * 100)} aria-label={m.b ? `Momentum: ${leaderName ?? 'even'}` : 'Momentum'}>
+        <span className="hx-momo__half hx-momo__half--a" />
+        <span className="hx-momo__half hx-momo__half--b" />
+        <span className="hx-momo__mid" />
+        <span className="hx-momo__puck" style={{ insetInlineStart: `${pos}%` }} />
+      </div>
+      <span className="hx-momo__text">{text}</span>
+    </div>
+  );
+}
+
+export function TugOfWar({ m, compactMode = false }: { m: Market; compactMode?: boolean }) {
+  const a = m.priceA;
+  const colA = sideColor(m, 'a');
+  const colB = sideColor(m, 'b');
+  return (
+    <div className={`hx-tug${compactMode ? ' is-compact' : ''}`} style={{ '--split': `${a * 100}%`, '--ta': colA, '--tb': colB } as CSSProperties}>
+      <div className="hx-tug__labels">
+        <span className="hx-tug__side">
+          <b className="ax-num">{pct(a)}</b>
+          <span>{outcomeLabel(m, 'a', compactMode)}</span>
+          {!compactMode && <span className="hx-mult ax-num">{multiplier(a).toFixed(2)}x</span>}
+        </span>
+        {!compactMode && <span className="hx-tug__cap">Crowd odds</span>}
+        <span className="hx-tug__side hx-tug__side--b">
+          {!compactMode && <span className="hx-mult ax-num">{multiplier(1 - a).toFixed(2)}x</span>}
+          <span>{outcomeLabel(m, 'b', compactMode)}</span>
+          <b className="ax-num">{pct(1 - a)}</b>
+        </span>
+      </div>
+      <div className="hx-tug__bar" role="img" aria-label={`${outcomeLabel(m, 'a')} ${pct(a)} pays ${multiplier(a).toFixed(2)}x; ${outcomeLabel(m, 'b')} ${pct(1 - a)} pays ${multiplier(1 - a).toFixed(2)}x`}>
+        <span className="hx-tug__a" />
+        <span className="hx-tug__b" />
+        <span className="hx-tug__knot" />
+      </div>
+    </div>
+  );
+}

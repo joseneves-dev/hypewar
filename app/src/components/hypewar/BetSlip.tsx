@@ -1,0 +1,164 @@
+'use client';
+/*
+ * Hypewar bet slip — pick a side (big buttons in each creator's colour), pick
+ * an amount, see "Win $X" in large type, confirm. Demo flow: a short "signing"
+ * state, then a ticket stub with a burst and a toast. Respects reduced motion.
+ */
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import type { Market, Side, Trade } from '../../hypewar/types';
+import { SWAP_FEE, estShares, multiplier, pct, priceOf, usd } from '../../hypewar/format';
+import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
+import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
+
+const QUICK = [5, 10, 25, 50, 100];
+
+export function BetSlip({ m, onPlaced, initialSide }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side }) {
+  const [side, setSide] = useState<Side>(initialSide ?? (m.priceA >= 0.5 ? 'a' : 'b'));
+  useEffect(() => { if (initialSide) setSide(initialSide); }, [initialSide]);
+  const [amount, setAmount] = useState('25');
+  const [phase, setPhase] = useState<'idle' | 'signing' | 'done'>('idle');
+  const [toast, setToast] = useState(false);
+  const [ticket, setTicket] = useState<{ side: Side; usdc: number; win: number; id: string } | null>(null);
+
+  const usdc = Math.max(0, Math.min(10_000, Number(amount) || 0));
+  const price = priceOf(m, side);
+  const shares = useMemo(() => estShares(usdc, price), [usdc, price]);
+  const profit = shares - usdc;
+  const fee = usdc * SWAP_FEE;
+  const open = m.status === 'live';
+  const col = sideColor(m, side);
+  const closeToast = useCallback(() => setToast(false), []);
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!open || usdc <= 0 || phase !== 'idle') return;
+    setPhase('signing');
+    setTimeout(() => {
+      const id = `HW-${Math.floor(Date.now() / 1000).toString(36).toUpperCase().slice(-5)}`;
+      setTicket({ side, usdc, win: shares, id });
+      setPhase('done');
+      setToast(true);
+      onPlaced?.({ id, wallet: 'You', side, usdc, price, t: Date.now() });
+    }, 1100);
+  };
+
+  if (m.status === 'settled') {
+    const w = m.winner;
+    return (
+      <section className="ax-card hx-slip is-final" role="region" aria-label="Result" style={{ '--sc': w ? sideColor(m, w) : 'var(--ax-accent)' } as CSSProperties}>
+        <div className="hx-slip__final">
+          <span className="hx-slip__trophy"><IconTrophy size={34} /></span>
+          <span className="hx-slip__eyebrow">Final result</span>
+          <b className="hx-slip__winname">{w ? outcomeLabel(m, w) : 'Refunded'}</b>
+          <span className="hx-slip__note">{w ? 'took the win. Winning tickets paid 1 mUSDC per share.' : 'Tie or missing data — both sides refunded.'}</span>
+          <a className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my bets</span></a>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="ax-card hx-slip" role="region" aria-label="Bet slip" style={{ '--sc': col } as CSSProperties}>
+      <div className="hx-slip__head">
+        <span>
+          <span className="hx-slip__eyebrow">Bet slip</span>
+          <h2 className="hx-slip__title">{phase === 'done' ? 'You’re in!' : 'Who you got?'}</h2>
+        </span>
+        <span className="hx-chip-mono">pm-AMM · devnet</span>
+      </div>
+
+      {phase === 'done' && ticket ? (
+        <div className="hx-ticket" style={{ '--sc': sideColor(m, ticket.side) } as CSSProperties}>
+          <Burst colors={[sideColor(m, ticket.side), 'var(--ax-warning-500)', 'var(--ax-viz-pink)', 'var(--ax-viz-cyan)']} />
+          <span className="hx-ticket__check"><IconCheck size={30} /></span>
+          <span className="hx-ticket__lead">Ticket locked</span>
+          <b className="hx-ticket__pick">{usd(ticket.usdc, 0)} on {outcomeLabel(m, ticket.side)}</b>
+          <div className="hx-ticket__tear" aria-hidden="true" />
+          <div className="hx-ticket__rows">
+            <span>Ticket</span><b className="ax-num">{ticket.id}</b>
+            <span>Pays if it hits</span><b className="ax-num hx-win-text">{usd(ticket.win)}</b>
+          </div>
+          <div className="hx-ticket__actions">
+            <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Bet again</button>
+            <a className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</a>
+          </div>
+        </div>
+      ) : (
+        <form className="hx-slip__form" onSubmit={submit}>
+          <div className="hx-pick" role="radiogroup" aria-label="Pick a side">
+            {(['a', 'b'] as Side[]).map((s) => {
+              const p = priceOf(m, s);
+              const on = side === s;
+              const c = m.b ? (s === 'a' ? m.a : m.b) : null;
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={!open}
+                  className={`hx-pick__btn${on ? ' is-on' : ''}`}
+                  style={{ '--pc': sideColor(m, s) } as CSSProperties}
+                  onClick={() => setSide(s)}
+                >
+                  {c ? <GlowAvatar c={c} size={40} /> : <span className="hx-pick__glyph" aria-hidden="true">{s === 'a' ? <IconTrendUp size={22} /> : <IconTrendDown size={22} />}</span>}
+                  <span className="hx-pick__name">{outcomeLabel(m, s, true)}</span>
+                  <span className="hx-pick__odds ax-num">{multiplier(p).toFixed(2)}x</span>
+                  <span className="hx-pick__pct ax-num">{pct(p)} chance</span>
+                  {on && <span className="hx-pick__tick" aria-hidden="true"><IconCheck size={14} /></span>}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hx-amount">
+            <label className="hx-amount__label" htmlFor="hx-amount">Stake</label>
+            <div className="hx-amount__field">
+              <span aria-hidden="true">$</span>
+              <input id="hx-amount" inputMode="decimal" autoComplete="off" value={amount} disabled={!open} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, '').slice(0, 8))} aria-describedby="hx-amount-help" />
+              <span className="hx-amount__unit">mUSDC</span>
+            </div>
+            <div className="hx-quick" role="group" aria-label="Quick amounts">
+              {QUICK.map((v) => (
+                <button key={v} type="button" disabled={!open} className={`hx-quick__btn${usdc === v ? ' is-on' : ''}`} onClick={() => setAmount(String(v))}>${v}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className="hx-win" aria-live="polite">
+            <span className="hx-win__cap">Win</span>
+            <b className="hx-win__val ax-num">{usd(shares)}</b>
+            <span className="hx-win__sub">
+              {usdc > 0 ? <>+{usd(Math.max(0, profit))} profit if <b>{outcomeLabel(m, side)}</b> takes it</> : 'Enter a stake to see your payout'}
+            </span>
+          </div>
+
+          <dl className="hx-fine" id="hx-amount-help">
+            <dt>Price</dt><dd className="ax-num">{pct(price)}</dd>
+            <dt>Fee (2%)</dt><dd className="ax-num">{usd(fee)}</dd>
+            <dt>Shares</dt><dd className="ax-num">{shares.toFixed(2)}</dd>
+          </dl>
+
+          <button type="submit" className={`hx-cta${phase === 'signing' ? ' is-busy' : ''}`} disabled={!open || usdc <= 0 || phase !== 'idle'} aria-busy={phase === 'signing'}>
+            {!open ? (
+              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : 'Betting closed'}</>
+            ) : phase === 'signing' ? (
+              <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Confirm in wallet…</>
+            ) : (
+              <><IconBolt size={18} /> Lock it in — {usd(usdc, usdc % 1 ? 2 : 0)} on {outcomeLabel(m, side, true)}</>
+            )}
+          </button>
+          <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only.</p>
+        </form>
+      )}
+
+      {toast && ticket && (
+        <HwToast
+          title={`Bet placed on ${outcomeLabel(m, ticket.side)}`}
+          message={<>Stake {usd(ticket.usdc, 0)} · pays <b>{usd(ticket.win)}</b> if it hits. Good luck!</>}
+          onClose={closeToast}
+        />
+      )}
+    </section>
+  );
+}

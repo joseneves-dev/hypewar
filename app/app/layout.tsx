@@ -21,6 +21,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { CustomizerProvider } from '../src/context/CustomizerContext';
 import '../src/styles/app.css';
+import '../src/styles/hypewar.css';
 
 /* The anti-flash IIFE — verbatim from the HTML reference. MUST run before the
    stylesheet and before React. Kept as a string so Next inlines it untouched. */
@@ -35,17 +36,16 @@ const ANTI_FLASH = `
     Object.keys(LS).forEach(function(k){ if (k.indexOf('ax:')===0) LS.removeItem(k); });
   } if (LS) LS.setItem('ax:schema','1'); } catch(e){}
 
-  /* ---- THEME (light | dark | system) ---- */
-  var theme = get('ax:theme') || 'system';
+  /* ---- THEME (light | dark | system) — Hypewar ships DARK by default ---- */
+  var theme = get('ax:theme') || 'dark';
   var sysDark = false;
   try { sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch(e){}
   var resolved = (theme === 'system') ? (sysDark ? 'dark' : 'light') : theme;
   D.setAttribute('data-ax-theme', resolved);
 
-  /* ---- ACCENT ---- */
-  var accent = get('ax:accent') || 'verdigris';
-  if (accent === 'verdigris') D.removeAttribute('data-ax-accent');
-  else D.setAttribute('data-ax-accent', accent);
+  /* ---- ACCENT — default is Hypewar's own "hype" preset (styles/hypewar.css) ---- */
+  var accent = get('ax:accent') || 'hype';
+  D.setAttribute('data-ax-accent', accent);
 
   /* ---- FONT (any Google family; the default, Inter, needs no attr + no link) ----
      Mirrors src/lib/fonts.ts. Injected here rather than after hydration so the
@@ -126,7 +126,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   themeColor: [
     { media: '(prefers-color-scheme: dark)', color: '#0A0C11' },
-    { media: '(prefers-color-scheme: light)', color: '#FCFBF9' },
+    { media: '(prefers-color-scheme: light)', color: '#0A0C11' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -139,11 +139,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         {/* Anti-flash theme-restore — FIRST in <head>, before app.css. */}
         <script dangerouslySetInnerHTML={{ __html: ANTI_FLASH }} />
-        {/* Google Fonts — Inter (sans) · Space Grotesk (display) · JetBrains Mono (mono) */}
+        {/* Google Fonts — Inter (sans) · Bricolage Grotesque (display) · Unbounded (hype/wordmark) · JetBrains Mono (mono) */}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@500;600&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;600;700;800&family=Unbounded:wght@600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap"
           rel="stylesheet"
         />
       </head>

@@ -163,11 +163,23 @@ export function Sidebar({ drawerOpen = false }: { drawerOpen?: boolean }) {
       {/* ===== BRAND ===== */}
       <div className="ax-sidebar__brand">
         <Link className="ax-sidebar__logo" href="/" aria-label="Hypewar home">
-          <span className="ax-sidebar__mark" aria-hidden="true">
-            {/* Hypewar mark: two opposing chevrons meeting in a spark */}
-            <svg className="ax-icon" viewBox="0 0 32 32" width={24} height={24} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs><linearGradient id="hwmk0" x1={2} y1={4} x2={30} y2={28} gradientUnits="userSpaceOnUse"><stop stopColor="#8B5CF6" /><stop offset="0.5" stopColor="#EC4899" /><stop offset="1" stopColor="#F59E0B" /></linearGradient></defs><rect x={2} y={2} width={28} height={28} rx={9} fill="url(#hwmk0)" /><path d="M8 10l6 6l-6 6" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" /><path d="M24 10l-6 6l6 6" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" /><circle cx={16} cy={16} r={1.6} fill="#fff" /></svg>
+          <span className="ax-sidebar__mark hw-mark" aria-hidden="true">
+            {/* Hypewar mark: two clashing chevrons, a lightning bolt where they meet */}
+            <svg className="ax-icon" viewBox="0 0 32 32" width={28} height={28} fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <defs>
+                <linearGradient id="hwmk0" x1={2} y1={2} x2={30} y2={30} gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#8B5CF6" />
+                  <stop offset="0.5" stopColor="#EC4899" />
+                  <stop offset="1" stopColor="#F59E0B" />
+                </linearGradient>
+              </defs>
+              <rect x={1.5} y={1.5} width={29} height={29} rx={9} fill="url(#hwmk0)" />
+              <path d="M6.5 10.5l4.5 5.5l-4.5 5.5" stroke="#fff" strokeOpacity={0.7} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M25.5 10.5l-4.5 5.5l4.5 5.5" stroke="#fff" strokeOpacity={0.7} strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M17.6 6.5l-5.1 10.1h4.2l-2.3 8.9l6.2 -11.3h-4.3l1.3 -7.7z" fill="#fff" />
+            </svg>
           </span>
-          <span className="ax-sidebar__wordmark">HYPEWAR</span>
+          <span className="ax-sidebar__wordmark hw-wordmark">HYPEWAR</span>
         </Link>
       </div>
 

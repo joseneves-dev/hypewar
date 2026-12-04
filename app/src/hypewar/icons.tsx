@@ -35,3 +35,16 @@ export const IconVerified = (p: P) => (
 export const IconTwitch = (p: P) => (<I {...p}><path d="M21 2h-18v16h5v4l4 -4h5l4 -4z" /><path d="M11 11v-4" /><path d="M16 11v-4" /></I>);
 export const IconYouTube = (p: P) => (<I {...p}><path d="M2 8a4 4 0 0 1 4 -4h12a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-12a4 4 0 0 1 -4 -4v-8z" /><path d="M10 9l5 3l-5 3z" /></I>);
 export const IconInstagram = (p: P) => (<I {...p}><path d="M4 8a4 4 0 0 1 4 -4h8a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-8a4 4 0 0 1 -4 -4z" /><path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" /><path d="M16.5 7.5v.01" /></I>);
+/** Short-video app glyph — a generic music-note mark (original drawing, not a brand logo). */
+export const IconTikTok = (p: P) => (<I {...p}><path d="M9 17a3 3 0 1 1 -3 -3" /><path d="M9 17v-13h4a4 4 0 0 0 4 4h1" /><path d="M13 4v3" /></I>);
+
+/* Arena / hype icons (own drawings, 24x24 stroke). */
+export const IconTrendUp = (p: P) => (<I {...p}><path d="M3 17l6 -6l4 4l8 -8" /><path d="M14 7h7v7" /></I>);
+export const IconTrendDown = (p: P) => (<I {...p}><path d="M3 7l6 6l4 -4l8 8" /><path d="M21 10v7h-7" /></I>);
+export const IconEye = (p: P) => (<I {...p}><path d="M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></I>);
+export const IconCrown = (p: P) => (<I {...p}><path d="M12 6l4 6l5 -4l-2 10h-14l-2 -10l5 4z" /></I>);
+export const IconRocket = (p: P) => (<I {...p}><path d="M4 13a8 8 0 0 1 7 7a6 6 0 0 0 3 -5a9 9 0 0 0 6 -8a3 3 0 0 0 -3 -3a9 9 0 0 0 -8 6a6 6 0 0 0 -5 3" /><path d="M7 14a6 6 0 0 0 -3 6a6 6 0 0 0 6 -3" /><path d="M15 9m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /></I>);
+export const IconArrowRight = (p: P) => (<I {...p}><path d="M5 12l14 0" /><path d="M13 18l6 -6" /><path d="M13 6l6 6" /></I>);
+export const IconSparkles = (p: P) => (<I {...p}><path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z" /></I>);
+export const IconHourglass = (p: P) => (<I {...p}><path d="M6.5 7h11" /><path d="M6.5 17h11" /><path d="M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1z" /><path d="M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1z" /></I>);
+export const IconMedal = (p: P) => (<I {...p}><path d="M12 4v3m-4 -3l2 4m6 -4l-2 4" /><path d="M12 15m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0" /><path d="M12 13l1 2h2l-1.5 1.5l.5 2l-2 -1l-2 1l.5 -2l-1.5 -1.5h2z" /></I>);

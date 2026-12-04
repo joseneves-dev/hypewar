@@ -78,11 +78,11 @@ export interface CustomizerApi extends CustomizerState {
    mismatch — so we start from canonical defaults and re-`read()` the real DOM in
    a mount effect (see CustomizerProvider). */
 const SSR_STATE: CustomizerState = {
-  mode: 'system',
-  themeResolved: 'light',
+  mode: 'dark',
+  themeResolved: 'dark',
   dir: 'ltr',
   lang: 'EN',
-  accent: 'verdigris',
+  accent: 'hype',
   customAccent: '',
   recentAccents: [],
   nav: 'vertical',

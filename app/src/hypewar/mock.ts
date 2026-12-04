@@ -30,7 +30,16 @@ const creators: Record<string, Creator> = {
   rook: { handle: 'rookierush', displayName: 'RookieRush', platform: 'twitch', verified: true, followers: 96_300, color: C.emerald },
   sable: { handle: 'sablestream', displayName: 'Sable', platform: 'twitch', verified: false, followers: 2_050_000, color: C.violet },
   juno: { handle: 'junoeats', displayName: 'Juno Eats', platform: 'youtube', verified: true, followers: 640_000, color: C.amber },
+  // — extra fictional roster for the home arena (rails, leaderboard, ticker) —
+  zed: { handle: 'zedzoom', displayName: 'ZedZoom', platform: 'twitch', verified: true, followers: 731_000, color: C.cyan },
+  pandora: { handle: 'pixelpandora', displayName: 'Pixel Pandora', platform: 'tiktok', verified: true, followers: 3_400_000, color: C.pink },
+  bruno: { handle: 'brunobytes', displayName: 'Bruno Bytes', platform: 'tiktok', verified: false, followers: 2_960_000, color: C.emerald },
+  lumi: { handle: 'lumi.lux', displayName: 'Lumi Lux', platform: 'instagram', verified: true, followers: 968_000, color: C.amber },
+  tavi: { handle: 'tavitunes', displayName: 'Tavi Tunes', platform: 'youtube', verified: false, followers: 1_510_000, color: C.violet },
 };
+
+/** The whole fictional roster (read-only; creators are invented for the demo). */
+export const CREATORS: Readonly<Record<string, Creator>> = creators;
 
 function series(seed: number, points: number, stepMs: number, startTs: number, a0: number, b0: number | null, drift: [number, number]): MetricPoint[] {
   const r = rng(seed);
@@ -183,7 +192,7 @@ export const MARKETS: Market[] = [
     volume: 6_740,
     traders: 219,
     liquidity: 2_000,
-    series: series(55, 20, 6 * HOUR, BASE - 6 * 24 * HOUR, 100, 100, [0.002, 0.006]),
+    series: series(55, 20, 6 * HOUR, BASE - 6 * 24 * HOUR, 100, 100, [0, 0.02]),
     trades: trades(55, 8, BASE - 20 * HOUR),
     affiliated: true,
     winner: 'b',
@@ -193,6 +202,137 @@ export const MARKETS: Market[] = [
       { label: 'End snapshot', sha256: 'e77d02…b9a1', memoSig: '4MTFQv…FHGkJ', t: BASE - 20 * HOUR },
     ],
   },
+];
+
+/* ── Extra demo markets (appended so the original IDs/order stay intact) ── */
+MARKETS.push(
+  {
+    id: 'zed-vs-sable-subathon',
+    kind: 'live_battle',
+    title: 'ZedZoom vs Sable',
+    question: 'Who hits the higher peak live viewers on Twitch during tonight’s subathon window (until the timer ends)?',
+    platform: 'twitch',
+    metric: 'Peak live viewers',
+    metricUnit: 'viewers',
+    a: creators.zed,
+    b: creators.sable,
+    startTs: BASE - 3 * HOUR,
+    endTs: BASE + HOUR + 4 * 60_000,
+    status: 'live',
+    priceA: 0.47,
+    volume: 9_640,
+    traders: 311,
+    liquidity: 4_000,
+    series: series(66, 30, 6 * 60_000, BASE - 3 * HOUR, 14_100, 15_300, [0.014, 0.006]),
+    trades: trades(66, 12, BASE),
+    affiliated: false,
+  },
+  {
+    id: 'pandora-vs-bruno-week',
+    kind: 'battle',
+    title: 'Pixel Pandora vs Bruno Bytes',
+    question: 'Who gains more TikTok followers from Mon 30 Nov 00:00 to Sun 6 Dec 23:59 UTC?',
+    platform: 'tiktok',
+    metric: 'Followers gained',
+    metricUnit: 'followers',
+    a: creators.pandora,
+    b: creators.bruno,
+    startTs: BASE - 4 * 24 * HOUR,
+    endTs: BASE + 2 * 24 * HOUR + 6 * HOUR,
+    status: 'live',
+    priceA: 0.62,
+    volume: 21_480,
+    traders: 655,
+    liquidity: 8_000,
+    series: series(77, 24, 4 * HOUR, BASE - 4 * 24 * HOUR, 41_000, 38_500, [0.04, 0.031]),
+    trades: trades(77, 12, BASE),
+    affiliated: true,
+  },
+  {
+    id: 'zed-15k-tonight',
+    kind: 'over_under',
+    title: 'ZedZoom over 15K peak viewers?',
+    question: 'Will ZedZoom peak above 15,000 live viewers on Twitch before the stream window closes tonight?',
+    platform: 'twitch',
+    metric: 'Peak live viewers',
+    metricUnit: 'viewers',
+    a: creators.zed,
+    threshold: 15_000,
+    startTs: BASE - HOUR,
+    endTs: BASE + HOUR + 12 * 60_000,
+    status: 'live',
+    priceA: 0.54,
+    volume: 2_870,
+    traders: 96,
+    liquidity: 1_500,
+    series: series(88, 18, 5 * 60_000, BASE - HOUR, 13_200, null, [0.008, 0]),
+    trades: trades(88, 10, BASE),
+    affiliated: true,
+  },
+  {
+    id: 'lumi-1m',
+    kind: 'milestone',
+    title: 'Lumi Lux to 1M followers?',
+    question: 'Will Lumi Lux reach 1,000,000 Instagram followers before 24 Dec 23:59 UTC?',
+    platform: 'instagram',
+    metric: 'Followers',
+    metricUnit: 'followers',
+    a: creators.lumi,
+    threshold: 1_000_000,
+    startTs: BASE - 72 * HOUR,
+    endTs: BASE + 20 * 24 * HOUR,
+    status: 'live',
+    priceA: 0.72,
+    volume: 5_310,
+    traders: 174,
+    liquidity: 2_000,
+    series: series(99, 20, 3 * HOUR, BASE - 72 * HOUR, 951_000, null, [0.0011, 0]),
+    trades: trades(99, 8, BASE),
+    affiliated: true,
+  },
+  {
+    id: 'tavi-vs-juno-premiere',
+    kind: 'battle',
+    title: 'Tavi Tunes vs Juno Eats',
+    question: 'Whose Saturday premiere has more YouTube views 24h after it goes live?',
+    platform: 'youtube',
+    metric: 'Views at 24h',
+    metricUnit: 'views',
+    a: creators.tavi,
+    b: creators.juno,
+    startTs: BASE + 9 * HOUR,
+    endTs: BASE + 33 * HOUR,
+    status: 'upcoming',
+    priceA: 0.5,
+    volume: 0,
+    traders: 0,
+    liquidity: 1_500,
+    series: [],
+    trades: [],
+    affiliated: false,
+  },
+);
+
+/** Top predictors (fictional wallets) for the home leaderboard. */
+export interface Predictor {
+  wallet: string;
+  pnl: number; // USDC, all time
+  winRate: number; // 0..1
+  streak: number; // current consecutive wins
+  bets: number;
+}
+export const TOP_PREDICTORS: Predictor[] = [
+  { wallet: 'Hq8T…v1Ys', pnl: 2_184.4, winRate: 0.71, streak: 7, bets: 58 },
+  { wallet: '7xKp…9QeR', pnl: 1_612.9, winRate: 0.66, streak: 4, bets: 73 },
+  { wallet: 'Ec2R…Jt7N', pnl: 1_095.2, winRate: 0.62, streak: 5, bets: 41 },
+  { wallet: 'Bz3m…Lk2P', pnl: 744.0, winRate: 0.58, streak: 2, bets: 66 },
+  { wallet: '9fWc…Pm4D', pnl: 391.6, winRate: 0.55, streak: 3, bets: 29 },
+];
+
+/** Recent big wins for the live ticker (fictional wallets; settled market IDs). */
+export const RECENT_WINS: { wallet: string; marketId: string; side: 'a' | 'b'; payout: number }[] = [
+  { wallet: 'Hq8T…v1Ys', marketId: 'kairo-vs-rook-followers', side: 'b', payout: 182.4 },
+  { wallet: 'Ec2R…Jt7N', marketId: 'kairo-vs-rook-followers', side: 'b', payout: 96.1 },
 ];
 
 export const POSITIONS: Position[] = [

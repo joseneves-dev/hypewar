@@ -1,96 +1,156 @@
 'use client';
-/* Hypewar — creator verification: connect wallet → get code → put it in your bio → verify. */
-import { useState } from 'react';
-import { PageHead } from '../../components/shell/PageHead';
-import { IconCheck, IconShield, IconTwitch, IconWallet, IconYouTube } from '../../hypewar/icons';
+/* Hypewar — creator verification: connect wallet → claim channel → code in bio → verified (with celebration). */
+import '../../styles/hypewar-screens.css';
+import { useCallback, useState, type CSSProperties } from 'react';
+import Link from 'next/link';
+import { IconCheck, IconCoins, IconShield, IconTwitch, IconUsers, IconWallet, IconYouTube } from '../../hypewar/icons';
+import { PLATFORM } from '../../hypewar/format';
 import type { Platform } from '../../hypewar/types';
+import { Burst, HwToast, IconArrowLeft, IconArrowRight, IconCopy, IconLink, IconLock, IconRocket, IconSparkles, Stepper } from '../../components/hypewar/ArenaKit';
+
+const CODE = 'HYPEWAR-7F3K';
+const STEPS = [
+  { label: 'Wallet', hint: 'Where fees land', icon: <IconWallet size={18} /> },
+  { label: 'Channel', hint: 'Which one is yours', icon: <IconLink size={18} /> },
+  { label: 'Bio code', hint: 'Prove it', icon: <IconShield size={18} /> },
+];
+const DEMO_WALLET = '9fWc…Pm4D';
 
 export function Verify() {
-  const [step, setStep] = useState(1);
-  const [platform, setPlatform] = useState<Platform>('twitch');
+  const [step, setStep] = useState(0);
+  const [platform, setPlatform] = useState<'twitch' | 'youtube'>('twitch');
   const [handle, setHandle] = useState('');
-  const code = 'hypewar-7F3K';
+  const [busy, setBusy] = useState<null | 'wallet' | 'check'>(null);
+  const [verified, setVerified] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const closeToast = useCallback(() => setToast(null), []);
+  const clean = handle.replace(/^@/, '');
+  const okHandle = /^[a-z0-9_.]{3,30}$/i.test(clean);
+  const pc = PLATFORM[platform as Platform].color;
 
-  const steps = ['Connect wallet', 'Add code to your bio', 'Verify'];
+  const connect = () => { setBusy('wallet'); setTimeout(() => { setBusy(null); setStep(1); setToast('Wallet connected'); }, 900); };
+  const check = () => { setBusy('check'); setTimeout(() => { setBusy(null); setVerified(true); }, 1400); };
+  const copy = () => { navigator.clipboard?.writeText(CODE).catch(() => {}); setToast('Code copied — paste it in your bio'); };
 
   return (
-    <>
-      <PageHead title="Creator verification" subtitle="Prove you own the channel. Verified creators can launch battles and earn half of the trading fees on them." />
-      <div className="ax-dash-grid">
-        <section className="ax-card ax-col--8" role="region" aria-label="Verification steps">
-          <div className="ax-card__body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-5)' }}>
-            <ol style={{ display: 'flex', gap: 'var(--ax-space-3)', listStyle: 'none', padding: 0, margin: 0, flexWrap: 'wrap' }}>
-              {steps.map((s, i) => {
-                const n = i + 1;
-                const done = step > n;
-                const on = step === n;
-                return (
-                  <li key={s} className="ax-cluster" style={{ gap: 8, color: on ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)', fontWeight: on ? 600 : 500 }}>
-                    <span style={{ width: 26, height: 26, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 'var(--ax-text-xs)', background: done || on ? 'var(--ax-accent)' : 'var(--ax-surface-subtle)', color: done || on ? 'var(--ax-on-accent)' : 'var(--ax-text-muted)' }}>
-                      {done ? <IconCheck size={14} /> : n}
-                    </span>
-                    {s}
-                  </li>
-                );
-              })}
-            </ol>
+    <div className="hx-page">
+      <header className="hx-pagehead">
+        <span className="hx-pagehead__eyebrow"><IconShield size={14} /> Creator verification</span>
+        <h1 className="hx-pagehead__title">Get verified, get paid</h1>
+        <p className="hx-pagehead__sub">Prove the channel is yours in about a minute. Verified creators launch battles and earn half of every trading fee on them.</p>
+      </header>
 
-            {step === 1 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-3)', alignItems: 'flex-start' }}>
-                <p style={{ margin: 0, color: 'var(--ax-text-muted)' }}>Your wallet receives your share of trading fees and identifies you as the creator.</p>
-                <button type="button" className="ax-btn ax-btn--primary" onClick={() => setStep(2)}>
-                  <IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Connect wallet</span>
-                </button>
+      <div className="hx-verify">
+        <section className="ax-card hx-vcard" role="region" aria-label="Verification steps" style={{ '--pc': pc } as CSSProperties}>
+          {verified ? (
+            <div className="hx-verified">
+              <Burst colors={[pc, 'var(--ax-accent)', 'var(--ax-warning-500)', 'var(--ax-viz-pink)', 'var(--ax-viz-cyan)']} count={40} seed={5} />
+              <span className="hx-verified__badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width={56} height={56} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M5 7.2a2.2 2.2 0 0 1 2.2 -2.2h1a2.2 2.2 0 0 0 1.55 -.64l.7 -.7a2.2 2.2 0 0 1 3.12 0l.7 .7c.412 .41 .97 .64 1.55 .64h1a2.2 2.2 0 0 1 2.2 2.2v1c0 .58 .23 1.138 .64 1.55l.7 .7a2.2 2.2 0 0 1 0 3.12l-.7 .7a2.2 2.2 0 0 0 -.64 1.55v1a2.2 2.2 0 0 1 -2.2 2.2h-1a2.2 2.2 0 0 0 -1.55 .64l-.7 .7a2.2 2.2 0 0 1 -3.12 0l-.7 -.7a2.2 2.2 0 0 0 -1.55 -.64h-1a2.2 2.2 0 0 1 -2.2 -2.2v-1a2.2 2.2 0 0 0 -.64 -1.55l-.7 -.7a2.2 2.2 0 0 1 0 -3.12l.7 -.7a2.2 2.2 0 0 0 .64 -1.55v-1" /><path d="M9 12l2 2l4 -4" /></svg>
+              </span>
+              <span className="hx-verified__eyebrow">You’re verified</span>
+              <h2 className="hx-verified__title">Welcome to the arena, @{clean}</h2>
+              <p className="hx-verified__sub">
+                Your {platform === 'twitch' ? 'Twitch' : 'YouTube'} channel is linked to <span className="ax-num" style={{ fontFamily: 'var(--ax-font-mono)' }}>{DEMO_WALLET}</span>. The proof is recorded on Solana. You can delete the code from your bio now.
+              </p>
+              <div className="hx-verified__perks">
+                <span><IconRocket size={18} /> Launch battles</span>
+                <span><IconCoins size={18} /> Earn 1% per trade</span>
+                <span><IconUsers size={18} /> Listed for fans</span>
               </div>
-            )}
-
-            {step === 2 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-4)' }}>
-                <div className="ax-btn-group ax-btn-group--segmented" role="group" aria-label="Platform">
-                  <button type="button" className={`ax-btn ax-btn--sm ${platform === 'twitch' ? 'is-selected' : ''}`} onClick={() => setPlatform('twitch')}><IconTwitch size={14} /> Twitch</button>
-                  <button type="button" className={`ax-btn ax-btn--sm ${platform === 'youtube' ? 'is-selected' : ''}`} onClick={() => setPlatform('youtube')}><IconYouTube size={14} /> YouTube</button>
-                </div>
-                <div className="ax-field">
-                  <label className="ax-label" htmlFor="vf-handle">{platform === 'twitch' ? 'Twitch username' : 'YouTube channel (@handle)'}</label>
-                  <input id="vf-handle" className="ax-input" value={handle} onChange={(e) => setHandle(e.target.value.trim())} placeholder={platform === 'twitch' ? 'yourname' : '@yourchannel'} />
-                </div>
-                <div style={{ padding: 'var(--ax-space-4)', borderRadius: 'var(--ax-radius-md)', background: 'var(--ax-surface-subtle)', display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-2)' }}>
-                  <span style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>Paste this code anywhere in your {platform === 'twitch' ? 'Twitch bio' : 'YouTube channel description'}:</span>
-                  <div className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
-                    <code style={{ fontFamily: 'var(--ax-font-mono)', fontSize: 'var(--ax-text-lg)', fontWeight: 600, color: 'var(--ax-text-strong)', padding: '6px 12px', borderRadius: 'var(--ax-radius-sm)', background: 'var(--ax-surface-solid)', border: '1px dashed var(--ax-border-strong, var(--ax-border))' }}>{code}</code>
-                    <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => navigator.clipboard?.writeText(code)}>Copy</button>
+              <Link href="/create" className="hx-cta hx-cta--auto" style={{ '--sc': 'var(--ax-accent)' } as CSSProperties}><IconRocket size={18} /> Start your first battle</Link>
+            </div>
+          ) : (
+            <>
+              <div className="hx-builder__stepper"><Stepper steps={STEPS} current={step} /></div>
+              <div className="hx-builder__body">
+                {step === 0 && (
+                  <div className="hx-vstep">
+                    <span className="hx-vstep__art" aria-hidden="true"><IconWallet size={40} /></span>
+                    <h2 className="hx-vstep__title">Connect the wallet that gets paid</h2>
+                    <p className="hx-vstep__sub">Your share of trading fees lands here, and it’s how Hypewar knows the battles are yours. Devnet for now.</p>
+                    <button type="button" className="hx-cta hx-cta--auto" style={{ '--sc': 'var(--ax-accent)' } as CSSProperties} onClick={connect} disabled={busy === 'wallet'} aria-busy={busy === 'wallet'}>
+                      {busy === 'wallet' ? <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Waiting for wallet…</> : <><IconWallet size={18} /> Connect wallet</>}
+                    </button>
                   </div>
-                  <span style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>You can remove it once you’re verified.</span>
-                </div>
-                <button type="button" className="ax-btn ax-btn--primary" disabled={!handle} onClick={() => setStep(3)} style={{ alignSelf: 'flex-start' }}>
-                  <span className="ax-btn__label">I’ve added it</span>
-                </button>
-              </div>
-            )}
+                )}
 
-            {step === 3 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-3)', alignItems: 'flex-start' }}>
-                <span className="ax-badge ax-badge--soft ax-badge--success ax-badge--pill"><IconCheck size={12} /> Verified</span>
-                <p style={{ margin: 0 }}>
-                  <b>@{handle.replace(/^@/, '')}</b> on {platform === 'twitch' ? 'Twitch' : 'YouTube'} is now linked to your wallet. The proof is recorded on Solana.
-                </p>
-                <a className="ax-btn ax-btn--primary" href="/create"><span className="ax-btn__label">Start your first battle</span></a>
+                {step === 1 && (
+                  <form className="hx-vstep hx-vstep--form" onSubmit={(e) => { e.preventDefault(); if (okHandle) setStep(2); }}>
+                    <span className="hx-wallet-ok"><IconCheck size={14} /> Wallet <span className="ax-num">{DEMO_WALLET}</span> connected</span>
+                    <fieldset className="hx-fs">
+                      <legend>Where do you stream?</legend>
+                      <div className="hx-bigchips">
+                        {(['twitch', 'youtube'] as const).map((p) => (
+                          <label key={p} className={`hx-bigchip hx-bigchip--row${platform === p ? ' is-on' : ''}`} style={{ '--cc': PLATFORM[p].color } as CSSProperties}>
+                            <input type="radio" name="vf-platform" value={p} checked={platform === p} onChange={() => setPlatform(p)} className="ax-visually-hidden" />
+                            <span className="hx-bigchip__icon hx-bigchip__icon--brand">{p === 'twitch' ? <IconTwitch size={22} /> : <IconYouTube size={22} />}</span>
+                            <span><b>{p === 'twitch' ? 'Twitch' : 'YouTube'}</b><small>{p === 'twitch' ? 'Code goes in your bio' : 'Code goes in your channel description'}</small></span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                    <div className="ax-field">
+                      <label className="ax-label" htmlFor="vf-handle">{platform === 'twitch' ? 'Twitch username' : 'YouTube handle'}</label>
+                      <div className="ax-input-group">
+                        <span className="ax-input-group__addon">@</span>
+                        <input id="vf-handle" className="ax-input ax-input--lg" value={handle} onChange={(e) => setHandle(e.target.value.trim())} placeholder={platform === 'twitch' ? 'yourname' : 'yourchannel'} autoComplete="off" aria-describedby="vf-handle-hint" />
+                      </div>
+                      <span id="vf-handle-hint" className="ax-help">3–30 letters, numbers, dots or underscores.</span>
+                    </div>
+                    <div className="hx-builder__nav">
+                      <button type="button" className="ax-btn ax-btn--ghost" onClick={() => setStep(0)}><IconArrowLeft size={16} /> Back</button>
+                      <button type="submit" className="ax-btn ax-btn--primary ax-btn--lg" disabled={!okHandle}>Get my code <IconArrowRight size={16} /></button>
+                    </div>
+                  </form>
+                )}
+
+                {step === 2 && (
+                  <div className="hx-vstep hx-vstep--form">
+                    <p className="hx-vstep__sub" style={{ textAlign: 'start' }}>
+                      Paste this code anywhere in the {platform === 'twitch' ? 'bio' : 'description'} of <b style={{ color: 'var(--ax-text-strong)' }}>@{clean}</b>, save, then hit check.
+                    </p>
+                    <div className="hx-code">
+                      <span className="hx-code__cap">Your one-time code</span>
+                      <div className="hx-code__cells" aria-label={`Code ${CODE.split('').join(' ')}`} role="img">
+                        {CODE.split('').map((ch, i) => (ch === '-' ? <span key={i} className="hx-code__dash" aria-hidden="true">–</span> : <span key={i} className="hx-code__cell" aria-hidden="true">{ch}</span>))}
+                      </div>
+                      <button type="button" className="ax-btn ax-btn--secondary" onClick={copy}><IconCopy size={16} /> Copy code</button>
+                    </div>
+                    <ol className="hx-howto">
+                      <li><span>1</span>Open your {platform === 'twitch' ? 'Twitch profile settings' : 'YouTube Studio → Customisation'}</li>
+                      <li><span>2</span>Paste <code>{CODE}</code> into the {platform === 'twitch' ? 'bio' : 'description'} and save</li>
+                      <li><span>3</span>Come back and check — we read it from the official API</li>
+                    </ol>
+                    <div className="hx-builder__nav">
+                      <button type="button" className="ax-btn ax-btn--ghost" onClick={() => setStep(1)}><IconArrowLeft size={16} /> Back</button>
+                      <button type="button" className="hx-cta hx-cta--auto" style={{ '--sc': pc } as CSSProperties} onClick={check} disabled={busy === 'check'} aria-busy={busy === 'check'}>
+                        {busy === 'check' ? <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Reading your {platform === 'twitch' ? 'bio' : 'description'}…</> : <><IconShield size={18} /> Check my {platform === 'twitch' ? 'bio' : 'channel'}</>}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
         </section>
 
-        <section className="ax-card ax-col--4" role="region" aria-label="Why verify">
-          <div className="ax-card__header"><div className="ax-card__titles"><h2 className="ax-card__title">Why verify?</h2></div></div>
-          <div className="ax-card__body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-3)', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>
-            <span className="ax-cluster" style={{ gap: 8, flexWrap: 'nowrap', alignItems: 'flex-start' }}><IconShield size={16} style={{ flex: 'none', marginTop: 2, color: 'var(--ax-accent)' }} />Only verified creators are listed — nobody can open a market on you without your consent.</span>
-            <span className="ax-cluster" style={{ gap: 8, flexWrap: 'nowrap', alignItems: 'flex-start' }}><IconCheck size={16} style={{ flex: 'none', marginTop: 2, color: 'var(--ax-accent)' }} />Earn half of the 2% fee on every trade in your battles.</span>
-            <span className="ax-cluster" style={{ gap: 8, flexWrap: 'nowrap', alignItems: 'flex-start' }}><IconCheck size={16} style={{ flex: 'none', marginTop: 2, color: 'var(--ax-accent)' }} />Give your chat something to play for during the stream.</span>
-            <span className="ax-cluster" style={{ gap: 8, flexWrap: 'nowrap', alignItems: 'flex-start' }}><IconCheck size={16} style={{ flex: 'none', marginTop: 2, color: 'var(--ax-accent)' }} />You and your linked wallets can’t bet on your own battles — keeps it fair.</span>
+        <aside className="hx-why" aria-label="Why verify">
+          <div className="hx-why__hero">
+            <IconSparkles size={22} />
+            <h2>Why get verified?</h2>
           </div>
-        </section>
+          <ul>
+            <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-violet)' } as CSSProperties}><IconRocket size={18} /></span><span><b>Call out anyone</b>Launch battles against other verified creators — your chat picks the winner.</span></li>
+            <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-emerald)' } as CSSProperties}><IconCoins size={18} /></span><span><b>Get paid on hype</b>Half of the 2% fee on every trade in your battles goes straight to your wallet.</span></li>
+            <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-cyan)' } as CSSProperties}><IconShield size={18} /></span><span><b>Consent first</b>Only verified creators get listed — nobody opens a market on you without saying yes.</span></li>
+            <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-amber)' } as CSSProperties}><IconLock size={18} /></span><span><b>Kept fair</b>You and your linked wallets can’t bet on your own battles.</span></li>
+          </ul>
+        </aside>
       </div>
-    </>
+
+      {toast && <HwToast title={toast} onClose={closeToast} />}
+    </div>
   );
 }
 

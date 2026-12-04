@@ -62,12 +62,16 @@ export const REGISTRY: Record<string, RegEntry> = {
   font: { attr: 'data-ax-font', key: 'ax:font', def: DEFAULT_FONT },
 };
 
+/** Hypewar ships its own accent as the default; Vireo's 12 presets stay selectable. */
+export const DEFAULT_ACCENT = 'hype';
+
 export interface Preset {
   value: string;
   label: string;
   base: string;
 }
 export const PRESETS: Preset[] = [
+  { value: 'hype', label: 'Hype', base: '#E0186F' }, // Hypewar default (defined in styles/hypewar.css)
   { value: 'verdigris', label: 'Verdigris', base: '#1E856C' },
   { value: 'cobalt', label: 'Cobalt', base: '#2A5FCC' },
   { value: 'indigo', label: 'Indigo', base: '#4F46C9' },
@@ -110,7 +114,8 @@ function systemDark(): boolean {
   }
 }
 export function resolveTheme(theme?: string): 'light' | 'dark' {
-  const t = theme || store.get(PREFIX + 'theme') || 'system';
+  // Hypewar: dark is the shipped default (nothing stored = dark, not system).
+  const t = theme || store.get(PREFIX + 'theme') || 'dark';
   return t === 'system' ? (systemDark() ? 'dark' : 'light') : (t as 'light' | 'dark');
 }
 
@@ -272,8 +277,8 @@ function clearCustomAccentProps(): void {
 export function setAccent(name: string): string {
   clearCustomAccentProps();
   store.remove('ax:accent-custom');
-  if (name === 'verdigris') {
-    D.removeAttribute('data-ax-accent');
+  if (name === DEFAULT_ACCENT) {
+    D.setAttribute('data-ax-accent', name);
     store.remove('ax:accent');
   } else {
     D.setAttribute('data-ax-accent', name);
@@ -369,7 +374,8 @@ export function reset(): void {
   D.removeAttribute('dir');
   D.setAttribute('dir', 'ltr');
   D.removeAttribute('style');
-  D.setAttribute('data-ax-theme', resolveTheme('system'));
+  D.setAttribute('data-ax-theme', resolveTheme());
+  D.setAttribute('data-ax-accent', DEFAULT_ACCENT);
   D.setAttribute('lang', 'en');
   store.ensureSchema();
   emitChange('reset');
@@ -386,10 +392,10 @@ export function copyConfig(): string {
 
 /** Read the current resolved value of a control (registry/theme/dir aware). */
 export function currentValueOf(name: string): string {
-  if (name === 'theme' || name === 'mode') return store.get('ax:theme') || 'system';
+  if (name === 'theme' || name === 'mode') return store.get('ax:theme') || 'dark';
   if (name === 'dir') return D.getAttribute('dir') === 'rtl' ? 'rtl' : 'ltr';
   if (name === 'lang') return store.get('ax:lang') || 'EN';
-  if (name === 'accent') return D.getAttribute('data-ax-accent') || 'verdigris';
+  if (name === 'accent') return D.getAttribute('data-ax-accent') || DEFAULT_ACCENT;
   const r = REGISTRY[name];
   return r ? D.getAttribute(r.attr) || r.def : '';
 }
@@ -404,7 +410,7 @@ export function listenSystem(): void {
     return;
   }
   const onChange = (e: MediaQueryListEvent) => {
-    const pref = store.get(PREFIX + 'theme') || 'system';
+    const pref = store.get(PREFIX + 'theme') || 'dark';
     if (pref !== 'system') return;
     const resolved = e.matches ? 'dark' : 'light';
     D.setAttribute('data-ax-theme', resolved);
