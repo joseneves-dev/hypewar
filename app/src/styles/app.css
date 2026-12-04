@@ -16,13 +16,9 @@
 /* ── App layers ── */
 @import './base.css'; /* reset, root typography, shell scaffolding, RTL logical props */
 @import './components.css'; /* ax-* component classes (one block per 05 contract) */
-@import './nav.css'; /* sidebar navigation tree (manifest-driven menu) */
-@import './shell.css'; /* shell-chrome: customizer drawer, header dropdowns, command palette, etc. */
-@import './appshell.css'; /* full-screen app shell for src/html/apps/** (no sidebar, no header) */
 @import './utilities.css'; /* token-driven helpers */
 
 /* ── Surface schemes (sidebar/header chrome) ── */
-@import './schemes.css';
 
 /*
  * Tailwind v4 @theme bridge — exposes --ax-* role/scale tokens as Tailwind

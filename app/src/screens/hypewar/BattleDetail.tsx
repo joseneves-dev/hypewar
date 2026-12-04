@@ -3,7 +3,6 @@
 import '../../styles/hypewar-screens.css';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { PageHead } from '../../components/shell/PageHead';
 import { Scoreboard } from '../../components/hypewar/Scoreboard';
 import { BetSlip } from '../../components/hypewar/BetSlip';
 import { HypeFeed, HypeMeter, RaceChart, TrustPanel } from '../../components/hypewar/ArenaPanels';
@@ -23,7 +22,7 @@ export function BattleDetail({ id }: { id: string }) {
   if (!m) {
     return (
       <>
-        <PageHead title="Battle not found" />
+        <h1 style={{ margin: 0 }}>Battle not found</h1>
         <p>That battle doesn’t exist. <Link href="/">Back to battles</Link></p>
       </>
     );

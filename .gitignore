@@ -6,3 +6,4 @@ api/.secrets/
 api/evidence/
 *.log
 .DS_Store
+*.tsbuildinfo

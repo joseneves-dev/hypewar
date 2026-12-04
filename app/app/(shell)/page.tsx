@@ -1,6 +1,6 @@
-import { metadataForSlug } from '../../src/lib/pageMetadata';
+import type { Metadata } from 'next';
 
-export const metadata = metadataForSlug('battles');
+export const metadata: Metadata = { title: 'Battles' };
 
-/* Hypewar home: the battles list. (The template's Sales dashboard is still at /dashboards/sales.) */
+/* Hypewar home: the battles arena. */
 export { Battles as default } from '../../src/screens/hypewar/Battles';
