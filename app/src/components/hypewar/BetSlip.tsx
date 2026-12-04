@@ -15,6 +15,7 @@ import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { explorerTx, type MarketAccount } from '../../hypewar/chain';
 import { quoteBuy, usePmAmm } from '../../hypewar/usePmAmm';
 import { refreshBalances, useMusdcBalance } from './WalletBar';
+import { addCost, refreshPositions } from '../../hypewar/usePositions';
 
 const QUICK = [5, 10, 25, 50, 100];
 
@@ -71,9 +72,11 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       const market = new PublicKey(chain!.address!);
       const minOut = quote?.minOut ?? 0;
       const sig = await pmamm.send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.floor(usdc * 1e6), minOut);
+      if (publicKey) addCost(publicKey.toBase58(), chain!.address!, side, usdc); // stake for My bets P/L
       finish(sig);
       chain?.refresh?.();
       refreshBalances();
+      refreshPositions();
     } catch (err) {
       const msg = (err as Error).message || String(err);
       setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6007|stale/i.test(msg) ? 'Price moved — try again.' : /insufficient|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : `Transaction failed: ${msg.slice(0, 140)}`);

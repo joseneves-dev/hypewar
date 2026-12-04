@@ -2,6 +2,11 @@
 /* Hypewar — My bets: a betting-slip wallet. Claimable winnings spotlight, stats, colour-coded ticket cards with live P/L. */
 import '../../styles/hypewar-screens.css';
 import { useCallback, useState, type CSSProperties } from 'react';
+import { PublicKey } from '@solana/web3.js';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
+import { usePositions, refreshPositions } from '../../hypewar/usePositions';
+import { usePmAmm } from '../../hypewar/usePmAmm';
+import { refreshBalances } from '../../components/hypewar/WalletBar';
 import Link from 'next/link';
 import { POSITIONS, marketById } from '../../hypewar/mock';
 import { pct, priceOf, usd } from '../../hypewar/format';
@@ -14,23 +19,61 @@ import {
   clockCells, outcomeLabel, sideColor, useCountUp,
 } from '../../components/hypewar/ArenaKit';
 
-interface Row { p: Position; m: Market; settled: boolean; won: boolean; value: number; pnl: number; payout: number }
+interface Row { p: Position; m: Market; settled: boolean; won: boolean; value: number; pnl: number; payout: number; address?: string; costKnown: boolean }
 type Filter = 'all' | 'live' | 'won' | 'lost';
 
 export function Portfolio() {
   const now = useNow();
   const [filter, setFilter] = useState<Filter>('all');
   const [claimed, setClaimed] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
   const [toast, setToast] = useState(false);
   const closeToast = useCallback(() => setToast(false), []);
+  const { positions, loading, connected, error: loadError } = usePositions();
+  const pmamm = usePmAmm();
+  const { setVisible } = useWalletModal();
+  const real = connected; // wallet connected → real devnet positions; otherwise demo tickets
 
-  const rows: Row[] = POSITIONS.map((p) => {
-    const m = marketById(p.marketId)!;
-    const settled = m.status === 'settled';
-    const won = settled && m.winner === p.side;
-    const value = settled ? (won ? p.shares : 0) : p.shares * priceOf(m, p.side);
-    return { p, m, settled, won, value, pnl: value - p.cost, payout: p.shares };
-  });
+  const rows: Row[] = real
+    ? (positions ?? []).flatMap((cp) => {
+        const base = marketById(cp.marketId);
+        if (!base) return [];
+        const m: Market = { ...base, endTs: cp.endTs, status: cp.resolved ? 'settled' : 'live', priceA: cp.priceSide === null ? base.priceA : cp.side === 'a' ? cp.priceSide : 1 - cp.priceSide, marketPda: cp.address };
+        const settled = cp.resolved;
+        const won = Boolean(cp.won);
+        const value = settled ? (won ? cp.shares : 0) : cp.shares * (cp.priceSide ?? priceOf(m, cp.side));
+        const cost = cp.cost ?? 0;
+        return [{ p: { marketId: cp.marketId, side: cp.side, shares: cp.shares, cost }, m, settled, won, value, pnl: cp.cost === null ? 0 : value - cost, payout: cp.shares, address: cp.address, costKnown: cp.cost !== null }];
+      })
+    : POSITIONS.map((p) => {
+        const m = marketById(p.marketId)!;
+        const settled = m.status === 'settled';
+        const won = settled && m.winner === p.side;
+        const value = settled ? (won ? p.shares : 0) : p.shares * priceOf(m, p.side);
+        return { p, m, settled, won, value, pnl: value - p.cost, payout: p.shares, costKnown: true };
+      });
+
+  const claim = async () => {
+    setClaimError(null);
+    if (!real) { setClaimed(true); setToast(true); return; }
+    if (!pmamm) return setVisible(true);
+    setClaiming(true);
+    try {
+      for (const r of rows.filter((x) => x.won && x.address)) {
+        await pmamm.send.claimWinnings(new PublicKey(r.address!));
+      }
+      setClaimed(true);
+      setToast(true);
+      refreshBalances();
+      refreshPositions();
+    } catch (e) {
+      const msg = (e as Error).message || String(e);
+      setClaimError(/reject|denied|cancel/i.test(msg) ? 'Claim cancelled in your wallet.' : `Claim failed: ${msg.slice(0, 140)}`);
+    } finally {
+      setClaiming(false);
+    }
+  };
   const open = rows.filter((r) => !r.settled);
   const claimable = claimed ? 0 : rows.filter((r) => r.won).reduce((s, r) => s + r.value, 0);
   const wonTotal = rows.filter((r) => r.won).reduce((s, r) => s + r.value, 0);
@@ -52,6 +95,17 @@ export function Portfolio() {
         <p className="hx-pagehead__sub">Live tickets are valued at the current pm-AMM price. Every winning share pays 1 mUSDC.</p>
       </header>
 
+      {!real ? (
+        <div className="ax-alert ax-alert--info" role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: 0 }}>
+          <span style={{ flex: '1 1 260px' }}><b>Demo tickets.</b> Connect your wallet to see your real bets on Solana devnet.</span>
+          <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => setVisible(true)}><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Connect wallet</span></button>
+        </div>
+      ) : (loading && !positions) ? (
+        <p role="status" style={{ margin: 0, color: 'var(--ax-text-muted)' }}>Reading your positions from Solana…</p>
+      ) : loadError ? (
+        <p role="alert" style={{ margin: 0, color: 'var(--ax-danger-500)' }}>Couldn’t read positions: {loadError}</p>
+      ) : null}
+
       <div className="hx-wallet-top">
         <section className={`hx-claim${claimed ? ' is-claimed' : ''}`} role="region" aria-label="Claimable winnings">
           <span className="hx-claim__glow" aria-hidden="true" />
@@ -65,10 +119,11 @@ export function Portfolio() {
           {claimed ? (
             <Link href="/" className="hx-claim__btn"><IconSwords size={18} /> Find the next battle</Link>
           ) : (
-            <button type="button" className="hx-claim__btn" disabled={claimable <= 0} onClick={() => { setClaimed(true); setToast(true); }}>
-              <IconGift size={18} /> Claim {usd(claimable)}
+            <button type="button" className="hx-claim__btn" disabled={claimable <= 0 || claiming} onClick={claim}>
+              <IconGift size={18} /> {claiming ? 'Confirm in wallet…' : `Claim ${usd(claimable)}`}
             </button>
           )}
+          {claimError && <span role="alert" className="hx-claim__foot" style={{ color: 'var(--ax-danger-500)' }}>{claimError}</span>}
         </section>
 
         <section className="ax-card hx-wstats" role="region" aria-label="Summary">
@@ -157,11 +212,11 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
       <div className="hx-tix__tear" aria-hidden="true" />
 
       <dl className="hx-tix__nums">
-        <div><dt>Staked</dt><dd className="ax-num">{usd(p.cost)}</dd></div>
+        <div><dt>Staked</dt><dd className="ax-num">{r.costKnown ? usd(p.cost) : '—'}</dd></div>
         <div><dt>{state === 'live' ? 'Worth now' : 'Returned'}</dt><dd className="ax-num">{usd(value)}</dd></div>
         <div>
           <dt>P/L</dt>
-          <dd className={`ax-num hx-pl ${up ? 'is-up' : 'is-down'}`}>{up ? <IconTrendUp size={14} /> : <IconTrendDown size={14} />}{up ? '+' : ''}{usd(pnl)}</dd>
+          <dd className={`ax-num hx-pl ${up ? 'is-up' : 'is-down'}`}>{r.costKnown ? <>{up ? <IconTrendUp size={14} /> : <IconTrendDown size={14} />}{up ? '+' : ''}{usd(pnl)}</> : '—'}</dd>
         </div>
       </dl>
 
