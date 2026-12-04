@@ -9,37 +9,76 @@ import type { Market, Side, Trade } from '../../hypewar/types';
 import { SWAP_FEE, estShares, multiplier, pct, priceOf, usd } from '../../hypewar/format';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
+import { PublicKey } from '@solana/web3.js';
+import { useWallet } from '@solana/wallet-adapter-react';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
+import { explorerTx, type MarketAccount } from '../../hypewar/chain';
+import { quoteBuy, usePmAmm } from '../../hypewar/usePmAmm';
+import { refreshBalances, useMusdcBalance } from './WalletBar';
 
 const QUICK = [5, 10, 25, 50, 100];
 
-export function BetSlip({ m, onPlaced, initialSide }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side }) {
+type Chain = { address?: string; account?: MarketAccount | null; refresh?: () => void };
+
+export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
   const [side, setSide] = useState<Side>(initialSide ?? (m.priceA >= 0.5 ? 'a' : 'b'));
   useEffect(() => { if (initialSide) setSide(initialSide); }, [initialSide]);
   const [amount, setAmount] = useState('25');
   const [phase, setPhase] = useState<'idle' | 'signing' | 'done'>('idle');
   const [toast, setToast] = useState(false);
-  const [ticket, setTicket] = useState<{ side: Side; usdc: number; win: number; id: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ticket, setTicket] = useState<{ side: Side; usdc: number; win: number; id: string; sig?: string } | null>(null);
+
+  const { connected, publicKey } = useWallet();
+  const { setVisible } = useWalletModal();
+  const pmamm = usePmAmm();
+  const balance = useMusdcBalance();
+  const real = Boolean(chain?.address); // a real devnet market backs this battle
 
   const usdc = Math.max(0, Math.min(10_000, Number(amount) || 0));
   const price = priceOf(m, side);
-  const shares = useMemo(() => estShares(usdc, price), [usdc, price]);
+  const quote = useMemo(() => (real && chain?.account && usdc > 0 ? quoteBuy(chain.account, side, usdc) : null), [real, chain?.account, side, usdc]);
+  const shares = useMemo(() => (quote && quote.sharesRaw > 0 ? quote.sharesRaw / 1e6 : estShares(usdc, price)), [quote, usdc, price]);
   const profit = shares - usdc;
   const fee = usdc * SWAP_FEE;
   const open = m.status === 'live';
   const col = sideColor(m, side);
   const closeToast = useCallback(() => setToast(false), []);
+  const short = real && connected && balance !== null && usdc > balance;
 
-  const submit = (e: React.FormEvent) => {
+  const finish = (sig?: string) => {
+    const id = sig ? `${sig.slice(0, 4)}…${sig.slice(-4)}` : `HW-${Math.floor(Date.now() / 1000).toString(36).toUpperCase().slice(-5)}`;
+    setTicket({ side, usdc, win: shares, id, sig });
+    setPhase('done');
+    setToast(true);
+    onPlaced?.({ id, wallet: publicKey ? `${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)}` : 'You', side, usdc, price, t: Date.now() });
+  };
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!open || usdc <= 0 || phase !== 'idle') return;
+    setError(null);
+    if (!real) {
+      // Demo battle (no devnet market): simulated ticket.
+      setPhase('signing');
+      setTimeout(() => finish(), 1100);
+      return;
+    }
+    if (!connected || !pmamm) return setVisible(true);
+    if (short) return setError('Not enough mUSDC — use “Get test funds” in the wallet menu.');
     setPhase('signing');
-    setTimeout(() => {
-      const id = `HW-${Math.floor(Date.now() / 1000).toString(36).toUpperCase().slice(-5)}`;
-      setTicket({ side, usdc, win: shares, id });
-      setPhase('done');
-      setToast(true);
-      onPlaced?.({ id, wallet: 'You', side, usdc, price, t: Date.now() });
-    }, 1100);
+    try {
+      const market = new PublicKey(chain!.address!);
+      const minOut = quote?.minOut ?? 0;
+      const sig = await pmamm.send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.floor(usdc * 1e6), minOut);
+      finish(sig);
+      chain?.refresh?.();
+      refreshBalances();
+    } catch (err) {
+      const msg = (err as Error).message || String(err);
+      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6007|stale/i.test(msg) ? 'Price moved — try again.' : /insufficient|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : `Transaction failed: ${msg.slice(0, 140)}`);
+      setPhase('idle');
+    }
   };
 
   if (m.status === 'settled') {
@@ -64,7 +103,7 @@ export function BetSlip({ m, onPlaced, initialSide }: { m: Market; onPlaced?: (t
           <span className="hx-slip__eyebrow">Bet slip</span>
           <h2 className="hx-slip__title">{phase === 'done' ? 'You’re in!' : 'Who you got?'}</h2>
         </span>
-        <span className="hx-chip-mono">pm-AMM · devnet</span>
+        <span className="hx-chip-mono" title={real ? `Real pm-AMM market ${chain?.address}` : 'Demo battle — simulated ticket'}>{real ? 'pm-AMM · devnet · live' : 'demo · simulated'}</span>
       </div>
 
       {phase === 'done' && ticket ? (
@@ -78,6 +117,9 @@ export function BetSlip({ m, onPlaced, initialSide }: { m: Market; onPlaced?: (t
             <span>Ticket</span><b className="ax-num">{ticket.id}</b>
             <span>Pays if it hits</span><b className="ax-num hx-win-text">{usd(ticket.win)}</b>
           </div>
+          {ticket.sig && (
+            <a href={explorerTx(ticket.sig)} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View transaction on Solana Explorer ↗</a>
+          )}
           <div className="hx-ticket__actions">
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Bet again</button>
             <a className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</a>
@@ -144,10 +186,13 @@ export function BetSlip({ m, onPlaced, initialSide }: { m: Market; onPlaced?: (t
               <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : 'Betting closed'}</>
             ) : phase === 'signing' ? (
               <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Confirm in wallet…</>
+            ) : real && !connected ? (
+              <><IconWallet size={18} /> Connect wallet to bet</>
             ) : (
               <><IconBolt size={18} /> Lock it in — {usd(usdc, usdc % 1 ? 2 : 0)} on {outcomeLabel(m, side, true)}</>
             )}
           </button>
+          {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
           <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only.</p>
         </form>
       )}

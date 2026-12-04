@@ -13,6 +13,7 @@
  * those controls here again.
  */
 import { HeaderUtils } from './HeaderUtils';
+import { WalletBar } from '../hypewar/WalletBar';
 import { useCustomizer } from '../../context/CustomizerContext';
 
 const ICON = {
@@ -65,6 +66,7 @@ export function Header({
       </button>
 
       <span className="ax-header__spacer"></span>
+      <WalletBar />
 
       {/* ===== RIGHT UTILITY CLUSTER — shared with <AppBar> (items 4–11) ===== */}
       <HeaderUtils onCustomizer={onCustomizer} />

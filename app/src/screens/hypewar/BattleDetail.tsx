@@ -10,6 +10,7 @@ import { HypeFeed, HypeMeter, RaceChart, TrustPanel } from '../../components/hyp
 import { IconArrowLeft } from '../../components/hypewar/ArenaKit';
 import { marketById } from '../../hypewar/mock';
 import { useNow } from '../../hypewar/useNow';
+import { useChainMarket } from '../../hypewar/useChainMarket';
 import type { Market, Side, Trade } from '../../hypewar/types';
 
 export function BattleDetail({ id }: { id: string }) {
@@ -26,7 +27,10 @@ export function BattleDetail({ id }: { id: string }) {
   return <Arena m={m} now={now} />;
 }
 
-function Arena({ m, now }: { m: Market; now: number | null }) {
+function Arena({ m: demo, now }: { m: Market; now: number | null }) {
+  // Real devnet market (if this battle was seeded): live price replaces the demo price.
+  const chain = useChainMarket(demo);
+  const m = chain.market ?? demo;
   const [mine, setMine] = useState<Trade[]>([]);
   const onPlaced = useCallback((t: Trade) => setMine((x) => [t, ...x]), []);
   // ?side=a|b (from the home hero "Back X" buttons) preselects the bet slip side.
@@ -47,7 +51,7 @@ function Arena({ m, now }: { m: Market; now: number | null }) {
           <div className="hx-o-feed"><HypeFeed m={m} now={now} extra={mine} /></div>
         </div>
         <aside className="hx-arena-grid__side" aria-label="Bet and settlement">
-          <div className="hx-o-slip"><BetSlip m={m} onPlaced={onPlaced} initialSide={initialSide} /></div>
+          <div className="hx-o-slip"><BetSlip m={m} onPlaced={onPlaced} initialSide={initialSide} chain={chain} /></div>
           <div className="hx-o-hype"><HypeMeter m={m} /></div>
           <div className="hx-o-trust"><TrustPanel m={m} now={now} /></div>
         </aside>

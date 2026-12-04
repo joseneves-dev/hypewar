@@ -4,6 +4,7 @@ import { serve } from "@hono/node-server";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
+import { claimFaucet } from "./faucet.js";
 
 const app = new Hono();
 app.use("*", cors());
@@ -24,6 +25,14 @@ app.get("/markets/:id/snapshots", async (c) => {
     [c.req.param("id")],
   );
   return c.json(rows);
+});
+
+app.post("/faucet", async (c) => {
+  const body = await c.req.json<{ wallet?: string }>().catch(() => ({}) as { wallet?: string });
+  if (!body.wallet) return c.json({ error: "wallet is required" }, 400);
+  const r = await claimFaucet(body.wallet);
+  if (!r.ok) return c.json({ error: r.error }, r.status as 400 | 429 | 502);
+  return c.json(r);
 });
 
 await migrate();

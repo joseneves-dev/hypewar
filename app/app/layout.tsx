@@ -20,6 +20,7 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { CustomizerProvider } from '../src/context/CustomizerContext';
+import { SolanaProviders } from '../src/components/hypewar/SolanaProviders';
 import '../src/styles/app.css';
 import '../src/styles/hypewar.css';
 
@@ -148,7 +149,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
       </head>
       <body>
-        <CustomizerProvider>{children}</CustomizerProvider>
+        <CustomizerProvider><SolanaProviders>{children}</SolanaProviders></CustomizerProvider>
       </body>
     </html>
   );

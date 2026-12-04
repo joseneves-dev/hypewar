@@ -1,0 +1,32 @@
+'use client';
+import { useMemo } from 'react';
+import { AnchorProvider } from '@anchor-lang/core';
+import { useAnchorWallet, useConnection } from '@solana/wallet-adapter-react';
+import { PmAmmClient, estimateSwapOutput, i80f48ToNumber } from '@pm-amm/sdk';
+import { PROGRAM_ID, USDC_MINT, type MarketAccount } from './chain';
+import type { Side } from './types';
+
+/** pm-AMM client that signs with the connected wallet (null when no wallet). */
+export function usePmAmm(): PmAmmClient | null {
+  const { connection } = useConnection();
+  const wallet = useAnchorWallet();
+  return useMemo(() => {
+    if (!wallet) return null;
+    const provider = new AnchorProvider(connection, wallet, { commitment: 'confirmed' });
+    return PmAmmClient.fromProvider(provider, PROGRAM_ID, USDC_MINT);
+  }, [connection, wallet]);
+}
+
+/**
+ * Quote for buying `side` with `usdc` (human units): expected outcome tokens and a
+ * minimum-out with `slippage` tolerance, both in raw 6-dp units. The SDK math is
+ * fee-unaware, so the 2% fee is taken off the input first.
+ */
+export function quoteBuy(a: MarketAccount, side: Side, usdc: number, slippage = 0.03) {
+  const amountIn = Math.floor(usdc * 1e6);
+  const remaining = Math.max(1, Number(a.endTs.toString()) - Date.now() / 1000);
+  const lEff = i80f48ToNumber(a.lZero) * Math.sqrt(remaining);
+  const q = estimateSwapOutput(i80f48ToNumber(a.reserveYes), i80f48ToNumber(a.reserveNo), lEff, amountIn * 0.98, side === 'a' ? 'yes' : 'no');
+  const out = Number.isFinite(q.output) && q.output > 0 ? q.output : 0;
+  return { amountIn, sharesRaw: out, minOut: Math.floor(out * (1 - slippage)), priceImpact: q.priceImpact };
+}

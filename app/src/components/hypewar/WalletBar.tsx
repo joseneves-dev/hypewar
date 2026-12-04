@@ -1,0 +1,106 @@
+'use client';
+/* Header wallet control: connect (Wallet Standard), mUSDC balance, devnet faucet, disconnect. */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
+import { getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { API_URL, USDC_MINT } from '../../hypewar/chain';
+import { IconCoins, IconWallet } from '../../hypewar/icons';
+
+/** Fire after any action that changes balances (bets, claims, faucet). */
+export const refreshBalances = () => window.dispatchEvent(new Event('hw:balance'));
+
+export function useMusdcBalance() {
+  const { connection } = useConnection();
+  const { publicKey } = useWallet();
+  const [balance, setBalance] = useState<number | null>(null);
+  const load = useCallback(async () => {
+    if (!publicKey) return setBalance(null);
+    const ata = getAssociatedTokenAddressSync(USDC_MINT, publicKey);
+    const r = await connection.getTokenAccountBalance(ata).catch(() => null);
+    setBalance(r?.value.uiAmount ?? 0);
+  }, [connection, publicKey]);
+  useEffect(() => {
+    load();
+    const on = () => load();
+    window.addEventListener('hw:balance', on);
+    const t = setInterval(load, 30_000);
+    return () => { window.removeEventListener('hw:balance', on); clearInterval(t); };
+  }, [load]);
+  return balance;
+}
+
+export function WalletBar() {
+  const { publicKey, connected, connecting, disconnect, wallet } = useWallet();
+  const { setVisible } = useWalletModal();
+  const balance = useMusdcBalance();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  const faucet = async () => {
+    if (!publicKey) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: publicKey.toBase58() }) });
+      const j = await r.json();
+      setMsg(r.ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.05 SOL for fees' : ''}` : j.error ?? 'Faucet failed');
+      setTimeout(refreshBalances, 1500);
+    } catch {
+      setMsg('Faucet unreachable — is the API running?');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!connected || !publicKey) {
+    return (
+      <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => setVisible(true)} disabled={connecting} style={{ whiteSpace: 'nowrap' }}>
+        <IconWallet className="ax-btn__icon" />
+        <span className="ax-btn__label">{connecting ? 'Connecting…' : 'Connect wallet'}</span>
+      </button>
+    );
+  }
+
+  const addr = publicKey.toBase58();
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog" style={{ whiteSpace: 'nowrap', gap: 8 }}>
+        {wallet?.adapter.icon && <img src={wallet.adapter.icon} alt="" width={16} height={16} />}
+        <span className="ax-num" style={{ fontFamily: 'var(--ax-font-mono)' }}>{balance === null ? '…' : balance.toLocaleString('en-US', { maximumFractionDigits: 2 })} mUSDC</span>
+        <span style={{ opacity: 0.6 }}>{addr.slice(0, 4)}…{addr.slice(-4)}</span>
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Wallet" className="ax-card" style={{ position: 'absolute', insetInlineEnd: 0, top: 'calc(100% + 8px)', width: 300, zIndex: 60, margin: 0, boxShadow: 'var(--ax-shadow-lg)' }}>
+          <div className="ax-card__body" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--ax-space-3)' }}>
+            <div>
+              <div style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)', textTransform: 'uppercase', letterSpacing: '.06em' }}>Devnet balance</div>
+              <div className="ax-num" style={{ fontFamily: 'var(--ax-font-display)', fontSize: 'var(--ax-text-2xl)', fontWeight: 700, color: 'var(--ax-text-strong)' }}>{balance === null ? '…' : balance.toLocaleString('en-US', { maximumFractionDigits: 2 })} <span style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>mUSDC</span></div>
+            </div>
+            <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={faucet} disabled={busy}>
+              <IconCoins className="ax-btn__icon" />
+              <span className="ax-btn__label">{busy ? 'Sending…' : 'Get test funds'}</span>
+            </button>
+            {msg && <p role="status" style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)' }}>{msg}</p>}
+            <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). Test tokens only.</p>
+            <div className="ax-cluster" style={{ justifyContent: 'space-between' }}>
+              <a href={`https://explorer.solana.com/address/${addr}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View on explorer</a>
+              <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default WalletBar;

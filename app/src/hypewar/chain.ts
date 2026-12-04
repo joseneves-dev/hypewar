@@ -1,0 +1,39 @@
+'use client';
+/* pm-AMM on Solana devnet: constants, read-only client, price math. */
+import { Buffer } from 'buffer';
+import { Connection, PublicKey } from '@solana/web3.js';
+import { PmAmmClient, i80f48ToNumber, priceFromReserves } from '@pm-amm/sdk';
+import onchain from './onchain.json';
+
+// The SDK and web3.js expect Node's Buffer in the browser.
+if (typeof window !== 'undefined' && !(window as unknown as { Buffer?: unknown }).Buffer) {
+  (window as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
+}
+
+export const RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || 'https://api.devnet.solana.com';
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+export const PROGRAM_ID = new PublicKey('GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y');
+export const USDC_MINT = new PublicKey('3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ'); // devnet mock USDC, 6 dp
+
+/** Demo battle id -> real pm-AMM market address on devnet (written by api/src/scripts/seed-markets.ts). */
+export const ONCHAIN: Record<string, string> = onchain as Record<string, string>;
+
+let readClient: PmAmmClient | null = null;
+export function readOnlyClient(connection?: Connection): PmAmmClient {
+  if (!readClient) readClient = PmAmmClient.readOnly(connection ?? new Connection(RPC_URL, 'confirmed'), PROGRAM_ID, USDC_MINT);
+  return readClient;
+}
+
+export type MarketAccount = NonNullable<Awaited<ReturnType<PmAmmClient['fetchMarket']>>>;
+
+/** Current YES price (0..1): P = Phi((reserveNo - reserveYes) / L_eff), L_eff = L0 * sqrt(time left). */
+export function yesPrice(a: MarketAccount, nowSec = Date.now() / 1000): number | null {
+  const l0 = i80f48ToNumber(a.lZero);
+  if (!l0) return a.initialPriceBps ? a.initialPriceBps / 10_000 : null;
+  const remaining = Math.max(1, Number(a.endTs.toString()) - nowSec);
+  const p = priceFromReserves(i80f48ToNumber(a.reserveYes), i80f48ToNumber(a.reserveNo), l0 * Math.sqrt(remaining));
+  return Number.isFinite(p) ? Math.min(0.99, Math.max(0.01, p)) : null;
+}
+
+export const explorerTx = (sig: string) => `https://explorer.solana.com/tx/${sig}?cluster=devnet`;
+export const explorerAddr = (a: string) => `https://explorer.solana.com/address/${a}?cluster=devnet`;

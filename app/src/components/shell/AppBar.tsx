@@ -22,6 +22,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { HeaderUtils } from './HeaderUtils';
+import { WalletBar } from '../hypewar/WalletBar';
 import { useClickOutside } from '../../hooks/useClickOutside';
 import { slugFromPath, hrefForSlug } from '../../lib/manifest';
 import { titleForSlug } from '../../lib/pageMetadata';
@@ -169,6 +170,7 @@ export function AppBar({
       </button>
 
       <span className="ax-header__spacer"></span>
+      <WalletBar />
 
       {/* ===== RIGHT UTILITY CLUSTER — shared with <Header> (items 4–11) ===== */}
       <HeaderUtils onCustomizer={onCustomizer} />
