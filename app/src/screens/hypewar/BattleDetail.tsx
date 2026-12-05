@@ -51,7 +51,7 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
 
       <div className="hx-arena-grid">
         <div className="hx-arena-grid__main">
-          <div className="hx-o-chart"><RaceChart m={m} /></div>
+          {m.kind !== 'go_live' && <div className="hx-o-chart"><RaceChart m={m} /></div>}
           <div className="hx-o-feed"><HypeFeed m={m} now={now} extra={mine} /></div>
         </div>
         <aside className="hx-arena-grid__side" aria-label="Bet and settlement">

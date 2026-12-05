@@ -72,7 +72,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
         </div>
       </div>
 
-      {m.series.length > 1 && !settled && <MomentumStrip m={m} />}
+      {m.series.length > 1 && !settled && m.kind !== 'go_live' && m.kind !== 'group_leg' && <MomentumStrip m={m} />}
       {!settled && <TugOfWar m={m} />}
     </section>
   );
