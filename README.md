@@ -104,6 +104,7 @@ Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  P
 |---|---|
 | `GET /health` | API + database status |
 | `GET /battles`, `GET /battles/:id` | real battles, snapshots, model odds, resolution |
+| `GET /stats` | traction read from Solana: battles, user bets, unique wallets, volume, claims (cached 5 min; page at `/stats`) |
 | `GET /prices?addrs=a,b` | on-chain prices for many markets (cached 30 s) |
 | `GET /twitch/live` | live Twitch channels (cached 60 s) |
 | `POST /faucet` | devnet test funds (limited per wallet / IP / day) |

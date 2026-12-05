@@ -12,6 +12,7 @@ import { mkdirSync } from "node:fs";
 import { EVIDENCE_DIR, createBattle, modelFor, setOutcome, startWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 import { knownMarkets, pricesFor } from "./prices.js";
+import { getStats } from "./stats.js";
 
 const app = new Hono();
 
@@ -67,7 +68,7 @@ app.get("/", (c) =>
     about: "Prediction markets on Twitch creator battles, settled on Solana (pm-AMM, devnet) from official Twitch data.",
     app: "https://hypewar.fun",
     repo: "https://github.com/joseneves-dev/hypewar",
-    endpoints: ["GET /health", "GET /battles", "GET /battles/:id", "GET /prices?addrs=a,b", "GET /twitch/live", "GET /evidence/<battle>/<file>.json", "POST /faucet"],
+    endpoints: ["GET /health", "GET /battles", "GET /battles/:id", "GET /prices?addrs=a,b", "GET /stats", "GET /twitch/live", "GET /evidence/<battle>/<file>.json", "POST /faucet"],
     markets: "battles (a vs b) and over/under (one channel vs a line); metric peak_viewers or follower_gain",
   }),
 );
@@ -128,6 +129,9 @@ app.get("/markets/:id/snapshots", async (c) => {
   );
   return c.json(rows);
 });
+
+/** Traction read from Solana: battles, trades, unique wallets, volume, claims (cached 5 min). */
+app.get("/stats", async (c) => c.json(await getStats()));
 
 /** On-chain YES prices for up to 60 pm-AMM markets: GET /prices?addrs=a,b,c (cached 30 s). */
 app.get("/prices", async (c) => {

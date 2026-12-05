@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { WalletBar } from './WalletBar';
-import { IconFlame, IconPlus, IconShield, IconWallet } from '../../hypewar/icons';
+import { IconCoins, IconFlame, IconPlus, IconShield, IconWallet } from '../../hypewar/icons';
 
 type NavItem = { href: string; label: string; icon: ReactNode; match: (path: string, filter: string | null) => boolean };
 
@@ -25,6 +25,7 @@ const NAV: NavItem[] = [
   { href: '/?filter=live#arena', label: 'Live', icon: <LiveDotIcon />, match: (p, f) => p === '/' && f === 'live' },
   { href: '/portfolio', label: 'My bets', icon: <IconWallet size={18} />, match: (p) => p.startsWith('/portfolio') },
   { href: '/verify', label: 'Creators', icon: <IconShield size={18} />, match: (p) => p.startsWith('/verify') },
+  { href: '/stats', label: 'Stats', icon: <IconCoins size={18} />, match: (p) => p.startsWith('/stats') }, // desktop nav + footer only
 ];
 
 function Logo() {
@@ -83,6 +84,7 @@ export function HypeShell({ children }: { children: ReactNode }) {
         <span>© 2026 Hypewar · Solana devnet · test tokens only</span>
         <span className="hw-foot__links">
           <Link href="/verify">For creators</Link>
+          <Link href="/stats">Stats</Link>
           <a href="https://github.com/joseneves-dev/hypewar" target="_blank" rel="noreferrer">GitHub</a>
           <a href="https://predict-pm-amm.dev" target="_blank" rel="noreferrer">Powered by pm-AMM</a>
         </span>

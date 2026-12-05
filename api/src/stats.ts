@@ -1,0 +1,110 @@
+// Public traction numbers, read from Solana (not from our DB), so anyone can check them on Explorer.
+// For every real battle's pm-AMM market: every transaction that touched it, classified by the signer's
+// mUSDC balance change — spent = a bet (volume), received before the end = a sale, after = a claim.
+// The resolver wallet (market creator / LP / resolver) is excluded from users and volume.
+import { PublicKey, type ParsedTransactionWithMeta, type TokenBalance } from "@solana/web3.js";
+import { config } from "./config.js";
+import { pool } from "./db.js";
+import { connection, resolverClient, withTimeout } from "./solana.js";
+
+const FEE = 0.02; // pm-AMM swap fee (half protocol, half market creator)
+const REFRESH_MS = 5 * 60_000;
+
+export interface MarketStats {
+  id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null;
+  trades: number; wallets: number; volume: number; claims: number; paidOut: number;
+}
+export interface Stats {
+  updatedAt: string; network: "devnet"; programId: string; mint: string;
+  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number };
+  markets: MarketStats[];
+}
+
+let cached: Stats | null = null;
+let computing: Promise<Stats> | null = null;
+
+const mint = config.collateralMint.toBase58();
+/** mUSDC change for `owner` in one transaction (UI units). */
+function usdcDelta(tx: ParsedTransactionWithMeta, owner: string): number {
+  const sum = (bals: TokenBalance[] | null | undefined) =>
+    (bals ?? []).filter((b) => b.mint === mint && b.owner === owner).reduce((s, b) => s + Number(b.uiTokenAmount.uiAmount ?? 0), 0);
+  return sum(tx.meta?.postTokenBalances) - sum(tx.meta?.preTokenBalances);
+}
+
+/** Transactions never change: keep each one's (signer, mUSDC change, time) so refreshes only read new ones. */
+const txCache = new Map<string, { signer: string | undefined; d: number; blockTime: number }>();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** One transaction at a time, paced, with backoff on 429 (the public devnet RPC limits batch reads). */
+async function readTx(sig: string) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await sleep(attempt ? 1500 * 2 ** attempt : 120);
+    try {
+      const tx = await withTimeout(connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
+      if (!tx) return null;
+      const signer = tx.transaction.message.accountKeys.find((k) => k.signer)?.pubkey.toBase58();
+      const v = { signer, d: signer ? usdcDelta(tx, signer) : 0, blockTime: tx.blockTime ?? 0 };
+      txCache.set(sig, v);
+      return v;
+    } catch (e) {
+      if (!/429|too many/i.test(String((e as Error).message))) throw e;
+    }
+  }
+  throw new Error("RPC rate limit — stats will retry on the next refresh");
+}
+
+async function compute(): Promise<Stats> {
+  const resolver = (await resolverClient()).kp.publicKey.toBase58();
+  const { rows } = await pool.query<{ id: string; title: string; market_pda: string; status: string; end_ts: Date; outcome: string | null; resolve_sig: string | null }>(
+    `SELECT m.id, m.title, m.market_pda, m.status, m.end_ts, r.outcome, r.resolve_sig
+     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL ORDER BY m.id`);
+  const allWallets = new Set<string>();
+  const markets: MarketStats[] = [];
+  for (const m of rows) {
+    const sigs = await withTimeout(connection.getSignaturesForAddress(new PublicKey(m.market_pda), { limit: 1000 }), 30_000, "signatures");
+    const ok = sigs.filter((s) => !s.err).map((s) => s.signature);
+    const wallets = new Set<string>();
+    let trades = 0, volume = 0, claims = 0, paidOut = 0;
+    for (const sig of ok) {
+      const seen = txCache.get(sig) ?? (await readTx(sig));
+      if (!seen) continue;
+      {
+        const { signer, d, blockTime } = seen;
+        if (!signer || signer === resolver) continue;
+        if (d < -1e-6) { trades++; volume += -d; wallets.add(signer); }
+        else if (d > 1e-6) {
+          const afterEnd = blockTime * 1000 >= m.end_ts.getTime();
+          if (afterEnd && m.status === "resolved") { claims++; paidOut += d; }
+          else { trades++; volume += d; } // sold shares back before the end
+          wallets.add(signer);
+        }
+      }
+    }
+    wallets.forEach((w) => allWallets.add(w));
+    markets.push({ id: m.id, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut) });
+  }
+  const faucet = await pool.query<{ n: string }>("SELECT count(DISTINCT wallet) AS n FROM faucet_claims WHERE musdc OR sol");
+  const sum = (k: "trades" | "volume" | "claims" | "paidOut") => markets.reduce((s, x) => s + x[k], 0);
+  const volume = round(sum("volume"));
+  return {
+    updatedAt: new Date().toISOString(), network: "devnet", programId: config.pmAmmProgramId.toBase58(), mint,
+    totals: {
+      battles: markets.length, settled: markets.filter((x) => x.status === "resolved").length, live: markets.filter((x) => x.status === "open").length,
+      trades: sum("trades"), wallets: allWallets.size, volume, feesEst: round(volume * FEE), claims: sum("claims"), paidOut: round(sum("paidOut")),
+      faucetWallets: Number(faucet.rows[0]?.n ?? 0),
+    },
+    markets: markets.reverse(),
+  };
+}
+const round = (x: number) => Math.round(x * 100) / 100;
+
+/** Cached stats (recomputed in the background every 5 min; the first call waits for one pass). */
+export async function getStats(): Promise<Stats> {
+  const stale = !cached || Date.now() - Date.parse(cached.updatedAt) > REFRESH_MS;
+  if (stale && !computing) {
+    computing = compute().then((s) => (cached = s)).finally(() => { computing = null; });
+    // A failed background refresh keeps serving the last good copy (and must not be an unhandled rejection).
+    if (cached) computing.catch((e) => console.warn(`[stats] refresh failed: ${(e as Error).message}`));
+  }
+  if (cached) return cached;
+  return computing!;
+}

@@ -1,0 +1,111 @@
+'use client';
+/*
+ * Hypewar — /stats: traction read from Solana (the API classifies every transaction on each real
+ * battle's pm-AMM market by the signer's mUSDC change). Every row links to Explorer so it can be checked.
+ */
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { API_URL, explorerAddr, explorerTx } from '../../hypewar/chain';
+import { usd } from '../../hypewar/format';
+import { IconCoins, IconFlame, IconTrophy, IconUsers } from '../../hypewar/icons';
+
+interface MarketStats { id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null; trades: number; wallets: number; volume: number; claims: number; paidOut: number }
+interface Stats {
+  updatedAt: string; programId: string; mint: string;
+  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number };
+  markets: MarketStats[];
+}
+
+const STATUS: Record<string, string> = { open: 'Live', proposed: 'Dispute window', review: 'In review', resolved: 'Settled' };
+
+export function StatsPage() {
+  const [s, setS] = useState<Stats | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let off = false;
+    const load = () => fetch(`${API_URL}/stats`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: Stats) => { if (!off) { setS(j); setErr(null); } })
+      .catch(() => { if (!off) setErr('Couldn’t load stats right now — the API reads Solana and may be busy. Retrying…'); });
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { off = true; clearInterval(t); };
+  }, []);
+
+  const t = s?.totals;
+  const tiles = t ? [
+    { label: 'Real battles', value: String(t.battles), sub: `${t.live} live · ${t.settled} settled on-chain`, icon: <IconFlame size={16} /> },
+    { label: 'Wallets that bet', value: String(t.wallets), sub: `${t.faucetWallets} wallets took test funds`, icon: <IconUsers size={16} /> },
+    { label: 'Bets & sales', value: String(t.trades), sub: 'pm-AMM swaps by users', icon: <IconCoins size={16} /> },
+    { label: 'Volume', value: usd(t.volume), sub: `≈ ${usd(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
+    { label: 'Paid to winners', value: usd(t.paidOut), sub: `${t.claims} claims`, icon: <IconTrophy size={16} /> },
+  ] : [];
+
+  return (
+    <div className="hx-page">
+      <header className="hx-pagehead">
+        <span className="hx-pagehead__eyebrow"><IconCoins size={14} /> Read from Solana devnet</span>
+        <h1 className="hx-pagehead__title">Stats</h1>
+        <p className="hx-pagehead__sub">
+          Every number below is counted from the transactions on each real battle’s pm-AMM market — not from our database.
+          The market creator / resolver wallet is excluded. Devnet test mUSDC.
+        </p>
+      </header>
+
+      {err && !s && <p role="status" className="hx-slip__disclaimer">{err}</p>}
+      {!s && !err && <p role="status" className="hx-slip__disclaimer">Reading the markets on Solana… (first load can take a minute)</p>}
+
+      {t && (
+        <>
+          <section aria-label="Totals" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 'var(--ax-space-3)', marginBlock: 'var(--ax-space-4)' }}>
+            {tiles.map((x) => (
+              <div key={x.label} className="ax-card" style={{ margin: 0 }}>
+                <div className="ax-card__body" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)', textTransform: 'uppercase', letterSpacing: '.06em', display: 'flex', gap: 6, alignItems: 'center' }}>{x.icon} {x.label}</span>
+                  <b className="ax-num" style={{ fontFamily: 'var(--ax-font-display)', fontSize: 'var(--ax-text-2xl)', color: 'var(--ax-text-strong)' }}>{x.value}</b>
+                  <span style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)' }}>{x.sub}</span>
+                </div>
+              </div>
+            ))}
+          </section>
+
+          <section className="ax-card" aria-labelledby="hw-stats-markets" style={{ margin: 0 }}>
+            <div className="ax-card__header"><div className="ax-card__titles"><h2 className="ax-card__title" id="hw-stats-markets">Per battle</h2></div></div>
+            <div className="ax-card__body" style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ax-text-sm)' }}>
+                <thead>
+                  <tr style={{ textAlign: 'start', color: 'var(--ax-text-subtle)' }}>
+                    {['Battle', 'Status', 'Wallets', 'Bets', 'Volume', 'Paid out', 'On-chain'].map((h) => <th key={h} scope="col" style={{ textAlign: 'start', padding: '6px 8px', fontWeight: 600 }}>{h}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {s!.markets.map((m) => (
+                    <tr key={m.id} style={{ borderTop: '1px solid var(--ax-border-subtle)' }}>
+                      <td style={{ padding: '8px' }}><Link href={`/battles/${m.id}`}>{m.title}</Link></td>
+                      <td style={{ padding: '8px' }}>{STATUS[m.status] ?? m.status}{m.outcome && m.status === 'resolved' ? ` · ${m.outcome.toUpperCase()}` : ''}</td>
+                      <td className="ax-num" style={{ padding: '8px' }}>{m.wallets}</td>
+                      <td className="ax-num" style={{ padding: '8px' }}>{m.trades}</td>
+                      <td className="ax-num" style={{ padding: '8px' }}>{usd(m.volume)}</td>
+                      <td className="ax-num" style={{ padding: '8px' }}>{usd(m.paidOut)}</td>
+                      <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
+                        <a href={explorerAddr(m.market)} target="_blank" rel="noreferrer">market</a>
+                        {m.resolveSig && <> · <a href={explorerTx(m.resolveSig)} target="_blank" rel="noreferrer">resolve tx</a></>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <p className="hx-slip__disclaimer" style={{ marginTop: 'var(--ax-space-3)' }}>
+            Updated {new Date(s!.updatedAt).toLocaleString('en-GB')} (refreshes every 5 min). pm-AMM program{' '}
+            <a href={explorerAddr(s!.programId)} target="_blank" rel="noreferrer">{s!.programId.slice(0, 6)}…</a>, collateral{' '}
+            <a href={explorerAddr(s!.mint)} target="_blank" rel="noreferrer">mUSDC {s!.mint.slice(0, 6)}…</a>. Raw data: <a href={`${API_URL}/stats`} target="_blank" rel="noreferrer">GET /stats</a>.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default StatsPage;
