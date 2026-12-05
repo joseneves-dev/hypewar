@@ -7,7 +7,6 @@ import { Scoreboard } from '../../components/hypewar/Scoreboard';
 import { BetSlip } from '../../components/hypewar/BetSlip';
 import { HypeFeed, HypeMeter, RaceChart, TrustPanel } from '../../components/hypewar/ArenaPanels';
 import { IconArrowLeft } from '../../components/hypewar/ArenaKit';
-import { marketById } from '../../hypewar/mock';
 import { useNow } from '../../hypewar/useNow';
 import { useChainMarket } from '../../hypewar/useChainMarket';
 import { useRealBattle } from '../../hypewar/realBattles';
@@ -17,7 +16,7 @@ import type { Market, Side, Trade } from '../../hypewar/types';
 export function BattleDetail({ id }: { id: string }) {
   const isReal = id.startsWith('tw-');
   const real = useRealBattle(isReal ? id : '', isReal ? 15_000 : 3_600_000);
-  const m = isReal ? real.market ?? undefined : marketById(id);
+  const m = isReal ? real.market ?? undefined : undefined;
   const now = useNow();
   if (isReal && real.loading && !m) return <p style={{ padding: 24, color: 'var(--ax-text-muted)' }}>Loading live battle…</p>;
   if (!m) {

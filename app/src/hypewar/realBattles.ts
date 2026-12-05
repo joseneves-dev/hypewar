@@ -7,7 +7,6 @@
  */
 import { useEffect, useState } from 'react';
 import { API_URL } from './chain';
-import { marketById } from './mock';
 import type { Creator, Market, MarketStatus, MetricPoint } from './types';
 
 interface ApiSide { login: string; id: string; displayName: string; image: string }
@@ -99,7 +98,7 @@ function toMarket(b: ApiBattle): Market {
 
 let cache: Market[] = [];
 /** Any market by id: real battle (from the last API fetch) or demo battle. */
-export const findMarket = (id: string): Market | undefined => cache.find((m) => m.id === id) ?? marketById(id);
+export const findMarket = (id: string): Market | undefined => cache.find((m) => m.id === id);
 
 export async function fetchRealBattles(): Promise<Market[]> {
   const r = await fetch(`${API_URL}/battles`, { cache: 'no-store' });
@@ -119,11 +118,11 @@ export async function fetchRealBattle(id: string): Promise<Market | null> {
 }
 
 /** Real battles list, refreshed every `ms`. Empty (not an error) if the API is down. */
-export function useRealBattles(ms = 30_000): Market[] {
-  const [list, setList] = useState<Market[]>([]);
+export function useRealBattles(ms = 30_000): Market[] & { loaded?: boolean } {
+  const [list, setList] = useState<Market[] & { loaded?: boolean }>([]);
   useEffect(() => {
     let alive = true;
-    const load = () => fetchRealBattles().then((l) => alive && setList(l)).catch(() => {});
+    const load = () => fetchRealBattles().then((l) => alive && setList(Object.assign(l, { loaded: true }))).catch(() => alive && setList((p) => Object.assign([...p], { loaded: true })));
     load();
     const t = setInterval(load, ms);
     return () => { alive = false; clearInterval(t); };

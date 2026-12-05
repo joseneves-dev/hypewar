@@ -10,7 +10,6 @@ import { findMarket } from '../../hypewar/realBattles';
 import { usePmAmm } from '../../hypewar/usePmAmm';
 import { refreshBalances } from '../../components/hypewar/WalletBar';
 import Link from 'next/link';
-import { POSITIONS, marketById } from '../../hypewar/mock';
 import { pct, priceOf, usd } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconCoins, IconSwords, IconTrophy, IconWallet } from '../../hypewar/icons';
@@ -37,7 +36,7 @@ export function Portfolio() {
   const pmamm = usePmAmm();
   const { publicKey } = useWallet();
   const { setVisible } = useWalletModal();
-  const real = connected; // wallet connected → real devnet positions; otherwise demo tickets
+  const real = connected; // wallet connected → real devnet positions; otherwise nothing to show
 
   const rows: Row[] = real
     ? (positions ?? []).flatMap((cp) => {
@@ -53,13 +52,7 @@ export function Portfolio() {
       })
       // Live first, then settled to claim, then past (paid-out) tickets; newest first within each.
       .sort((x, y) => Number(Boolean(x.paid)) - Number(Boolean(y.paid)) || Number(x.settled) - Number(y.settled) || y.m.endTs - x.m.endTs)
-    : POSITIONS.map((p) => {
-        const m = marketById(p.marketId)!;
-        const settled = m.status === 'settled';
-        const won = settled && m.winner === p.side;
-        const value = settled ? (won ? p.shares : 0) : p.shares * priceOf(m, p.side);
-        return { p, m, settled, won, value, pnl: value - p.cost, payout: p.shares, costKnown: true };
-      });
+    : [];
 
   const claim = async () => {
     setClaimError(null);
@@ -124,7 +117,7 @@ export function Portfolio() {
 
       {!real ? (
         <div className="ax-alert ax-alert--info" role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: 0 }}>
-          <span style={{ flex: '1 1 260px' }}><b>Demo tickets.</b> Connect your wallet to see your real bets on Solana devnet.</span>
+          <span style={{ flex: '1 1 260px' }}><b>Connect your wallet</b> to see your bets on Solana devnet (Phantom or Solflare, set to Devnet).</span>
           <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => setVisible(true)}><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Connect wallet</span></button>
         </div>
       ) : (loading && !positions) ? (

@@ -10,7 +10,6 @@ import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { IconTarget, outcomeLabel, sideColor } from '../../components/hypewar/ArenaKit';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
-import { CREATORS, MARKETS } from '../../hypewar/mock';
 import { PLATFORM, compact, multiplier, pct, usd, scoreOf, isPeak } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
@@ -37,9 +36,9 @@ export function Battles() {
   const [platform, setPlatform] = useState<'all' | Platform>('all');
   const [rail, setRail] = useState<Rail>('trending');
 
-  // Real Twitch battles (API + pm-AMM) first, then the demo battles.
+  // Real Twitch battles only (API + pm-AMM) — no fictional data anywhere on the page.
   const realBattles = useRealBattles();
-  const merged = useMemo(() => [...realBattles, ...MARKETS], [realBattles]);
+  const merged = realBattles;
   // Cards show the live on-chain odds (one batched API call), not the demo numbers.
   const ALL = useChainPrices(merged);
 
@@ -48,8 +47,7 @@ export function Battles() {
   const real = ALL.filter((m) => m.real);
   const featured =
     real.find((m) => m.status === 'live' && m.b) ?? real.find((m) => m.status === 'live') ??
-    real.find((m) => m.status === 'upcoming') ?? real[0] ??
-    ALL.find((m) => m.status === 'live' && m.kind === 'live_battle') ?? ALL[0];
+    real.find((m) => m.status === 'upcoming') ?? real[0];
   const live = ALL.filter((m) => m.status === 'live');
   const realLive = real.filter((m) => m.status === 'live').length;
   const chainStats = useChainStats(); // counted from Solana, same as /stats
@@ -118,7 +116,11 @@ export function Battles() {
       </header>
 
       <div className="ax-dash-grid">
-        <LiveHero m={featured} now={now} />
+        {featured ? <LiveHero m={featured} now={now} /> : (
+          <section className="ax-card ax-col--8" aria-live="polite">
+            <div className="ax-card__body"><p className="hw-meta" style={{ margin: 0 }}>{realBattles.loaded ? 'No battles right now — new ones start when the big streamers go live. Check back tonight.' : 'Loading live battles from Twitch and Solana…'}</p></div>
+          </section>
+        )}
 
         {/* ── Receipts: real battles and their on-chain proof ── */}
         <section className="ax-card ax-col--4 hw-board" aria-labelledby="hw-receipts">
@@ -163,6 +165,7 @@ export function Battles() {
         </section>
 
         {/* ── Rails ── */}
+        {live.length > 0 && (
         <section className="ax-col--12 hw-rails" aria-labelledby="hw-rails-title">
           <div className="hw-section-head">
             <h2 className="hw-section-title" id="hw-rails-title"><IconRocket size={20} /> Heating up</h2>
@@ -186,6 +189,7 @@ export function Battles() {
             ))}
           </div>
         </section>
+        )}
 
         {/* ── Over / under: one creator vs a number ── */}
         {LINES.length > 0 && (
@@ -243,10 +247,9 @@ export function Battles() {
           </div>
         </section>
 
-        <TopCreators />
 
         {/* ── How it works ── */}
-        <section className="ax-card ax-col--6 hw-how" aria-labelledby="hw-how-title">
+        <section className="ax-card ax-col--12 hw-how" aria-labelledby="hw-how-title">
           <div className="ax-card__header">
             <div className="ax-card__titles">
               <span className="ax-card__eyebrow">60-second version</span>
@@ -257,11 +260,11 @@ export function Battles() {
             <ol className="hw-steps">
               <li>
                 <span className="hw-steps__n">1</span>
-                <span><b>Pick a fight.</b> Peak viewers tonight, followers this week, views on the next drop.</span>
+                <span><b>Pick a fight.</b> Peak viewers tonight, or followers gained this week — head-to-head or against a line.</span>
               </li>
               <li>
                 <span className="hw-steps__n">2</span>
-                <span><b>Back your creator.</b> Buy a side in USDC. The odds move with every bet, early fans get the best multiplier.</span>
+                <span><b>Back your creator.</b> Buy a side with test mUSDC (free from the faucet). The odds move with every bet, early fans get the best multiplier.</span>
               </li>
               <li>
                 <span className="hw-steps__n">3</span>
@@ -382,56 +385,6 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
   );
 }
 
-/* ───────────────────────────── Top creators ───────────────────────────── */
-
-function TopCreators() {
-  const rows = useMemo(() => {
-    return Object.values(CREATORS)
-      .map((c) => {
-        const ms = MARKETS.filter((m) => m.a.handle === c.handle || m.b?.handle === c.handle);
-        const hype = ms.reduce((s, m) => s + m.volume, 0);
-        const wins = ms.filter((m) => m.status === 'settled' && ((m.winner === 'a' && m.a.handle === c.handle) || (m.winner === 'b' && m.b?.handle === c.handle))).length;
-        const liveN = ms.filter((m) => m.status === 'live').length;
-        return { c, hype, wins, battles: ms.length, liveN };
-      })
-      .filter((r) => r.hype > 0)
-      .sort((a, b) => b.hype - a.hype)
-      .slice(0, 5);
-  }, []);
-  const max = rows[0]?.hype || 1;
-  return (
-    <section className="ax-card ax-col--6 hw-board" aria-labelledby="hw-creators">
-      <div className="ax-card__header">
-        <div className="ax-card__titles">
-          <span className="ax-card__eyebrow">By money on the line</span>
-          <h2 className="ax-card__title" id="hw-creators">Creator power ranking</h2>
-        </div>
-        <span className="hw-chip"><IconTrophy size={14} /> Fictional demo roster</span>
-      </div>
-      <div className="ax-card__body" style={{ paddingTop: 0 }}>
-        <ol className="ax-ranklist hw-ranklist">
-          {rows.map((r, i) => (
-            <li key={r.c.handle} className="ax-ranklist__item">
-              <span className={`ax-ranklist__rank hw-rank hw-rank--${i + 1}`}>{i + 1}</span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--ax-space-3)', minWidth: 0 }}>
-                <CreatorAvatar c={r.c} size={36} ring="platform" glow={r.liveN > 0} />
-                <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                  <CreatorName c={r.c} />
-                </span>
-                {r.liveN > 0 && <span className="hw-live hw-live--sm"><span className="hw-live__dot" aria-hidden="true" />{r.liveN} live</span>}
-              </span>
-              <span className="ax-ranklist__value">
-                {usd(r.hype, 0)}
-                <span className="ax-ranklist__meta" style={{ textAlign: 'end' }}>{r.battles} battle{r.battles === 1 ? '' : 's'}{r.wins ? ` · ${r.wins}W` : ''}</span>
-              </span>
-              <span className="ax-ranklist__bar hw-bar" style={{ '--hw-c': r.c.color } as CSSProperties}><i style={{ width: `${(r.hype / max) * 100}%` }} /></span>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
 
 
 export default Battles;
