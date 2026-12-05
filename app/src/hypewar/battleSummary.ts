@@ -1,0 +1,47 @@
+/* Server-side battle summary for link previews (metadata + Open Graph image). Uses the light /battles list. */
+const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+
+interface Side { login: string; displayName: string; image?: string }
+interface ListBattle {
+  id: string; title: string; metric: string; kind: string; side_a: Side; side_b: Side | null;
+  rule: { threshold?: number } | null; start_ts: string; end_ts: string; status: string; outcome: 'yes' | 'no' | null;
+  latest?: { a?: number | string; b?: number | string } | null;
+  score?: Record<'a' | 'b', { max: number | string; first: number | string; last: number | string }> | null;
+}
+export interface BattleSummary {
+  id: string; title: string; question: string; a: Side; b: Side | null; line?: number; peak: boolean;
+  scoreA: number | null; scoreB: number | null; unit: string; state: 'live' | 'upcoming' | 'settling' | 'settled'; winner: string | null; endsAt: Date;
+}
+
+export async function getBattleSummary(id: string): Promise<BattleSummary | null> {
+  const n = id.replace(/^tw-/, '');
+  try {
+    const r = await fetch(`${API}/battles`, { next: { revalidate: 60 } });
+    if (!r.ok) return null;
+    const b = ((await r.json()) as ListBattle[]).find((x) => x.id === n);
+    if (!b) return null;
+    const peak = b.metric === 'peak_viewers';
+    const line = b.kind === 'over_under' && typeof b.rule?.threshold === 'number' ? b.rule.threshold : undefined;
+    const val = (s: 'a' | 'b') => {
+      const sc = b.score?.[s];
+      if (sc) return peak ? Number(sc.max) : Number(sc.last) - Number(sc.first);
+      const l = b.latest?.[s];
+      return l === undefined ? null : Number(l);
+    };
+    const end = new Date(b.end_ts);
+    const now = Date.now();
+    const state = b.status === 'resolved' ? 'settled' : now < new Date(b.start_ts).getTime() ? 'upcoming' : now < end.getTime() ? 'live' : 'settling';
+    const unit = peak ? 'peak viewers' : 'followers gained';
+    const fmt = (x: number) => x.toLocaleString('en-US');
+    const when = end.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
+    const question = line !== undefined
+      ? `Will ${b.side_a.displayName} ${peak ? 'peak above' : 'gain more than'} ${fmt(line)} ${peak ? 'live viewers' : 'followers'} before ${when}?`
+      : `Who ${peak ? 'hits the higher peak live viewers' : 'gains more followers'} on Twitch before ${when}?`;
+    const winner = b.outcome === null || (state !== 'settled' && b.status !== 'proposed') ? null
+      : line !== undefined ? (b.outcome === 'yes' ? 'Over' : 'Under')
+      : b.outcome === 'yes' ? b.side_a.displayName : b.side_b?.displayName ?? null;
+    return { id: b.id, title: b.title, question, a: b.side_a, b: b.side_b, line, peak, scoreA: val('a'), scoreB: line !== undefined ? null : val('b'), unit, state, winner, endsAt: end };
+  } catch {
+    return null;
+  }
+}

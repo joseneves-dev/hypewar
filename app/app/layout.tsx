@@ -15,6 +15,9 @@ const CLEAR_OLD_SETTINGS =
   "try{Object.keys(localStorage).forEach(function(k){if(k.indexOf('ax:')===0)localStorage.removeItem(k)})}catch(e){}";
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://hypewar.fun'),
+  openGraph: { siteName: 'Hypewar', type: 'website', title: 'Hypewar — creator battles on Solana', description: 'Who will outhype who? Pick a side in real Twitch streamer battles with free test money. Odds by pm-AMM, settled on Solana from official Twitch data.' },
+  twitter: { card: 'summary_large_image' },
   title: {
     default: 'Hypewar — creator battles on Solana',
     template: '%s · Hypewar',

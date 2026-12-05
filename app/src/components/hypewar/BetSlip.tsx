@@ -10,6 +10,7 @@ import type { Market, Side, Trade } from '../../hypewar/types';
 import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, usd } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
+import { battleUrl, xShareUrl } from '../../hypewar/share';
 import { usePlayNow } from '../../hypewar/usePlayNow';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
@@ -223,6 +224,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <a href={explorerTx(ticket.sig)} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View transaction on Solana Explorer ↗</a>
           )}
           <div className="hx-ticket__actions">
+            <a className="ax-btn ax-btn--primary ax-btn--sm" href={xShareUrl(`I'm backing ${outcomeLabel(m, ticket.side)} — ${usd(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} pays ${usd(ticket.win)} if it hits. Who you got? 👀`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share my pick</a>
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Bet again</button>
             <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</Link>
           </div>
