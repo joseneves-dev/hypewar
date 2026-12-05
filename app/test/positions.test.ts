@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Keypair, PublicKey } from '@solana/web3.js';
 import { deriveNoMint, deriveYesMint } from '@pm-amm/sdk';
-import { readPositions, type PositionInput, type PositionReaders } from '../src/hypewar/positions.ts';
-import type { MarketAccount } from '../src/hypewar/chain.ts';
+import { readPositions, type PositionInput, type PositionReaders } from '../src/hypewar/positions';
+import type { MarketAccount } from '../src/hypewar/chain';
 
 const PROGRAM = new PublicKey('GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y');
 const markets: Record<string, string> = Object.fromEntries(
