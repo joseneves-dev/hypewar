@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { WalletBar } from './WalletBar';
+import { BetaBanner } from './BetaBanner';
 import { IconCoins, IconFlame, IconPlus, IconShield, IconWallet } from '../../hypewar/icons';
 
 type NavItem = { href: string; label: string; icon: ReactNode; match: (path: string, filter: string | null) => boolean };
@@ -63,6 +64,7 @@ export function HypeShell({ children }: { children: ReactNode }) {
     <>
       <div className="ax-ambient" aria-hidden="true"><i></i></div>
       <a href="#hw-main" className="hw-skip">Skip to content</a>
+      <BetaBanner />
       <header className="hw-nav" role="banner">
         <div className="hw-nav__inner">
           <Logo />

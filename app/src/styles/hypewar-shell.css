@@ -114,3 +114,35 @@ html { scrollbar-gutter: stable; }
 @media (prefers-reduced-motion: reduce) {
   .hw-bcard--live:hover, .hw-bcard--live:focus-visible { animation: none; }
 }
+
+/* Beta strip (BetaBanner.tsx): above the sticky nav, scrolls away; dark amber so it reads as a notice,
+   not warning tape. Text #FDE68A on #2A1F0A ≈ 13:1, link #FBBF24 ≈ 9.7:1, pill #08070D on #F59E0B ≈ 9.3:1. */
+.hw-beta { background: #2A1F0A; border-bottom: 1px solid #5C4517; color: #FDE68A; font-size: 13px; line-height: 1.3; }
+html[data-hw-beta-off] .hw-beta { display: none; }
+.hw-beta__inner {
+  max-width: 1440px; margin-inline: auto; min-height: 32px;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding-inline: max(16px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right));
+}
+.hw-beta__pill { flex: none; padding: 1px 7px; border-radius: 999px; background: #F59E0B; color: #08070D; font-weight: 800; font-size: 11px; letter-spacing: .06em; }
+.hw-beta__text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: inherit; text-decoration: none; }
+.hw-beta__text--short { display: none; }
+.hw-beta__link { flex: none; color: #FBBF24; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.hw-beta__link:hover, .hw-beta__text--short:hover { text-decoration: underline; }
+.hw-beta__close {
+  flex: none; width: 32px; height: 32px; margin-inline-start: auto; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: #FDE68A; font-size: 18px; line-height: 1; cursor: pointer;
+}
+.hw-beta__close:hover { background: color-mix(in oklab, #FDE68A 12%, transparent); }
+.hw-beta__close:focus-visible, .hw-beta__link:focus-visible, .hw-beta__text--short:focus-visible { outline: 2px solid #FBBF24; outline-offset: 2px; }
+.hw-beta__inner > .hw-beta__pill { margin-inline-start: auto; } /* centred row, × pinned right */
+@media (max-width: 860px) {
+  .hw-beta { font-size: 12.5px; }
+  .hw-beta__inner { min-height: 28px; gap: 8px; justify-content: flex-start; }
+  .hw-beta__inner > .hw-beta__pill { margin-inline-start: 0; }
+  .hw-beta__text--long, .hw-beta__link { display: none; }
+  .hw-beta__text--short { display: block; }
+  .hw-beta__close { width: 32px; height: 28px; }
+}
+/* The "How it works" anchor lands below the 64px sticky nav. */
+#hw-how-title { scroll-margin-top: 88px; }

@@ -12,7 +12,9 @@ import '../src/styles/hypewar.css';
 import '../src/styles/hypewar-shell.css';
 
 const CLEAR_OLD_SETTINGS =
-  "try{Object.keys(localStorage).forEach(function(k){if(k.indexOf('ax:')===0)localStorage.removeItem(k)})}catch(e){}";
+  "try{Object.keys(localStorage).forEach(function(k){if(k.indexOf('ax:')===0)localStorage.removeItem(k)});" +
+  // Beta strip dismissed before (BetaBanner.tsx): hide it before the first paint, no flash.
+  "if(localStorage.getItem('hw:beta-v1'))document.documentElement.setAttribute('data-hw-beta-off','')}catch(e){}";
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.hypewar.fun'),

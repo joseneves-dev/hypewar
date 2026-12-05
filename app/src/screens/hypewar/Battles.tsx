@@ -49,6 +49,11 @@ export function Battles() {
 
   // Real Twitch battles only (API + pm-AMM) — no fictional data anywhere on the page.
   const realBattles = useRealBattles();
+  // A link to a section of this page (/#hw-how-title from the beta strip, /#arena from "Live") scrolls before the
+  // battles load and push the section down: scroll to it again once they are in.
+  useEffect(() => {
+    if (realBattles.loaded && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+  }, [realBattles.loaded]);
   const merged = realBattles;
   // Cards show the live on-chain odds (one batched API call), not the demo numbers.
   const ALL = useChainPrices(merged);
@@ -280,7 +285,7 @@ export function Battles() {
               </li>
               <li>
                 <span className="hw-steps__n">2</span>
-                <span><b>Back your creator.</b> Buy a side with test mUSDC (free from the faucet). The odds move with every bet, early fans get the best multiplier.</span>
+                <span><b>Back your creator.</b> Buy a side with test mUSDC: free from the faucet, no cash value, can’t be bought or withdrawn. The odds move with every bet, early fans get the best multiplier.</span>
               </li>
               <li>
                 <span className="hw-steps__n">3</span>
