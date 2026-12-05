@@ -63,7 +63,7 @@ for (const j of jobs) {
   let t = await r.text();
   // The public devnet RPC rate-limits bursts: one slow retry for a chain error (never for a 502 — the
   // request may have gone through, and a retry would open a duplicate market).
-  if (r.status === 400 && /chain or Twitch/.test(t)) {
+  if (r.status === 400 && /Could not create the battle/.test(t)) {
     await new Promise((res) => setTimeout(res, 30_000));
     r = await post();
     t = await r.text();

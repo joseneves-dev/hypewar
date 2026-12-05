@@ -193,7 +193,8 @@ app.post("/battles", async (c) => {
     console.warn(`[api] create battle failed: ${msg}`);
     // Input problems are safe to echo (admin-only route); chain/RPC internals stay in the logs.
     if (/^(Twitch channel not found|line \d+ is already reached)/.test(msg)) return c.json({ error: msg }, 400);
-    return c.json({ error: "Could not create the battle (chain or Twitch error) — see API logs" }, 400);
+    // Admin-only route: the (shortened) cause helps the operator; nothing secret is in these messages.
+    return c.json({ error: `Could not create the battle: ${msg.slice(0, 300)}` }, 400);
   } finally {
     creating = false;
   }
