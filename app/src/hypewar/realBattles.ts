@@ -12,7 +12,7 @@ import type { Creator, Market, MarketStatus, MetricPoint } from './types';
 interface ApiSide { login: string; id: string; displayName: string; image: string }
 interface ApiSnapshot { side: 'a' | 'b'; value: string; taken_at: string; raw_path: string; sha256: string; memo_sig: string | null }
 interface ApiBattle {
-  id: string; market_pda: string; title: string; metric: 'peak_viewers' | 'follower_gain';
+  id: string; market_pda: string; title: string; metric: 'peak_viewers' | 'follower_gain' | 'goes_live';
   kind?: string; rule?: { threshold?: number } | null;
   side_a: ApiSide; side_b: ApiSide | null; start_ts: string; end_ts: string; status: string;
   outcome: 'yes' | 'no' | null; dispute_until: string | null; end_memo_sig: string | null; resolve_sig: string | null;
@@ -29,6 +29,7 @@ function toMarket(b: ApiBattle): Market {
   const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'review' ? 'review' : b.status === 'proposed' ? 'disputing' : Date.now() < new Date(b.start_ts).getTime() ? 'upcoming' : Date.now() < end ? 'live' : 'disputing';
   const snaps = b.snapshots ?? [];
   const line = b.kind === 'over_under' && typeof b.rule?.threshold === 'number' ? b.rule.threshold : undefined;
+  const goLive = b.kind === 'go_live';
   const ou = line !== undefined || !b.side_b;
   const byTime = new Map<string, MetricPoint>();
   for (const s of snaps) {
@@ -37,6 +38,9 @@ function toMarket(b: ApiBattle): Market {
     byTime.set(s.taken_at, p);
   }
   let series = [...byTime.values()].sort((x, y) => x.t - y.t);
+  // Go-live readings are stream start times (0 = offline): keep the start, chart a 0/1 live flag.
+  const liveSince = goLive ? Math.max(0, ...series.map((p) => p.a), ...[Number(b.score?.a?.max ?? 0)]) * 1000 || undefined : undefined;
+  if (goLive) series = series.map((p) => ({ t: p.t, a: p.a > 0 ? 1 : 0 }));
   // Follower gain (battles and over/under): chart followers gained since the start, not totals.
   if (b.metric === 'follower_gain' && series.length) { const a0 = series[0].a, b0 = series[0].b; series = series.map((p) => (p.b !== undefined && b0 !== undefined ? { ...p, a: p.a - a0, b: p.b - b0 } : { ...p, a: p.a - a0 })); }
   if (!series.length && (b.score || b.latest)) {
@@ -46,6 +50,7 @@ function toMarket(b: ApiBattle): Market {
     const t = Math.min(Date.now(), end);
     const val = (s: 'a' | 'b') => {
       const sc = b.score?.[s];
+      if (sc && goLive) return Number(sc.max) > 0 ? 1 : 0;
       if (sc && b.metric === 'peak_viewers') return Number(sc.max);
       if (sc) return Number(sc.last) - Number(sc.first); // follower gain: gained since the start
       return Number(b.latest?.[s] ?? 0);
@@ -53,14 +58,17 @@ function toMarket(b: ApiBattle): Market {
     series = [ou ? { t, a: val('a') } : { t, a: val('a'), b: val('b') }];
   }
   const memos = snaps.filter((s) => s.memo_sig && s.side === 'a');
-  const metric = b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
+  const metric = goLive ? 'Goes live' : b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
   const at = new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const lineTxt = (line ?? 0).toLocaleString('en-US');
   return {
     id: `tw-${b.id}`,
-    kind: ou ? 'over_under' : 'live_battle',
+    kind: goLive ? 'go_live' : ou ? 'over_under' : 'live_battle',
+    liveSince,
     title: b.title,
-    question: ou
+    question: goLive
+      ? `Will ${b.side_a.displayName} go live on Twitch before ${at}?`
+      : ou
       ? b.metric === 'peak_viewers'
         ? `Will ${b.side_a.displayName} peak above ${lineTxt} live viewers on Twitch before ${at}?`
         : `Will ${b.side_a.displayName} gain more than ${lineTxt} Twitch followers before ${at}?`
@@ -69,7 +77,7 @@ function toMarket(b: ApiBattle): Market {
         : `Who gains more Twitch followers before ${at}?`,
     platform: 'twitch',
     metric,
-    metricUnit: b.metric === 'peak_viewers' ? 'viewers' : 'followers',
+    metricUnit: goLive ? 'live' : b.metric === 'peak_viewers' ? 'viewers' : 'followers',
     a: creator(b.side_a, 0),
     b: b.side_b && !ou ? creator(b.side_b, 1) : undefined,
     threshold: line,

@@ -58,6 +58,11 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
               <CreatorAvatar c={m.a} size={av} ring="platform" glow={live} />
               <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                 <CreatorName c={m.a} />
+                {m.kind === 'go_live' ? (
+                  <span className="hw-bcard__target">
+                    {m.liveSince ? <>Live since <b className="ax-num">{new Date(m.liveSince).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b></> : <>Offline · deadline <b className="ax-num">{new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b></>}
+                  </span>
+                ) : <>
                 <span className="hw-bcard__target">
                   {m.kind === 'milestone' ? 'Target' : 'Line'} <b className="ax-num">{compact(m.threshold ?? 0)}</b>
                   {last && <span className="hw-bcard__now"> · {live ? (isPeak(m) ? 'peak' : 'now') : m.status === 'settled' ? 'final' : isPeak(m) ? 'peak' : 'so far'} <b className="ax-num">{compact(scoreA)}</b></span>}
@@ -65,6 +70,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
                 {last && m.threshold ? (
                   <span className="hw-progress" aria-hidden="true"><i style={{ width: `${Math.min(100, (scoreA / m.threshold) * 100)}%` }} /></span>
                 ) : null}
+                </>}
               </span>
             </div>
           )}

@@ -10,6 +10,7 @@ interface ListBattle {
 }
 export interface BattleSummary {
   id: string; title: string; question: string; a: Side; b: Side | null; line?: number; peak: boolean;
+  goLive: boolean; liveNow: boolean;
   scoreA: number | null; scoreB: number | null; unit: string; state: 'live' | 'upcoming' | 'settling' | 'settled'; winner: string | null; endsAt: Date;
 }
 
@@ -21,6 +22,7 @@ export async function getBattleSummary(id: string): Promise<BattleSummary | null
     const b = ((await r.json()) as ListBattle[]).find((x) => x.id === n);
     if (!b) return null;
     const peak = b.metric === 'peak_viewers';
+    const goLive = b.kind === 'go_live';
     const line = b.kind === 'over_under' && typeof b.rule?.threshold === 'number' ? b.rule.threshold : undefined;
     const val = (s: 'a' | 'b') => {
       const sc = b.score?.[s];
@@ -31,16 +33,17 @@ export async function getBattleSummary(id: string): Promise<BattleSummary | null
     const end = new Date(b.end_ts);
     const now = Date.now();
     const state = b.status === 'resolved' ? 'settled' : now < new Date(b.start_ts).getTime() ? 'upcoming' : now < end.getTime() ? 'live' : 'settling';
-    const unit = peak ? 'peak viewers' : 'followers gained';
+    const unit = goLive ? 'go-live' : peak ? 'peak viewers' : 'followers gained';
     const fmt = (x: number) => x.toLocaleString('en-US');
     const when = end.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
-    const question = line !== undefined
+    const question = goLive ? `Will ${b.side_a.displayName} go live on Twitch before ${when}?` : line !== undefined
       ? `Will ${b.side_a.displayName} ${peak ? 'peak above' : 'gain more than'} ${fmt(line)} ${peak ? 'live viewers' : 'followers'} before ${when}?`
       : `Who ${peak ? 'hits the higher peak live viewers' : 'gains more followers'} on Twitch before ${when}?`;
     const winner = b.outcome === null || (state !== 'settled' && b.status !== 'proposed') ? null
+      : goLive ? (b.outcome === 'yes' ? 'Went live' : 'Stayed offline')
       : line !== undefined ? (b.outcome === 'yes' ? 'Over' : 'Under')
       : b.outcome === 'yes' ? b.side_a.displayName : b.side_b?.displayName ?? null;
-    return { id: b.id, title: b.title, question, a: b.side_a, b: b.side_b, line, peak, scoreA: val('a'), scoreB: line !== undefined ? null : val('b'), unit, state, winner, endsAt: end };
+    return { id: b.id, title: b.title, question, goLive, liveNow: goLive && Number(b.score?.a?.max ?? 0) > 0, a: b.side_a, b: b.side_b, line, peak, scoreA: val('a'), scoreB: line !== undefined ? null : val('b'), unit, state, winner, endsAt: end };
   } catch {
     return null;
   }

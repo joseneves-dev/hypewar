@@ -119,3 +119,38 @@ test("stats: spend = bet, receive while open = sale, receive after trading end =
   assert.equal(classifyTx(34.78, min(70).getTime() / 1000, end), "claim");
   assert.equal(classifyTx(0, min(70).getTime() / 1000, end), "none");
 });
+
+// ── Go-live: value = stream start time (unix s) or 0 offline.
+const goLive = { kind: "go_live", metric: "goes_live", rule: { type: "go_live" } as never, start_ts: new Date("2026-12-05T12:00:00Z"), end_ts: new Date("2026-12-05T20:00:00Z") };
+const rd = (iso: string, startedIso: string | null) => ({ side: "a" as const, value: startedIso ? Math.floor(new Date(startedIso).getTime() / 1000) : 0, taken_at: new Date(iso) });
+const every = (fromIso: string, toIso: string, startedIso: string | null) => {
+  const out = []; for (let t = new Date(fromIso).getTime(); t <= new Date(toIso).getTime(); t += 60_000) out.push(rd(new Date(t).toISOString(), startedIso && t >= new Date(startedIso).getTime() ? startedIso : null)); return out;
+};
+
+test("go-live: a stream that started before the deadline → YES (even if first seen just after it)", () => {
+  const rows = [...every("2026-12-05T12:00:00Z", "2026-12-05T19:59:00Z", null), rd("2026-12-05T20:00:40Z", "2026-12-05T19:59:30Z")];
+  const r = decideOutcome(goLive, rows, 10 * 60_000);
+  assert.equal(r.outcome, "yes");
+  assert.equal(r.flagged, false);
+});
+
+test("go-live: a stream that started after the deadline → NO", () => {
+  const rows = [...every("2026-12-05T12:00:00Z", "2026-12-05T20:00:00Z", null), rd("2026-12-05T20:01:00Z", "2026-12-05T20:00:30Z")];
+  const r = decideOutcome(goLive, rows, 10 * 60_000);
+  assert.equal(r.outcome, "no");
+  assert.equal(r.flagged, false);
+});
+
+test("go-live: stayed offline but readings have a long gap → review (a short stream could be hidden)", () => {
+  const rows = [...every("2026-12-05T12:00:00Z", "2026-12-05T15:00:00Z", null), ...every("2026-12-05T17:00:00Z", "2026-12-05T20:00:00Z", null)];
+  const r = decideOutcome(goLive, rows, 10 * 60_000);
+  assert.equal(r.outcome, "no");
+  assert.equal(r.flagged, true);
+});
+
+test("go-live: went live during a gap is still YES (started_at is before the deadline)", () => {
+  const rows = [...every("2026-12-05T12:00:00Z", "2026-12-05T15:00:00Z", null), rd("2026-12-05T17:00:00Z", "2026-12-05T16:00:00Z")];
+  const r = decideOutcome(goLive, rows, 10 * 60_000);
+  assert.equal(r.outcome, "yes");
+  assert.equal(r.flagged, false);
+});

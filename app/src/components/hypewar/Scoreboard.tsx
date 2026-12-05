@@ -10,7 +10,7 @@ import type { CSSProperties } from 'react';
 import type { Market, Side } from '../../hypewar/types';
 import { KIND_LABEL, PLATFORM, compact, multiplier, pct, isPeak, scoreOf } from '../../hypewar/format';
 import { IconFlame, IconTrophy } from '../../hypewar/icons';
-import { CreatorName, NotAffiliated, PlatformBadge } from './Bits';
+import { CreatorAvatar, CreatorName, NotAffiliated, PlatformBadge } from './Bits';
 import {
   GlowAvatar, IconTrendDown, IconTrendUp, LivePill, clockCells, momentum, outcomeLabel, projection, sideColor,
   useCountUp, useLiveTicker,
@@ -49,7 +49,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
 
       <H className="hx-arena__q">{m.question}</H>
 
-      {m.b ? <HeadToHead m={m} /> : <VsLine m={m} last={scoreOf(m, 'a') ?? last?.a ?? 0} />}
+      {m.b ? <HeadToHead m={m} /> : m.kind === 'go_live' ? <GoLiveStatus m={m} /> : <VsLine m={m} last={scoreOf(m, 'a') ?? last?.a ?? 0} />}
 
       <div className="hx-arena__core">
         <div className={`hx-clock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={settled ? 'Battle closed' : `${m.status === 'upcoming' ? 'Starts in' : 'Ends in'} ${cells.map((c) => `${c.v} ${c.l}`).join(' ')}`}>
@@ -119,6 +119,23 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
           </span>
         )}
         {leading && !m.winner && <span className="hx-lead"><IconFlame size={13} /> Leading</span>}
+      </span>
+    </div>
+  );
+}
+
+/** Go-live: one channel, offline → live before the deadline. */
+function GoLiveStatus({ m }: { m: Market }) {
+  const t = (ms: number) => new Date(ms).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="hx-golive" style={{ display: 'flex', alignItems: 'center', gap: 'var(--ax-space-4)', padding: 'var(--ax-space-3) 0' }}>
+      <CreatorAvatar c={m.a} size={68} ring="platform" glow={Boolean(m.liveSince)} />
+      <span style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <b style={{ fontSize: 'var(--ax-text-xl)' }}>{m.a.displayName}</b>
+        <span style={{ color: m.liveSince ? 'var(--ax-success-500)' : 'var(--ax-text-muted)', fontWeight: 700 }}>
+          {m.liveSince ? `Went live ${t(m.liveSince)} — before the deadline` : 'Offline — not live yet'}
+        </span>
+        <span style={{ color: 'var(--ax-text-subtle)', fontSize: 'var(--ax-text-sm)' }}>Deadline {t(m.endTs)} · checked every minute on the Twitch API (stream start time)</span>
       </span>
     </div>
   );

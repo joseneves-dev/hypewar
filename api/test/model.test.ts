@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fairProbability, normCdf, peakOverProbability, type ModelPoint } from "../src/model.ts";
+import { fairProbability, goLiveProbability, normCdf, peakOverProbability, type ModelPoint } from "../src/model.ts";
 
 const T0 = Date.UTC(2026, 11, 5, 20, 0);
 const at = (m: number) => T0 + m * 60_000;
@@ -103,4 +103,10 @@ test("peak over/under: higher line → lower chance; more time → higher; offli
     const p = peakOverProbability(10_000, 10_000 * k, t, true);
     assert.ok(p > 0.25 && p < 0.8, `${k}× over ${t / day}d → ${p.toFixed(2)}`);
   }
+});
+
+test("go-live odds: grow with time left, 1 once live, 0 at the deadline", () => {
+  assert.ok(goLiveProbability(6 * 3600, false) < goLiveProbability(24 * 3600, false));
+  assert.equal(goLiveProbability(3600, true), 1);
+  assert.equal(goLiveProbability(0, false), 0);
 });

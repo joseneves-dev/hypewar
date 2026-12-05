@@ -28,6 +28,7 @@ export const tradingEndOf = (m: { start_ts: Date; end_ts: Date }) => {
 export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: number) {
   const cutoff = m.end_ts.getTime() + END_GRACE_MS;
   const rows = allRows.filter((r) => r.taken_at.getTime() <= cutoff).sort((x, y) => x.taken_at.getTime() - y.taken_at.getTime());
+  if (m.kind === "go_live") return decideGoLive(m, rows, maxGapMs);
   const series = (s: "a" | "b") => rows.filter((r) => r.side === s).map((r) => Number(r.value));
   const score = (s: "a" | "b") => {
     const v = series(s);
@@ -58,6 +59,27 @@ export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: nu
   // Ties, missing data and gappy peaks are NOT auto-settled (pm-AMM is binary, so "no" would silently pay B).
   const flagged = a === null || b === null || a === b || gappy;
   return { a, b, outcome, flagged, first, last, gappy, gapMin: Math.round(gapMin) };
+}
+
+/**
+ * Go-live: each reading's value is the live stream's start time (unix seconds), or 0 when offline.
+ * YES if any reading shows a stream that started at or before the deadline (Twitch's started_at, so a stream
+ * that began 30 s before the deadline and was first seen by the next reading still counts). NO otherwise —
+ * but a gap between readings could hide a short stream, so a NO with a gap goes to review.
+ */
+export function decideGoLive(m: OutcomeMarket, rows: Reading[], maxGapMs: number) {
+  const end = m.end_ts.getTime();
+  const starts = rows.filter((r) => r.side === "a").map((r) => Number(r.value) * 1000).filter((t) => t > 0);
+  const wentLive = starts.some((t) => t <= end);
+  const ts = [m.start_ts.getTime(), ...rows.filter((r) => r.side === "a" && r.taken_at.getTime() <= end).map((r) => r.taken_at.getTime())];
+  let gapMin = 0;
+  for (let i = 1; i < ts.length; i++) gapMin = Math.max(gapMin, (ts[i] - ts[i - 1]) / 60_000);
+  // No reading after the deadline-ish: the tail may hide a stream too.
+  const lastAt = ts[ts.length - 1];
+  gapMin = Math.max(gapMin, (end - lastAt) / 60_000);
+  const gappy = !wentLive && gapMin * 60_000 > maxGapMs;
+  const first = () => (starts.length ? 1 : 0);
+  return { a: wentLive ? 1 : 0, b: 0, outcome: (wentLive ? "yes" : "no") as "yes" | "no", flagged: !rows.length || gappy, first, last: first, gappy, gapMin: Math.round(gapMin) };
 }
 
 /** /stats: what a user transaction on a market was, from the signer's mUSDC change. */

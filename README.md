@@ -28,6 +28,9 @@ the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · API: https
   positions read from chain, one-click claim, devnet faucet.
 - **Over / under:** one channel against a line (*"Will X peak above 80,000 viewers tonight?"*), in its own
   section. YES = over; settled the same way (peak or follower gain vs the line; exactly on the line → review).
+- **Go-live:** *"Will X go live on Twitch before 23:00 UTC?"* — settled on Twitch's own stream start time
+  (`started_at`), so a stream that starts just before the deadline counts even if it is first seen a minute later;
+  decided as soon as the channel goes live; a NO with missing readings goes to review (a short stream could hide there).
 - **Real data only:** every battle on the site is a real Twitch battle with a real devnet market (no fictional numbers). The creator opt-in and self-serve creation screens are labelled previews.
 
 ## How odds, backing and settlement work

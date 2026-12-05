@@ -58,6 +58,17 @@ export function peakOverProbability(ref: number, line: number, tLeftSec: number,
   return 1 - (1 - pToday) * (1 - pDay) ** days;
 }
 
+/**
+ * Go-live: chance an offline channel starts a stream within `tLeftSec`. Assumption (stated, not fitted — we
+ * have no history of stream start times yet): big channels stream about once a day at a roughly random time
+ * from our point of view, so P = 1 − exp(−t / 16 h): 6 h → 31%, 12 h → 53%, 24 h → 78%. Already live → 1.
+ */
+export function goLiveProbability(tLeftSec: number, liveBeforeDeadline: boolean): number {
+  if (liveBeforeDeadline) return 1;
+  if (tLeftSec <= 0) return 0;
+  return Math.min(0.98, Math.max(0.02, 1 - Math.exp(-tLeftSec / (16 * 3600))));
+}
+
 /** Prior volatility (per √s) when there isn't enough data: ~4%/√min of the audience for viewers (best log-loss
  *  for opening odds in a backtest of 2,041 one-hour and 750 two-hour head-to-heads built from our readings). */
 function priorSigma(metric: ModelMetric, scale: number): number {

@@ -9,11 +9,11 @@ import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
-import { fairProbability, type ModelPoint } from "./model.js";
+import { fairProbability, type ModelPoint, goLiveProbability } from "./model.js";
 import { END_GRACE_MS, TRADING_SHARE, decideOutcome, lineOf, tradingEndOf } from "./outcome.js";
 export { lineOf, tradingEndOf };
 
-export type Metric = "peak_viewers" | "follower_gain";
+export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
 const DISPUTE_MINUTES = Number(process.env.DISPUTE_MINUTES ?? 60);
 
@@ -77,6 +77,11 @@ export async function modelFor(m: { id: string; metric: Metric; end_ts: Date; ki
     if (r.side === "a") p.a = Number(r.value); else p.b = Number(r.value);
     byT.set(t, p);
   }
+  if (m.metric === "goes_live") {
+    const live = [...byT.values()].some((p) => p.a > 0 && p.a * 1000 <= m.end_ts.getTime());
+    const tLeftSec = Math.max(0, (m.end_ts.getTime() - Date.now()) / 1000);
+    return { p: goLiveProbability(tLeftSec, live), lead: live ? 1 : 0, expectedLead: 0, sigma: 0, tLeftSec, points: byT.size };
+  }
   return fairProbability([...byT.values()], m.metric, m.end_ts.getTime(), Date.now(), { line: lineOf(m) });
 }
 
@@ -98,7 +103,8 @@ export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; me
     : typeof o.line === "string" && /^\d+$/.test(o.line) ? Number(o.line) : NaN;
   if (line !== undefined && (!Number.isInteger(line) || line < 1 || line > 10_000_000)) throw new Error("line must be a whole number 1–10,000,000");
   const metric = o.metric ?? "peak_viewers";
-  if (metric !== "peak_viewers" && metric !== "follower_gain") throw new Error("metric must be peak_viewers or follower_gain");
+  if (metric !== "peak_viewers" && metric !== "follower_gain" && metric !== "goes_live") throw new Error("metric must be peak_viewers, follower_gain or goes_live");
+  if (metric === "goes_live" && (o.b || hasLine)) throw new Error("goes_live takes one channel (a) and no line");
   const minutes = Number(o.minutes ?? 60);
   if (!Number.isFinite(minutes) || minutes < MIN_MINUTES || minutes > MAX_MINUTES) throw new Error(`minutes must be ${MIN_MINUTES}–${MAX_MINUTES}`);
   const liquidity = Number(o.liquidity ?? 100);
@@ -115,6 +121,11 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   const ua = find(opts.a);
   const ub = opts.b ? find(opts.b) : null;
   if (!ua || (opts.b && !ub)) throw new Error(`Twitch channel not found: ${!ua ? opts.a : opts.b}`);
+  const goLive = opts.metric === "goes_live";
+  if (goLive) {
+    const live = (await getStreams([ua.login])).body.data[0];
+    if (live) throw new Error(`${ua.login} is live now — a go-live market needs an offline channel`);
+  }
   const ou = opts.line !== undefined;
   const side = (u: typeof ua): SideInfo => ({ login: u.login, id: u.id, displayName: u.display_name, image: u.profile_image_url });
   if (ou && opts.metric === "peak_viewers") {
@@ -124,8 +135,8 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   }
 
   const { client } = await resolverClient();
-  const label = opts.metric === "peak_viewers" ? "peak" : "followers";
-  const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line));
+  const label = opts.metric === "peak_viewers" ? "peak" : opts.metric === "goes_live" ? "live" : "followers";
+  const startPriceBps = opts.startPriceBps ?? (goLive ? Math.round(Math.min(0.8, Math.max(0.2, goLiveProbability(Math.round(opts.minutes * 60), false))) * 10_000) : await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line));
   const battleSecs = Math.round(opts.minutes * 60);
   const start = new Date();
   // A 429 while the SDK reads accounts (before anything is sent) is safe to retry; anything later is not
@@ -140,7 +151,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
     }
   };
   const res = await createMarket({
-    name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32),
+    name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : goLive ? `HW golive ${ua.login}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32),
     // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`.
     durationSecs: Math.max(300, Math.round(battleSecs * TRADING_SHARE)),
     initialPriceBps: startPriceBps,
@@ -148,12 +159,12 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   });
   const pda = String(res.marketPda);
   const end = new Date(start.getTime() + battleSecs * 1000);
-  const title = ub ? `${ua.display_name} vs ${ub.display_name}` : `${ua.display_name} over ${opts.line!.toLocaleString("en-US")} ${opts.metric === "peak_viewers" ? "peak viewers" : "followers gained"}`;
+  const title = ub ? `${ua.display_name} vs ${ub.display_name}` : goLive ? `${ua.display_name} goes live` : `${ua.display_name} over ${opts.line!.toLocaleString("en-US")} ${opts.metric === "peak_viewers" ? "peak viewers" : "followers gained"}`;
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status)
      VALUES ($1, $2, $3, 'twitch', $4, $5, $6, $7, $8, $9, false, 'open') RETURNING id`,
-    [pda, ou ? "over_under" : "live_battle", title, opts.metric, side(ua), ub ? side(ub) : null,
-      ou ? { type: "threshold", threshold: opts.line, base: opts.metric === "peak_viewers" ? "peak" : "delta_abs" } : { type: opts.metric === "peak_viewers" ? "peak" : "delta_abs" },
+    [pda, goLive ? "go_live" : ou ? "over_under" : "live_battle", title, opts.metric, side(ua), ub ? side(ub) : null,
+      goLive ? { type: "go_live" } : ou ? { type: "threshold", threshold: opts.line, base: opts.metric === "peak_viewers" ? "peak" : "delta_abs" } : { type: opts.metric === "peak_viewers" ? "peak" : "delta_abs" },
       start, end],
   );
   const id = rows[0].id;
@@ -166,7 +177,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
     warning = `battle created, but the start snapshot failed (${(e as Error).message}) — the worker takes the next one`;
     console.warn(`[battles] ${id}: ${warning}`);
   }
-  return { id, pda, title, end, kind: ou ? "over_under" : "live_battle", line: opts.line ?? null, ...(warning ? { warning } : {}) };
+  return { id, pda, title, end, kind: goLive ? "go_live" : ou ? "over_under" : "live_battle", line: opts.line ?? null, ...(warning ? { warning } : {}) };
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
@@ -182,7 +193,14 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
   const sb = m.side_b;
   let raw: string;
   let source: string;
-  if (m.metric === "peak_viewers") {
+  if (m.metric === "goes_live") {
+    // Value = the live stream's start time (unix s), 0 when offline — settles on Twitch's own started_at.
+    const r = await getStreams([m.side_a.login]);
+    const s = r.body.data.find((x) => x.user_login === m.side_a.login);
+    values = { a: s ? Math.floor(new Date(s.started_at).getTime() / 1000) : 0 };
+    raw = r.raw;
+    source = r.url;
+  } else if (m.metric === "peak_viewers") {
     const r = await getStreams(sb ? [m.side_a.login, sb.login] : [m.side_a.login]);
     const v = (login: string) => r.body.data.find((s) => s.user_login === login)?.viewer_count ?? 0; // offline = 0
     values = sb ? { a: v(m.side_a.login), b: v(sb.login) } : { a: v(m.side_a.login) };
@@ -232,7 +250,7 @@ const MAX_GAP_MS = Number(process.env.MAX_GAP_MINUTES ?? 10) * 60_000;
 export function snapshotEveryMs(m: { metric: string; start_ts: Date; end_ts: Date }): number {
   const len = m.end_ts.getTime() - m.start_ts.getTime();
   if (len <= 2 * 86_400_000) return 60_000;
-  return m.metric === "peak_viewers" ? 5 * 60_000 : 15 * 60_000;
+  return m.metric === "follower_gain" ? 15 * 60_000 : 5 * 60_000; // go-live: 5 min so a short stream is seen
 }
 /** A reading gap longer than this sends the battle to review: 3 missed readings, at least MAX_GAP_MINUTES. */
 export const maxGapFor = (m: { metric: string; start_ts: Date; end_ts: Date }) => Math.max(MAX_GAP_MS, 3 * snapshotEveryMs(m));
@@ -245,6 +263,7 @@ async function computeOutcome(m: MarketRow) {
 
 /** Peak over/under is decided the moment the peak passes the line (YES can't lose any more). */
 const crossesLine = (m: MarketRow) => {
+  if (m.kind === "go_live") return (v: { a: number }) => v.a > 0 && v.a * 1000 <= m.end_ts.getTime(); // went live: decided
   const line = lineOf(m);
   return line !== undefined && m.metric === "peak_viewers" ? (v: { a: number }) => v.a > line : undefined;
 };
