@@ -92,7 +92,7 @@ async function compute(): Promise<Stats> {
     const wallets = new Set<string>();
     let trades = 0, volume = 0, claims = 0, paidOut = 0;
     for (const sig of ok) {
-      const seen = txCache.get(sig) ?? (await readTx(sig).catch(() => null));
+      const seen = txCache.get(sig) ?? (await readTx(sig)); // a rate-limit failure aborts the pass: keep the last good copy
       if (!seen) continue;
       const { signer, d, blockTime } = seen;
       if (!signer || signer === resolver) continue;

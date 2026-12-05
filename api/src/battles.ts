@@ -299,8 +299,9 @@ async function propose(m: MarketRow, end: { hash: string; memoSig: string | null
  *  create are resolver-signed; users sign bets and claims). */
 async function findResolveSig(pda: PublicKey): Promise<string | null> {
   const { kp } = await resolverClient();
-  const sigs = await withTimeout(connection.getSignaturesForAddress(pda, { limit: 25 }), 20_000, "signatures");
-  for (const s of sigs.filter((x) => !x.err).slice(0, -1)) { // the oldest one is the create
+  const sigs = await withTimeout(connection.getSignaturesForAddress(pda, { limit: 1000 }), 20_000, "signatures");
+  const okSigs = sigs.filter((x) => !x.err);
+  for (const s of sigs.length < 1000 ? okSigs.slice(0, -1) : okSigs) { // the oldest one is the create
     const tx = await withTimeout(connection.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
     if (tx?.transaction.message.accountKeys[0]?.pubkey.equals(kp.publicKey)) return s.signature;
   }

@@ -9,9 +9,6 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { IconTarget, outcomeLabel, sideColor } from '../../components/hypewar/ArenaKit';
-
-/** Hero button text when betting is closed. */
-const ctaFor = (m: Market) => (m.status === 'upcoming' ? 'Preview battle' : m.status === 'settled' ? 'See result & evidence' : 'Watch settlement');
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
 import { CREATORS, MARKETS, RECENT_WINS, TOP_PREDICTORS } from '../../hypewar/mock';
 import { PLATFORM, compact, multiplier, pct, usd, scoreOf, isPeak } from '../../hypewar/format';
@@ -24,6 +21,9 @@ import {
   IconShield, IconSparkles, IconSwords, IconTrophy, IconUsers,
 } from '../../hypewar/icons';
 import type { Market, Platform, Side } from '../../hypewar/types';
+
+/** Hero button text when betting is closed. */
+const ctaFor = (m: Market) => (m.status === 'upcoming' ? 'Preview battle' : m.status === 'settled' ? 'See result & evidence' : 'Watch settlement');
 
 type Filter = 'all' | 'live' | 'upcoming' | 'settled';
 type Rail = 'trending' | 'ending' | 'pots';
@@ -292,7 +292,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <CreatorAvatar c={c} size={112} ring="platform" glow />
         <CreatorName c={c} align="center" />
         {metricNow !== undefined && (
-          <span className="hw-hero__metric"><b className="ax-num">{compact(metricNow)}</b> {m.metricUnit} now</span>
+          <span className="hw-hero__metric"><b className="ax-num">{compact(metricNow)}</b> {m.metricUnit} {isPeak(m) ? (m.status === 'live' ? 'peak' : 'final peak') : m.real && m.metricUnit === 'followers' ? 'gained' : 'now'}</span>
         )}
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
