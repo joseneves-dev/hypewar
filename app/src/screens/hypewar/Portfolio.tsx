@@ -4,7 +4,8 @@ import '../../styles/hypewar-screens.css';
 import { useCallback, useState, type CSSProperties } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
-import { usePositions, refreshPositions } from '../../hypewar/usePositions';
+import { useWallet } from '@solana/wallet-adapter-react';
+import { usePositions, refreshPositions, setPaid } from '../../hypewar/usePositions';
 import { findMarket } from '../../hypewar/realBattles';
 import { usePmAmm } from '../../hypewar/usePmAmm';
 import { refreshBalances } from '../../components/hypewar/WalletBar';
@@ -20,7 +21,7 @@ import {
   clockCells, outcomeLabel, sideColor, useCountUp,
 } from '../../components/hypewar/ArenaKit';
 
-interface Row { p: Position; m: Market; settled: boolean; won: boolean; value: number; pnl: number; payout: number; address?: string; costKnown: boolean }
+interface Row { p: Position; m: Market; settled: boolean; won: boolean; value: number; pnl: number; payout: number; address?: string; costKnown: boolean; paid?: boolean }
 type Filter = 'all' | 'live' | 'won' | 'lost';
 
 export function Portfolio() {
@@ -33,6 +34,7 @@ export function Portfolio() {
   const closeToast = useCallback(() => setToast(false), []);
   const { positions, loading, connected, error: loadError } = usePositions();
   const pmamm = usePmAmm();
+  const { publicKey } = useWallet();
   const { setVisible } = useWalletModal();
   const real = connected; // wallet connected → real devnet positions; otherwise demo tickets
 
@@ -46,8 +48,10 @@ export function Portfolio() {
         const won = Boolean(cp.won);
         const value = settled ? (won ? cp.shares : 0) : cp.shares * (cp.priceSide ?? priceOf(m, cp.side));
         const cost = cp.cost ?? 0;
-        return [{ p: { marketId: cp.marketId, side: cp.side, shares: cp.shares, cost }, m, settled, won, value, pnl: cp.cost === null ? 0 : value - cost, payout: cp.shares, address: cp.address, costKnown: cp.cost !== null }];
+        return [{ p: { marketId: cp.marketId, side: cp.side, shares: cp.shares, cost }, m, settled, won, value, pnl: cp.cost === null ? 0 : value - cost, payout: cp.shares, address: cp.address, costKnown: cp.cost !== null, paid: cp.paid }];
       })
+      // Live first, then settled to claim, then past (paid-out) tickets; newest first within each.
+      .sort((x, y) => Number(Boolean(x.paid)) - Number(Boolean(y.paid)) || Number(x.settled) - Number(y.settled) || y.m.endTs - x.m.endTs)
     : POSITIONS.map((p) => {
         const m = marketById(p.marketId)!;
         const settled = m.status === 'settled';
@@ -63,8 +67,10 @@ export function Portfolio() {
     setClaiming(true);
     try {
       const failed: string[] = [];
-      for (const r of rows.filter((x) => x.won && x.address)) {
+      const wallet = publicKey?.toBase58() ?? '';
+      for (const r of rows.filter((x) => x.won && !x.paid && x.address)) {
         try {
+          setPaid(wallet, r.address!, r.p.side, r.p.shares); // keeps the ticket in history once the shares burn
           await pmamm.send.claimWinnings(new PublicKey(r.address!));
         } catch (err) {
           if (/reject|denied|cancel/i.test(String((err as Error).message))) throw err;
@@ -84,7 +90,7 @@ export function Portfolio() {
     }
   };
   const open = rows.filter((r) => !r.settled);
-  const claimable = claimed ? 0 : rows.filter((r) => r.won).reduce((s, r) => s + r.value, 0);
+  const claimable = claimed ? 0 : rows.filter((r) => r.won && !r.paid).reduce((s, r) => s + r.value, 0);
   const wonTotal = rows.filter((r) => r.won).reduce((s, r) => s + r.value, 0);
   const openValue = open.reduce((s, r) => s + r.value, 0);
   const maxPayout = open.reduce((s, r) => s + r.payout, 0);
@@ -123,7 +129,7 @@ export function Portfolio() {
           <span className="hx-claim__label">{claimed ? 'Winnings claimed' : claimable > 0 ? 'Winnings ready to claim' : 'Nothing to claim yet'}</span>
           <span className="hx-claim__value ax-num">{usd(big)}</span>
           <span className="hx-claim__foot">
-            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : <>Your live tickets could pay up to <b className="ax-num">{usd(maxPayout)}</b>.</>}
+            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won && !r.paid).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : <>Your live tickets could pay up to <b className="ax-num">{usd(maxPayout)}</b>.</>}
           </span>
           {claimed ? (
             <Link href="/" className="hx-claim__btn"><IconSwords size={18} /> Find the next battle</Link>
@@ -175,7 +181,7 @@ export function Portfolio() {
       </div>
 
       <div className="hx-tickets">
-        {shown.map((r) => <TicketCard key={r.p.marketId + r.p.side} r={r} now={now} claimed={claimed} />)}
+        {shown.map((r) => <TicketCard key={r.p.marketId + r.p.side} r={r} now={now} claimed={claimed || Boolean(r.paid)} />)}
         {shown.length === 0 && (
           <div className="hx-empty ax-card" style={{ margin: 0 }}>
             <IconSwords size={28} />
@@ -201,8 +207,8 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
   const up = pnl >= 0;
 
   return (
-    <article className={`hx-tix is-${state}`} style={{ '--c': col } as CSSProperties} aria-label={`${m.title}: your pick ${outcomeLabel(m, p.side)}, ${state}`}>
-      {won && <span className="ax-ribbon ax-ribbon--corner ax-ribbon--top-end ax-ribbon--success">Winner</span>}
+    <article className={`hx-tix is-${state}${r.paid ? ' is-past' : ''}`} style={{ '--c': col } as CSSProperties} aria-label={`${m.title}: your pick ${outcomeLabel(m, p.side)}, ${state}`}>
+      {won && !r.paid && <span className="ax-ribbon ax-ribbon--corner ax-ribbon--top-end ax-ribbon--success">Winner</span>}
       <div className="hx-tix__band">
         <GlowAvatar c={c} size={56} live={state === 'live'} dim={lost} crown={won} />
         <span className="hx-tix__who">
@@ -233,7 +239,7 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
         {state === 'live' ? (
           <><span>Pays <b className="ax-num">{usd(payout)}</b> if {outcomeLabel(m, p.side)} takes it</span><span className="ax-num hx-tix__price">at {pct(priceOf(m, p.side))}</span></>
         ) : won ? (
-          <><IconTrophy size={16} /><span>Called it. <b className="ax-num">{p.shares.toFixed(1)}</b> shares paid <b className="ax-num">{usd(payout)}</b>.</span></>
+          <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{usd(payout)}</b>.</> : null}</span></>
         ) : (
           <span>{outcomeLabel(m, m.winner === 'a' ? 'a' : 'b')} took this one. Next battle is yours.</span>
         )}

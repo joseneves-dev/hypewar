@@ -1154,6 +1154,10 @@
 .hx-tix:hover { transform: translateY(-3px); }
 .hx-tix.is-won { border-color: color-mix(in oklab, var(--ax-success-500) 60%, transparent); box-shadow: 0 0 0 1px color-mix(in oklab, var(--ax-success-500) 30%, transparent), 0 24px 50px -26px color-mix(in oklab, var(--ax-success-500) 90%, transparent); }
 .hx-tix.is-lost { filter: saturate(0.35); }
+/* Past (paid-out) tickets: history, greyed out */
+.hx-tix.is-past { filter: grayscale(0.85); opacity: 0.72; box-shadow: none; border-color: var(--ax-border); }
+.hx-tix.is-past:hover { transform: none; opacity: 0.9; }
+.hx-tix.is-past .hx-tix__status { margin-inline-end: 0; }
 .hx-tix.is-lost .hx-tix__pick { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: color-mix(in oklab, var(--ax-text-strong) 40%, transparent); }
 .hx-tix__band { display: flex; align-items: center; gap: var(--ax-space-4); padding: var(--ax-space-5) var(--ax-space-5) var(--ax-space-4); }
 .hx-tix__who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
