@@ -101,7 +101,7 @@ app.get("/battles", async (c) => {
   return c.json(rows);
 });
 
-/** One battle: row, resolution, full snapshot series and evidence (start/end memos). */
+/** One battle: row, resolution, snapshot series (evidence fields on memo readings) and model odds. */
 app.get("/battles/:id", async (c) => {
   const id = c.req.param("id");
   if (!/^\d+$/.test(id) && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(id)) return c.json({ error: "not found" }, 404);
@@ -121,7 +121,10 @@ app.get("/battles/:id", async (c) => {
     snaps.push(...keep);
   }
   const model = await modelFor({ id: rows[0].id, metric: rows[0].metric as Metric, end_ts: rows[0].end_ts, kind: rows[0].kind, rule: rows[0].rule }).catch(() => null);
-  return c.json({ ...rows[0], snapshots: snaps, model });
+  // Evidence fields only on memo-anchored readings (what the page shows); every reading's raw file + hash stays
+  // public at /markets/:id/snapshots. Cuts the response ~4× for a page that polls it every 15 s.
+  const slim = snaps.map((s) => (s.memo_sig ? s : { side: s.side, value: s.value, taken_at: s.taken_at }));
+  return c.json({ ...rows[0], snapshots: slim, model });
 });
 
 app.get("/markets/:id/snapshots", async (c) => {

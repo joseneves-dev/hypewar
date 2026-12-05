@@ -2,16 +2,25 @@
 // For every real battle's pm-AMM market: every transaction that touched it, classified by the signer's
 // mUSDC balance change — spent = a bet (volume), received before the end = a sale, after = a claim.
 // The resolver wallet (market creator / LP / resolver) is excluded from users and volume.
+//
+// RPC cost (the public devnet RPC rate-limits bursts): each pass reads every market + vault account in
+// batches (3 calls for ~130 markets) and lists signatures only for markets whose accounts changed, plus a
+// slow safety sweep (statsCore.dueMarkets). Signatures and read transactions are kept in Postgres, so a
+// restart doesn't re-read history. Read failures pause the pass; the next pass resumes where it stopped.
+import { createHash } from "node:crypto";
 import { PublicKey, type ParsedTransactionWithMeta, type TokenBalance } from "@solana/web3.js";
+import { deriveMarketVault } from "@pm-amm/sdk";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
-import { classifyTx, tradingEndOf } from "./outcome.js";
+import { tradingEndOf } from "./outcome.js";
+import { aggregate, dueMarkets, type MarketState } from "./statsCore.js";
 
 const FEE = 0.02; // pm-AMM swap fee (half protocol, half market creator)
 const REFRESH_MS = 5 * 60_000;
-/** A pass that hit the rate limit is retried sooner so the numbers fill in. */
+/** A pass that hit the rate limit (or left transactions unread) is retried sooner so the numbers fill in. */
 const PARTIAL_REFRESH_MS = 60_000;
+const READS_PER_PASS = 300;
 let partial = false;
 
 export interface MarketStats {
@@ -30,6 +39,9 @@ let cached: Stats | null = null;
 let computing: Promise<Stats> | null = null;
 
 const mint = config.collateralMint.toBase58();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const is429 = (e: unknown) => /429|too many/i.test(String((e as Error)?.message));
+
 /** mUSDC change for `owner` in one transaction (UI units). */
 function usdcDelta(tx: ParsedTransactionWithMeta, owner: string): number {
   const sum = (bals: TokenBalance[] | null | undefined) =>
@@ -37,43 +49,56 @@ function usdcDelta(tx: ParsedTransactionWithMeta, owner: string): number {
   return sum(tx.meta?.postTokenBalances) - sum(tx.meta?.preTokenBalances);
 }
 
-/** Transactions never change: keep each one's (signer, mUSDC change, time) so refreshes only read new ones. */
-const txCache = new Map<string, { signer: string | undefined; d: number; dRes: number; blockTime: number }>();
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** One transaction at a time, paced, with backoff on 429 (the public devnet RPC limits batch reads). */
+/** One transaction, paced, with backoff on 429. null = not available yet (stays unread, retried next pass). */
 async function readTx(sig: string, resolver: string) {
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     await sleep(attempt ? 1500 * 2 ** attempt : 250); // leave RPC headroom for the worker and market creation
     try {
       const tx = await withTimeout(connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
       if (!tx) return null;
-      const signer = tx.transaction.message.accountKeys.find((k) => k.signer)?.pubkey.toBase58();
-      const v = { signer, d: signer ? usdcDelta(tx, signer) : 0, dRes: usdcDelta(tx, resolver), blockTime: tx.blockTime ?? 0 };
-      txCache.set(sig, v);
-      return v;
+      const signer = tx.transaction.message.accountKeys.find((k) => k.signer)?.pubkey.toBase58() ?? null;
+      return { signer, d: signer ? usdcDelta(tx, signer) : 0, dRes: usdcDelta(tx, resolver), blockTime: tx.blockTime ?? 0 };
     } catch (e) {
-      if (!/429|too many/i.test(String((e as Error).message))) throw e;
+      if (!is429(e)) throw e;
     }
   }
   throw new Error("RPC rate limit — stats will retry on the next refresh");
 }
 
-/** Every successful signature on a market, paged with `before` (1000 a page) and, after the first pass, only
- *  the new ones (`until` the newest we've seen). */
-const sigsByMarket = new Map<string, { newest?: string; list: string[] }>();
-async function marketSigs(pda: string): Promise<string[]> {
-  const known = sigsByMarket.get(pda) ?? { list: [] };
-  const fresh: string[] = [];
+/** Hash of each market account + its mUSDC vault, read at "finalized" (never newer than the "confirmed"
+ *  signature listing that follows, so a change seen here is always listed). null = couldn't read. */
+async function accountHashes(pdas: string[]): Promise<Map<string, string> | null> {
+  const keys = pdas.flatMap((p) => { const pk = new PublicKey(p); return [pk, deriveMarketVault(config.pmAmmProgramId, pk)]; });
+  const infos: Awaited<ReturnType<typeof connection.getMultipleAccountsInfo>> = [];
+  try {
+    for (let i = 0; i < keys.length; i += 100) infos.push(...(await withTimeout(connection.getMultipleAccountsInfo(keys.slice(i, i + 100), "finalized"), 20_000, "accounts")));
+  } catch (e) {
+    console.warn(`[stats] account read failed: ${(e as Error).message} — no change detection this pass`);
+    return null;
+  }
+  const out = new Map<string, string>();
+  pdas.forEach((p, i) => {
+    const h = createHash("sha256");
+    for (const info of [infos[2 * i], infos[2 * i + 1]]) h.update(info ? info.data : Buffer.from("none")).update("|");
+    out.set(p, h.digest("hex"));
+  });
+  return out;
+}
+
+/** Signatures on a market newer than `until` (all of them the first time), paged 1000 at a time.
+ *  Returns the successful ones and the newest listed (the next cursor). */
+async function listSigs(pda: string, until: string | undefined) {
+  const ok: string[] = [];
+  let newest: string | undefined;
   let before: string | undefined;
   for (;;) {
-    const page = await withTimeout(connection.getSignaturesForAddress(new PublicKey(pda), { limit: 1000, before, until: known.newest }), 30_000, "signatures");
-    fresh.push(...page.filter((s) => !s.err).map((s) => s.signature));
+    const page = await withTimeout(connection.getSignaturesForAddress(new PublicKey(pda), { limit: 1000, before, until }), 30_000, "signatures");
+    newest ??= page[0]?.signature;
+    ok.push(...page.filter((s) => !s.err).map((s) => s.signature));
     if (page.length < 1000) break;
     before = page[page.length - 1].signature;
   }
-  const next = { newest: fresh[0] ?? known.newest, list: [...fresh, ...known.list] };
-  sigsByMarket.set(pda, next);
-  return next.list;
+  return { ok, newest: newest ?? until ?? null };
 }
 
 async function compute(): Promise<Stats> {
@@ -81,45 +106,67 @@ async function compute(): Promise<Stats> {
   const { rows } = await pool.query<{ id: string; kind: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null }>(
     `SELECT m.id, m.kind, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' ORDER BY m.id`);
-  const allWallets = new Set<string>();
-  let anyThrottled = false;
-  const markets: MarketStats[] = [];
-  for (const m of rows) {
-    // One market failing (RPC limits) must not sink the whole page: keep what we know and carry on.
-    let ok: string[];
+  const pdas = rows.map((m) => m.market_pda);
+  const { rows: st } = await pool.query<{ market_pda: string; newest_sig: string | null; state_hash: string | null; swept_at: Date | null }>(
+    "SELECT market_pda, newest_sig, state_hash, swept_at FROM stats_market WHERE market_pda = ANY($1)", [pdas]);
+  const state = new Map<string, MarketState>(st.map((s) => [s.market_pda, { newestSig: s.newest_sig, stateHash: s.state_hash, sweptAt: s.swept_at?.getTime() ?? null }]));
+
+  // 1. Which markets changed (account read failed → treat as unchanged; new markets are listed anyway).
+  const hashes = await accountHashes(pdas);
+  let throttled = hashes === null;
+  const { changed, sweep } = dueMarkets(pdas.map((p) => ({ pda: p, hash: hashes ? hashes.get(p)! : state.get(p)?.stateHash ?? null })), state, Date.now());
+
+  // 2. List new signatures for those, store them unread, move the cursor (and the hash only after success).
+  for (const pda of [...changed, ...sweep]) {
     try {
-      ok = await marketSigs(m.market_pda);
+      const prev = state.get(pda);
+      const { ok, newest } = await listSigs(pda, prev?.newestSig ?? undefined);
+      if (ok.length) await pool.query("INSERT INTO stats_tx (sig, market_pda) SELECT unnest($1::text[]), $2 ON CONFLICT DO NOTHING", [ok, pda]);
+      await pool.query(
+        `INSERT INTO stats_market (market_pda, newest_sig, state_hash, swept_at) VALUES ($1, $2, $3, now())
+         ON CONFLICT (market_pda) DO UPDATE SET newest_sig = EXCLUDED.newest_sig, state_hash = COALESCE(EXCLUDED.state_hash, stats_market.state_hash), swept_at = now()`,
+        [pda, newest, hashes?.get(pda) ?? null]);
     } catch (e) {
-      console.warn(`[stats] market ${m.id}: ${(e as Error).message}`);
-      ok = [...(sigsByMarket.get(m.market_pda)?.list ?? [])];
+      throttled = true;
+      console.warn(`[stats] listing ${pda}: ${(e as Error).message}`);
+      if (is429(e)) break; // rate-limited: stop this pass, resume next time
     }
-    // No trading is possible after the on-chain trading end: anything received after it is a claim.
-    const tradingEnd = tradingEndOf(m);
-    const wallets = new Set<string>();
-    let trades = 0, volume = 0, claims = 0, paidOut = 0, lpIn = 0, lpOut = 0;
-    let throttled = false;
-    for (const sig of ok) {
-      let seen = txCache.get(sig) ?? null;
-      if (!seen && !throttled) {
-        // Rate-limited: stop reading this market for this pass (what's cached still counts) and carry on with
-        // the others — the next pass picks up where this one stopped, since every read transaction is cached.
-        try { seen = await readTx(sig, resolver); } catch (e) { throttled = true; console.warn(`[stats] market ${m.id}: ${(e as Error).message}`); }
-      }
-      if (!seen) continue;
-      const { signer, d, dRes, blockTime } = seen;
-      if (dRes < -1e-6) lpIn += -dRes; else if (dRes > 1e-6) lpOut += dRes; // the LP/creator side of every tx
-      if (!signer || signer === resolver) continue;
-      const kind = classifyTx(d, blockTime, tradingEnd);
-      if (kind === 'none') continue;
-      wallets.add(signer);
-      if (kind === 'claim') { claims++; paidOut += d; }
-      else { trades++; volume += Math.abs(d); } // bet, or shares sold back while trading was open
-    }
-    if (throttled) anyThrottled = true;
-    wallets.forEach((w) => allWallets.add(w));
-    markets.push({ id: m.id, kind: m.kind, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut), lp: { deposited: round(lpIn), returned: round(lpOut), net: round(lpOut - lpIn), recovered: Boolean(m.lp_recovered_at) } });
+    await sleep(150);
   }
-  partial = anyThrottled;
+
+  // 3. Read unread transactions (each once, even if it touched several markets).
+  const { rows: unread } = await pool.query<{ sig: string }>("SELECT DISTINCT sig FROM stats_tx WHERE read_at IS NULL LIMIT $1", [READS_PER_PASS]);
+  let left = unread.length >= READS_PER_PASS;
+  for (const { sig } of unread) {
+    try {
+      const t = await readTx(sig, resolver);
+      if (!t) { left = true; continue; }
+      await pool.query("UPDATE stats_tx SET signer = $2, d = $3, d_res = $4, block_time = $5, read_at = now() WHERE sig = $1", [sig, t.signer, t.d, t.dRes, t.blockTime]);
+    } catch (e) {
+      throttled = true;
+      left = true;
+      console.warn(`[stats] reading ${sig}: ${(e as Error).message}`);
+      break;
+    }
+  }
+  partial = throttled || left;
+
+  // 4. Totals from every read transaction.
+  const { rows: txs } = await pool.query<{ market_pda: string; signer: string | null; d: number; d_res: number; block_time: string }>(
+    "SELECT market_pda, signer, d, d_res, block_time FROM stats_tx WHERE read_at IS NOT NULL AND market_pda = ANY($1)", [pdas]);
+  const endOf = new Map(rows.map((m) => [m.market_pda, tradingEndOf(m)]));
+  const per = aggregate(txs.map((t) => ({ market: t.market_pda, signer: t.signer, d: Number(t.d), dRes: Number(t.d_res), blockTime: Number(t.block_time) })), (p) => endOf.get(p) ?? 0, resolver);
+  const allWallets = new Set<string>();
+  const markets: MarketStats[] = rows.map((m) => {
+    const a = per.get(m.market_pda);
+    a?.wallets.forEach((w) => allWallets.add(w));
+    return {
+      id: m.id, kind: m.kind, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig,
+      trades: a?.trades ?? 0, wallets: a?.wallets.size ?? 0, volume: round(a?.volume ?? 0), claims: a?.claims ?? 0, paidOut: round(a?.paidOut ?? 0),
+      lp: { deposited: round(a?.lpIn ?? 0), returned: round(a?.lpOut ?? 0), net: round((a?.lpOut ?? 0) - (a?.lpIn ?? 0)), recovered: Boolean(m.lp_recovered_at) },
+    };
+  });
+  console.log(`[stats] pass: ${changed.length} changed + ${sweep.length} swept of ${rows.length}, ${unread.length} tx read${partial ? " (partial)" : ""}`);
   const faucet = await pool.query<{ n: string }>("SELECT count(DISTINCT wallet) AS n FROM faucet_claims WHERE musdc OR sol");
   const sum = (k: "trades" | "volume" | "claims" | "paidOut") => markets.reduce((s, x) => s + x[k], 0);
   const volume = round(sum("volume"));
@@ -138,7 +185,7 @@ async function compute(): Promise<Stats> {
 }
 const round = (x: number) => Math.round(x * 100) / 100;
 
-/** Cached stats (recomputed in the background every 5 min; the first call waits for one pass). */
+/** Cached stats (recomputed in the background every 5 min, or every minute while catching up). */
 export async function getStats(): Promise<Stats | null> {
   const stale = !cached || Date.now() - Date.parse(cached.updatedAt) > (partial ? PARTIAL_REFRESH_MS : REFRESH_MS);
   if (stale && !computing) {
@@ -147,5 +194,5 @@ export async function getStats(): Promise<Stats | null> {
     computing.catch((e) => console.warn(`[stats] refresh failed: ${(e as Error).message}`));
   }
   if (cached) return cached;
-  return null; // first pass still running (it reads every market from Solana): the caller says "warming up"
+  return null; // first pass still running: the caller says "warming up"
 }

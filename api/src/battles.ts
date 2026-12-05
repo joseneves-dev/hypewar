@@ -269,12 +269,14 @@ async function proposeGroup(groupPda: string, now: Date) {
   const open = legs.filter((l) => l.status === "open");
   if (!open.length) return;
   const late = now.getTime() > legs[0].end_ts.getTime() + END_GRACE_MS;
+  // Every leg's end reading at once: one after another, a leg read after several memos could fall past the grace.
   const ends = new Map<string, { hash: string; memoSig: string | null }>();
-  for (const l of open) {
-    try { ends.set(String(l.id), await snapshotMarket(l.id, { memo: "end" })); } catch (e) {
-      if (!late) throw e;
-      console.warn(`[battles] group leg ${l.id} end snapshot failed after grace: ${(e as Error).message}`);
-    }
+  const results = await Promise.allSettled(open.map((l) => snapshotMarket(l.id, { memo: "end" })));
+  for (let i = 0; i < open.length; i++) {
+    const r = results[i];
+    if (r.status === "fulfilled") { ends.set(String(open[i].id), r.value); continue; }
+    if (!late) throw r.reason; // retry next tick, still inside the grace period
+    console.warn(`[battles] group leg ${open[i].id} end snapshot failed after grace: ${(r.reason as Error).message}`);
   }
   const { rows } = await pool.query<{ market_id: string; side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT market_id, side, value, taken_at FROM snapshots WHERE market_id = ANY($1::bigint[]) ORDER BY taken_at", [legs.map((l) => l.id)]);
@@ -324,7 +326,7 @@ async function resolveGroupOnChain(groupPda: string) {
     }
   }
   for (let i = 0; i < legs.length; i++) {
-    const sig = await findResolveSig(pdas[i]).catch(() => null);
+    const sig = await findResolveSig(pdas[i], tradingEndOf(legs[i]) - 120_000).catch(() => null);
     await pool.query(
       `UPDATE resolutions SET outcome = $2, resolve_sig = COALESCE($3, resolve_sig), finalized_at = now(),
          override_reason = CASE WHEN outcome <> $2 THEN COALESCE(override_reason, 'on-chain result differs from proposal') ELSE override_reason END
@@ -478,15 +480,15 @@ async function propose(m: MarketRow, end: { hash: string; memoSig: string | null
   console.log(`[battles] ${m.id} ${reason ? `needs review (${reason})` : `proposed ${o.outcome}`} (a=${o.a}, b=${o.b})`);
 }
 
-/** The resolve on a market = the first resolver-signed transaction after the create (later resolver
- *  transactions are LP recovery claims). Read at "confirmed" so a resolve from seconds ago is visible. */
-async function findResolveSig(pda: PublicKey): Promise<string | null> {
-  const { kp } = await resolverClient();
+/** The transaction that resolved a market: the first one whose logs show a resolve instruction (whoever signed
+ *  it — resolve_group_leg can be cranked by anyone). Transactions before `notBeforeMs` (≈ the on-chain end; a
+ *  resolve can't come earlier) aren't read. Read at "confirmed" so a resolve from seconds ago is visible. */
+async function findResolveSig(pda: PublicKey, notBeforeMs = 0): Promise<string | null> {
   const sigs = await withTimeout(connection.getSignaturesForAddress(pda, { limit: 1000 }, "confirmed"), 20_000, "signatures");
-  const oldestFirst = sigs.filter((x) => !x.err).reverse().slice(1); // [0] is the create
-  for (const s of oldestFirst) {
-    const tx = await withTimeout(connection.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }), 20_000, "transaction");
-    if (tx?.transaction.message.accountKeys[0]?.pubkey.equals(kp.publicKey)) return s.signature;
+  const candidates = sigs.filter((x) => !x.err && (x.blockTime == null || x.blockTime * 1000 >= notBeforeMs)).reverse(); // oldest first
+  for (const s of candidates) {
+    const tx = await withTimeout(connection.getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }), 20_000, "transaction");
+    if (tx?.meta?.logMessages?.some((l) => /Instruction: Resolve(Market|GroupLeg)$/.test(l))) return s.signature;
   }
   return null;
 }
@@ -507,7 +509,7 @@ async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
     }
     // e.g. our own resolve timed out but landed: recover its signature (newest resolver tx on the market)
     // so the battle page and /stats can link it.
-    sig = await findResolveSig(pda).catch(() => null);
+    sig = await findResolveSig(pda, tradingEndOf(m) - 120_000).catch(() => null);
   } else {
     sig = await withTimeout(client.send.resolveMarket(pda, outcome), 60_000, "resolve");
   }
@@ -633,10 +635,13 @@ async function tick() {
     }
   }
   // Resolved group legs whose resolve signature wasn't visible yet when they were recorded (a few per tick).
-  const { rows: noSig } = await pool.query<{ id: string; market_pda: string }>(
-    "SELECT m.id, m.market_pda FROM markets m JOIN resolutions r ON r.market_id = m.id WHERE m.status = 'resolved' AND m.kind = 'group_leg' AND r.resolve_sig IS NULL ORDER BY m.end_ts DESC LIMIT 3");
+  // Only for a day after settlement, so a leg whose resolve can't be found doesn't cost RPC reads every tick forever.
+  const { rows: noSig } = await pool.query<{ id: string; market_pda: string; start_ts: Date; end_ts: Date }>(
+    `SELECT m.id, m.market_pda, m.start_ts, m.end_ts FROM markets m JOIN resolutions r ON r.market_id = m.id
+     WHERE m.status = 'resolved' AND m.kind = 'group_leg' AND r.resolve_sig IS NULL AND r.finalized_at > now() - interval '1 day'
+     ORDER BY m.end_ts DESC LIMIT 3`);
   for (const m of noSig) {
-    const sig = await findResolveSig(new PublicKey(m.market_pda)).catch(() => null);
+    const sig = await findResolveSig(new PublicKey(m.market_pda), tradingEndOf(m) - 120_000).catch(() => null);
     if (sig) await pool.query("UPDATE resolutions SET resolve_sig = $2 WHERE market_id = $1 AND resolve_sig IS NULL", [m.id, sig]);
   }
   // Settled markets whose liquidity hasn't been pulled back yet (a few per tick).
