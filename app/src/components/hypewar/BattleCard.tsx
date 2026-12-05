@@ -32,7 +32,8 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
           <div className="hw-bcard__top">
             <span className="ax-cluster" style={{ gap: 'var(--ax-space-1)' }}>
               <StatusBadge m={m} />
-              <HotBadge heat={heat} />
+              {!m.real && <span className="ax-badge ax-badge--soft ax-badge--warning ax-badge--pill" title="Fictional creators and numbers, not tradable">Demo</span>}
+              {m.real && <HotBadge heat={heat} />}
               {!small && heat === 0 && <KindBadge m={m} />}
             </span>
             <Countdown m={m} now={now} />

@@ -91,7 +91,7 @@ function toMarket(b: ApiBattle): Market {
     winner: b.status === 'resolved' || b.status === 'proposed' ? (b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined) : undefined,
     marketPda: b.market_pda,
     evidence: [
-      ...memos.map((s, i) => ({ label: i === 0 ? 'Start snapshot' : 'End snapshot', sha256: `${s.sha256.slice(0, 6)}…${s.sha256.slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime(), file: `${API_URL}${s.raw_path}` })),
+      ...memos.filter((s, i, all) => new Date(s.taken_at).getTime() < end || !all.slice(i + 1).some((x) => new Date(x.taken_at).getTime() >= end)).map((s) => ({ label: new Date(s.taken_at).getTime() >= end ? 'End snapshot' : new Date(s.taken_at).getTime() - new Date(b.start_ts).getTime() < 5 * 60_000 ? 'Start snapshot' : 'Line crossed', sha256: `${s.sha256.slice(0, 6)}…${s.sha256.slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime(), file: `${API_URL}${s.raw_path}` })),
       ...(b.resolve_sig ? [{ label: `Resolved ${b.outcome?.toUpperCase()} on-chain`, sha256: '—', memoSig: b.resolve_sig, t: Date.now() }] : []),
     ],
   };
@@ -111,7 +111,8 @@ export async function fetchRealBattles(): Promise<Market[]> {
 
 export async function fetchRealBattle(id: string): Promise<Market | null> {
   const r = await fetch(`${API_URL}/battles/${id.replace(/^tw-/, '')}`, { cache: 'no-store' });
-  if (!r.ok) return null;
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`API ${r.status}`); // a blip (429/502) keeps the last market on screen
   const m = toMarket((await r.json()) as ApiBattle);
   cache = [m, ...cache.filter((x) => x.id !== m.id)];
   return m;

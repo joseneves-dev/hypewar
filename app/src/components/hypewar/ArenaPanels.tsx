@@ -184,7 +184,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
       sub: end ? <span className="hx-hash ax-num">sha256 {end.sha256}{end.memoSig && <> · <a href={explorer('tx', end.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">memo <IconExternal size={12} /></a></>}{end.file && <> · <a href={end.file} target="_blank" rel="noreferrer" className="hx-hashlink">raw data <IconExternal size={12} /></a></>}</span> : `At ${fmtDate(m.endTs)}`,
       state: end || settled ? 'done' : m.status === 'live' ? 'next' : 'todo', icon: <IconHash size={14} />,
     },
-    { title: 'Dispute window', sub: 'Anyone can challenge with the public data before payout', state: settled ? 'done' : ended ? 'next' : 'todo', icon: <IconScale size={14} /> },
+    { title: 'Dispute window', sub: 'Time to report a wrong reading before payout; any admin override is logged with its reason', state: settled ? 'done' : ended ? 'next' : 'todo', icon: <IconScale size={14} /> },
     { title: 'Winners paid', sub: resolved?.memoSig ? <span className="hx-hash">resolved on pm-AMM · <a href={explorer('tx', resolved.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">tx <IconExternal size={12} /></a> · claim from My bets</span> : '1 mUSDC per winning share, claim any time', state: settled ? 'done' : 'todo', icon: <IconCoins size={14} /> },
   ];
 
@@ -195,7 +195,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
         <span>
           <span className="hx-trust__eyebrow">Provably fair</span>
           <h2 className="hx-trust__title">{m.real ? <>Settled by the official {PLATFORM[m.platform].label} API</> : <>How a real battle would settle</>}</h2>
-          <span className="hx-trust__sub">Evidence hashed on Solana. No oracles, no vibes.</span>
+          <span className="hx-trust__sub">One resolver, every input public and hashed on Solana.</span>
         </span>
       </div>
       <div className="hx-trust__pillars">

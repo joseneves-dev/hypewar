@@ -31,7 +31,7 @@ export async function claimFaucet(wallet: string, ip: string | null): Promise<Fa
     const key = pk.toBase58();
     const { rows } = await pool.query<{ w: string; i: string; d: string }>(
       `SELECT
-         count(*) FILTER (WHERE wallet = $1 AND created_at > now() - interval '1 hour') AS w,
+         count(*) FILTER (WHERE wallet = $1 AND musdc AND created_at > now() - interval '1 hour') AS w,
          count(*) FILTER (WHERE ip = $2 AND created_at > now() - interval '1 hour') AS i,
          count(*) FILTER (WHERE created_at > now() - interval '1 day') AS d
        FROM faucet_claims WHERE created_at > now() - interval '1 day'`,
@@ -53,11 +53,11 @@ export async function claimFaucet(wallet: string, ip: string | null): Promise<Fa
       notes.push("mUSDC faucet unavailable right now");
     }
     try {
-      if ((await connection.getBalance(pk)) >= SOL_DRIP) {
+      if ((await withTimeout(connection.getBalance(pk), 15_000, "balance")) >= SOL_DRIP) {
         notes.push("Wallet already has enough SOL for fees");
       } else {
         const payer = await loadFaucetPayer();
-        if ((await connection.getBalance(payer.publicKey)) - SOL_DRIP < SOL_FLOOR) {
+        if ((await withTimeout(connection.getBalance(payer.publicKey), 15_000, "balance")) - SOL_DRIP < SOL_FLOOR) {
           notes.push("SOL faucet is low — get devnet SOL at faucet.solana.com");
         } else {
           const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: pk, lamports: SOL_DRIP }));

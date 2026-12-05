@@ -164,6 +164,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: publicKey.toBase58() }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) setError(j.error ?? 'Faucet failed — try again later.');
+      else if (!j.musdc && j.notes?.length) setError(j.notes.join('. '));
       setTimeout(refreshBalances, 1500);
     } catch {
       setError('Faucet unreachable — try again in a moment.');

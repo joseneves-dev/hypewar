@@ -1,6 +1,6 @@
 'use client';
 /*
- * Hypewar — home: the arena. Hype intro band + live bet ticker, a big featured
+ * Hypewar — home: the arena. Hype intro band (real on-chain numbers), a big featured
  * battle hero, rails (trending / ending soon / biggest pots), the Over / under section
  * (one creator vs a line), leaderboards and the filterable grid of head-to-head battles.
  */
@@ -10,14 +10,16 @@ import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { IconTarget, outcomeLabel, sideColor } from '../../components/hypewar/ArenaKit';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
-import { CREATORS, MARKETS, RECENT_WINS, TOP_PREDICTORS } from '../../hypewar/mock';
+import { CREATORS, MARKETS } from '../../hypewar/mock';
 import { PLATFORM, compact, multiplier, pct, usd, scoreOf, isPeak } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainMarket } from '../../hypewar/useChainMarket';
 import { useChainPrices } from '../../hypewar/useChainPrices';
+import { useChainStats } from '../../hypewar/useChainStats';
+import { explorerTx } from '../../hypewar/chain';
 import {
-  IconArrowRight, IconBolt, IconCoins, IconCrown, IconEye, IconFlame, IconHourglass, IconPlus, IconRocket,
+  IconArrowRight, IconBolt, IconCoins, IconEye, IconFlame, IconHourglass, IconRocket,
   IconShield, IconSparkles, IconSwords, IconTrophy, IconUsers,
 } from '../../hypewar/icons';
 import type { Market, Platform, Side } from '../../hypewar/types';
@@ -49,8 +51,8 @@ export function Battles() {
     real.find((m) => m.status === 'upcoming') ?? real[0] ??
     ALL.find((m) => m.status === 'live' && m.kind === 'live_battle') ?? ALL[0];
   const live = ALL.filter((m) => m.status === 'live');
-  const livePot = live.reduce((s, m) => s + m.volume, 0);
-  const totalTraders = ALL.reduce((s, m) => s + m.traders, 0);
+  const realLive = real.filter((m) => m.status === 'live').length;
+  const chainStats = useChainStats(); // counted from Solana, same as /stats
 
   const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
   const byRelevance = (a: Market, b: Market) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs;
@@ -94,71 +96,67 @@ export function Battles() {
               <IconSwords className="ax-btn__icon" />
               <span className="ax-btn__label">Enter the arena</span>
             </a>
-            <Link className="ax-btn ax-btn--secondary hw-btn-pop" href="/create">
-              <IconPlus className="ax-btn__icon" />
-              <span className="ax-btn__label">Start a battle</span>
-            </Link>
           </div>
         </div>
         <dl className="hw-intro__stats">
           <div className="hw-stat">
-            <dt><IconFlame size={14} /> Live now</dt>
-            <dd className="ax-num">{live.length}</dd>
+            <dt><IconFlame size={14} /> Real battles live</dt>
+            <dd className="ax-num">{realLive}</dd>
           </div>
           <div className="hw-stat">
-            <dt><IconCoins size={14} /> On the line</dt>
-            <dd className="ax-num">{usd(livePot, 0)}</dd>
+            <dt><IconCoins size={14} /> Bet on-chain</dt>
+            <dd className="ax-num">{chainStats ? usd(chainStats.volume, 0) : '—'}</dd>
           </div>
           <div className="hw-stat">
-            <dt><IconUsers size={14} /> Fans in</dt>
-            <dd className="ax-num">{totalTraders.toLocaleString('en-US')}</dd>
+            <dt><IconUsers size={14} /> Wallets that bet</dt>
+            <dd className="ax-num">{chainStats ? chainStats.wallets : '—'}</dd>
           </div>
+          <Link href="/stats" className="hw-link" style={{ gridColumn: '1 / -1', fontSize: 'var(--ax-text-xs)' }}>Test mUSDC on devnet · counted from Solana <IconArrowRight size={12} /></Link>
         </dl>
       </header>
-
-      <BetTicker />
 
       <div className="ax-dash-grid">
         <LiveHero m={featured} now={now} />
 
-        {/* ── Top predictors ── */}
-        <section className="ax-card ax-col--4 hw-board" aria-labelledby="hw-predictors">
+        {/* ── Receipts: real battles and their on-chain proof ── */}
+        <section className="ax-card ax-col--4 hw-board" aria-labelledby="hw-receipts">
           <div className="ax-card__header">
             <div className="ax-card__titles">
-              <span className="ax-card__eyebrow">This week</span>
-              <h2 className="ax-card__title" id="hw-predictors">Hype board</h2>
+              <span className="ax-card__eyebrow">Real Twitch battles</span>
+              <h2 className="ax-card__title" id="hw-receipts">On-chain receipts</h2>
             </div>
-            <span className="hw-chip"><IconCrown size={14} /> Top predictors</span>
+            <span className="hw-chip"><IconShield size={14} /> Verifiable</span>
           </div>
           <div className="ax-card__body" style={{ paddingTop: 0 }}>
-            <ol className="ax-ranklist hw-ranklist">
-              {TOP_PREDICTORS.map((p, i) => (
-                <li key={p.wallet} className="ax-ranklist__item">
-                  <span className={`ax-ranklist__rank hw-rank hw-rank--${i + 1}`}>{i + 1}</span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--ax-space-3)', minWidth: 0 }}>
-                    <WalletAvatar wallet={p.wallet} />
-                    <span style={{ minWidth: 0 }}>
-                      <span className="ax-ranklist__label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span className="ax-text-truncate" style={{ fontFamily: 'var(--ax-font-mono)' }}>{p.wallet}</span>
-                        {p.streak >= 4 && <span className="hw-streak" title={`${p.streak} wins in a row`}><IconFlame size={11} />{p.streak}</span>}
+            {real.length === 0 ? <p className="hw-meta">No real battles yet.</p> : (
+              <ol className="ax-ranklist hw-ranklist">
+                {real.slice(0, 6).map((m) => {
+                  const resolved = m.evidence?.find((e) => e.label.startsWith('Resolved'));
+                  return (
+                    <li key={m.id} className="ax-ranklist__item">
+                      <span style={{ minWidth: 0 }}>
+                        <Link href={`/battles/${m.id}`} className="ax-ranklist__label ax-text-truncate" style={{ display: 'block' }}>{m.title}</Link>
+                        <span className="ax-ranklist__meta">
+                          {m.status === 'settled' && m.winner ? `${outcomeLabel(m, m.winner)} won · settled on Solana` : m.status === 'live' ? 'Live · Twitch snapshots every minute' : m.status === 'upcoming' ? 'Starts soon' : 'Ended · in dispute window'}
+                        </span>
                       </span>
-                      <span className="ax-ranklist__meta">{pct(p.winRate)} hit rate · {p.bets} bets</span>
-                    </span>
-                  </span>
-                  <span className="ax-ranklist__value hw-up">+{usd(p.pnl, 0)}</span>
-                  <span className="ax-ranklist__bar hw-bar"><i style={{ width: `${(p.pnl / TOP_PREDICTORS[0].pnl) * 100}%` }} /></span>
-                </li>
-              ))}
-            </ol>
+                      <span className="ax-ranklist__value">
+                        {resolved?.memoSig ? <a href={explorerTx(resolved.memoSig)} target="_blank" rel="noreferrer" className="hw-link">tx</a> : <Link href={`/battles/${m.id}`} className="hw-link">view</Link>}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </div>
           <div className="hw-promo">
             <span className="hw-promo__icon" aria-hidden="true"><IconBolt size={18} /></span>
             <span className="hw-promo__text">
-              <b>Call it early.</b> Odds move with every bet. First fans in lock the fattest multipliers.
+              <b>Don't trust, verify.</b> Every reading is a public Twitch API response, hashed into an SPL Memo; payouts are pm-AMM transactions.
             </span>
           </div>
           <div className="ax-card__footer hw-board__foot">
-            <Link href="/portfolio" className="hw-link">Your bets <IconArrowRight size={14} /></Link>
+            <Link href="/stats" className="hw-link">All numbers <IconArrowRight size={14} /></Link>
           </div>
         </section>
 
@@ -382,75 +380,6 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
   );
 }
 
-/* ───────────────────────────── Live bet ticker ───────────────────────────── */
-
-function BetTicker() {
-  const [paused, setPaused] = useState(false);
-  const events = useMemo(() => {
-    const bets = MARKETS.filter((m) => m.status === 'live')
-      .flatMap((m) => m.trades.slice(1, 4).map((t) => ({ t, m })))
-      .sort((x, y) => y.t.t - x.t.t || x.t.id.localeCompare(y.t.id))
-      // avoid the same wallet twice in a row
-      .reduce<{ t: Market['trades'][number]; m: Market }[]>((acc, e) => {
-        if (acc.length && acc[acc.length - 1].t.wallet === e.t.wallet) acc.splice(Math.max(0, acc.length - 1), 0, e);
-        else acc.push(e);
-        return acc;
-      }, [])
-      .slice(0, 16)
-      .map(({ t, m }) => ({
-        key: t.id,
-        kind: 'bet' as const,
-        wallet: t.wallet,
-        who: m.b ? (t.side === 'a' ? m.a.displayName : m.b.displayName) : `${t.side === 'a' ? 'YES' : 'NO'} on ${m.a.displayName}`,
-        color: m.b ? (t.side === 'a' ? m.a.color : m.b.color) : t.side === 'a' ? 'var(--ax-viz-emerald)' : 'var(--ax-viz-red)',
-        usdc: t.usdc,
-        x: multiplier(t.price),
-      }));
-    const wins = RECENT_WINS.map((w) => {
-      const m = MARKETS.find((mm) => mm.id === w.marketId);
-      return { key: `w-${w.wallet}`, kind: 'win' as const, wallet: w.wallet, who: m?.title ?? w.marketId, color: 'var(--ax-warning-500)', usdc: w.payout, x: 0 };
-    });
-    // interleave wins every ~6 bets
-    const out: (typeof bets[number] | typeof wins[number])[] = [];
-    bets.forEach((b, i) => {
-      out.push(b);
-      if (i % 6 === 2 && wins[Math.floor(i / 6)]) out.push(wins[Math.floor(i / 6)]);
-    });
-    return out;
-  }, []);
-
-  const item = (e: (typeof events)[number], key: string) => (
-    <li key={key} className={`hw-ticker__item${e.kind === 'win' ? ' hw-ticker__item--win' : ''}`}>
-      {e.kind === 'win' ? <IconTrophy size={14} /> : <span className="hw-ticker__dot" style={{ background: e.color }} />}
-      <span className="hw-ticker__wallet">{e.wallet}</span>
-      {e.kind === 'win' ? (
-        <>won <b className="ax-num">{usd(e.usdc)}</b> on <b>{e.who}</b></>
-      ) : (
-        <>backed <b style={{ color: e.color }}>{e.who}</b> <b className="ax-num">{usd(e.usdc)}</b> <span className="hw-ticker__x ax-num">@ {e.x.toFixed(2)}x</span></>
-      )}
-    </li>
-  );
-
-  return (
-    <section className={`hw-ticker${paused ? ' is-paused' : ''}`} aria-label="Live bets">
-      <span className="hw-ticker__tag"><span className="hw-live__dot" aria-hidden="true" /> Live bets</span>
-      <div className="hw-ticker__viewport">
-        <div className="hw-ticker__track">
-          <ul className="hw-ticker__list">{events.map((e) => item(e, e.key))}</ul>
-          <ul className="hw-ticker__list" aria-hidden="true">{events.map((e) => item(e, `d-${e.key}`))}</ul>
-        </div>
-      </div>
-      <button type="button" className="hw-ticker__pause" onClick={() => setPaused((p) => !p)} aria-pressed={paused} aria-label={paused ? 'Resume ticker' : 'Pause ticker'}>
-        {paused ? (
-          <svg viewBox="0 0 24 24" width={14} height={14} aria-hidden="true"><path d="M7 4v16l13 -8z" fill="currentColor" /></svg>
-        ) : (
-          <svg viewBox="0 0 24 24" width={14} height={14} aria-hidden="true"><path d="M6 4h4v16h-4zM14 4h4v16h-4z" fill="currentColor" /></svg>
-        )}
-      </button>
-    </section>
-  );
-}
-
 /* ───────────────────────────── Top creators ───────────────────────────── */
 
 function TopCreators() {
@@ -502,20 +431,6 @@ function TopCreators() {
   );
 }
 
-/** Deterministic gradient blob for a wallet (no real identity, just a visual hash). */
-function WalletAvatar({ wallet }: { wallet: string }) {
-  let h = 0;
-  for (let i = 0; i < wallet.length; i++) h = (h * 31 + wallet.charCodeAt(i)) >>> 0;
-  const h1 = h % 360;
-  const h2 = (h1 + 70 + (h % 90)) % 360;
-  return (
-    <span
-      aria-hidden="true"
-      className="hw-wallet"
-      style={{ background: `conic-gradient(from ${h % 180}deg, hsl(${h1} 85% 60%), hsl(${h2} 85% 55%), hsl(${h1} 85% 60%))` }}
-    />
-  );
-}
 
 export default Battles;
 
