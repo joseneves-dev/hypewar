@@ -9,7 +9,7 @@ import { pool } from "./db.js";
 import { connection, faucetMusdc, loadFaucetPayer, withTimeout } from "./solana.js";
 
 const SOL_DRIP = 0.02 * LAMPORTS_PER_SOL; // fees + a few token accounts (rent ~0.002 each); stretches the SOL budget for guest wallets
-const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 2) * LAMPORTS_PER_SOL;
+const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 0.75) * LAMPORTS_PER_SOL;
 const DAILY_CAP = Number(process.env.FAUCET_DAILY_CAP ?? 200);
 const PER_IP_PER_HOUR = 5; // friends on one Wi-Fi / a demo room share an IP
 
