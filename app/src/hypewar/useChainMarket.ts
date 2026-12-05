@@ -8,7 +8,7 @@ import { startPoll } from './poll';
 
 /**
  * Live pm-AMM state for a demo battle that has a real devnet market.
- * Polls every `ms` while the tab is visible (default 10 s — the public devnet RPC rate-limits; null = read once).
+ * Polls every `ms` while the tab is visible (default 10 s — the public devnet RPC rate-limits; null = until one read works).
  * Returns the market with priceA replaced by the on-chain price when available.
  */
 export function useChainMarket(m: Market | undefined, ms: number | null = 10_000) {
@@ -33,7 +33,8 @@ export function useChainMarket(m: Market | undefined, ms: number | null = 10_000
 
   useEffect(() => {
     if (!address) return;
-    return startPoll(() => { void refresh(); }, ms);
+    // null: one good read is enough (a settled price doesn't move), but a failed one (429) is retried every 30 s.
+    return startPoll((stop) => { void refresh().then((a) => { if (a && ms === null) stop(); }); }, ms ?? 30_000);
   }, [address, ms, refresh]);
 
   const price = account ? yesPrice(account) : null;

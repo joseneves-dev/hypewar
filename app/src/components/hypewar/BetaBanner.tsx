@@ -13,6 +13,7 @@ export function BetaBanner() {
   const dismiss = () => {
     try { localStorage.setItem(BETA_KEY, '1'); } catch { /* private mode: hide for this page only */ }
     document.documentElement.setAttribute('data-hw-beta-off', '');
+    document.querySelector<HTMLElement>('.hw-nav__logo')?.focus(); // the × disappears: don't drop keyboard focus to <body>
   };
   return (
     <div className="hw-beta" role="note" aria-label="Beta notice">

@@ -10,7 +10,7 @@
  * as past tickets; the amount paid is saved at claim time, or recovered once from the claim
  * transaction on Solana (the token account's last balance before it closed) and cached.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
@@ -66,9 +66,10 @@ function getPaid(wallet: string, market: string, side: Side): number | null {
 
 export const refreshPositions = () => window.dispatchEvent(new Event('hw:positions'));
 
-/** Every market this site knows (seeded demo markets + real battles), id → market address. */
+/** Every market this site knows (seeded demo markets + real battles), id → market address.
+ *  A failed battle list throws: without it real tickets would silently vanish from "My bets". */
 async function knownMarkets(): Promise<Record<string, string>> {
-  const real = await fetchRealBattles().catch(() => []);
+  const real = await fetchRealBattles();
   return { ...ONCHAIN, ...Object.fromEntries(real.filter((m) => m.marketPda).map((m) => [m.id, m.marketPda!])) };
 }
 
@@ -78,9 +79,11 @@ export function usePositions() {
   const [positions, setPositions] = useState<ChainPosition[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const run = useRef(0); // only the latest load may set state (a slow load for a previous wallet must not win)
 
   const load = useCallback(async () => {
-    if (!publicKey) return setPositions(null);
+    const me = ++run.current;
+    if (!publicKey) { setPositions(null); setError(null); return; }
     setLoading(true);
     try {
       const wallet = publicKey.toBase58();
@@ -108,8 +111,9 @@ export function usePositions() {
           // The claim tx: the balance the token account had before it closed.
           const mint = side === 'a' ? a.yesMint : a.noMint;
           const ata = getAssociatedTokenAddressSync(mint, publicKey);
-          const sig = (await connection.getSignaturesForAddress(ata, { limit: 1 }).catch(() => []))[0];
-          const tx = sig ? await connection.getParsedTransaction(sig.signature, { maxSupportedTransactionVersion: 0 }).catch(() => null) : null;
+          // RPC errors throw (the page shows an error and retries) instead of showing a won ticket as a loss.
+          const sig = (await connection.getSignaturesForAddress(ata, { limit: 1 }))[0];
+          const tx = sig ? await connection.getParsedTransaction(sig.signature, { maxSupportedTransactionVersion: 0 }) : null;
           const pre = tx?.meta?.preTokenBalances?.find((x) => x.mint === mint.toBase58() && x.owner === wallet)?.uiTokenAmount.uiAmount;
           if (typeof pre !== 'number' || pre <= 0) return null;
           setPaid(wallet, address, side, pre);
@@ -117,15 +121,17 @@ export function usePositions() {
         },
         price: yesPrice,
       };
-      setPositions(await readPositions({
+      const out = await readPositions({
         programId: PROGRAM_ID, markets: await knownMarkets(), staked: stakedPairs(wallet),
         cost: (m, sd) => getCost(wallet, m, sd), paid: (m, sd) => getPaid(wallet, m, sd),
-      }, readers));
+      }, readers);
+      if (me !== run.current) return;
+      setPositions(out);
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (me === run.current) setError((e as Error).message);
     } finally {
-      setLoading(false);
+      if (me === run.current) setLoading(false);
     }
   }, [connection, publicKey]);
 

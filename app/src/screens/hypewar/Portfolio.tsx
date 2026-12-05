@@ -21,7 +21,7 @@ import {
   clockCells, outcomeLabel, sideColor, useCountUp,
 } from '../../components/hypewar/ArenaKit';
 
-interface Row { p: Position; m: Market; settled: boolean; won: boolean; value: number; pnl: number; payout: number; address?: string; costKnown: boolean; paid?: boolean }
+interface Row { p: Position; m: Market; settled: boolean; won: boolean; value: number; pnl: number; payout: number; address?: string; costKnown: boolean; paid?: boolean; amountUnknown?: boolean }
 type Filter = 'all' | 'live' | 'won' | 'lost';
 
 export function Portfolio() {
@@ -49,7 +49,9 @@ export function Portfolio() {
         const won = Boolean(cp.won);
         const value = settled ? (won ? cp.shares : 0) : cp.shares * (cp.priceSide ?? priceOf(m, cp.side));
         const cost = cp.cost ?? 0;
-        return [{ p: { marketId: cp.marketId, side: cp.side, shares: cp.shares, cost }, m, settled, won, value, pnl: cp.cost === null ? 0 : value - cost, payout: cp.shares, address: cp.address, costKnown: cp.cost !== null, paid: cp.paid }];
+        // Paid out but the amount couldn't be recovered: show "—", never a made-up loss.
+        const unknown = Boolean(cp.paidUnknown);
+        return [{ p: { marketId: cp.marketId, side: cp.side, shares: cp.shares, cost }, m, settled, won, value, pnl: cp.cost === null || unknown ? 0 : value - cost, payout: cp.shares, address: cp.address, costKnown: cp.cost !== null && !unknown, paid: cp.paid, amountUnknown: unknown }];
       })
       // Live first, then settled to claim, then past (paid-out) tickets; newest first within each.
       .sort((x, y) => Number(Boolean(x.paid)) - Number(Boolean(y.paid)) || Number(x.settled) - Number(y.settled) || y.m.endTs - x.m.endTs)
@@ -236,7 +238,7 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
 
       <dl className="hx-tix__nums">
         <div><dt>Staked</dt><dd className="ax-num">{r.costKnown ? musdc(p.cost) : '—'}</dd></div>
-        <div><dt>{state === 'live' ? 'Worth now' : 'Returned'}</dt><dd className="ax-num">{musdc(value)}</dd></div>
+        <div><dt>{state === 'live' ? 'Worth now' : 'Returned'}</dt><dd className="ax-num">{r.amountUnknown ? '—' : musdc(value)}</dd></div>
         <div>
           <dt>P/L</dt>
           <dd className={`ax-num hx-pl ${up ? 'is-up' : 'is-down'}`}>{r.costKnown ? <>{up ? <IconTrendUp size={14} /> : <IconTrendDown size={14} />}{up ? '+' : ''}{musdc(pnl)}</> : '—'}</dd>

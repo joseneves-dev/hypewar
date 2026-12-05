@@ -1,4 +1,5 @@
 'use client';
+import '../../styles/hypewar-screens.css';
 /*
  * Hypewar — /stats: traction read from Solana (the API classifies every transaction on each real
  * battle's pm-AMM market by the signer's mUSDC change). Every row links to Explorer so it can be checked.

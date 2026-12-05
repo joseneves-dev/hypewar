@@ -113,6 +113,10 @@ function toMarket(b: ApiBattle): Market {
 }
 
 let cache: Market[] = [];
+/** ms = null hooks retry this often until one read succeeds. */
+const RETRY_MS = 30_000;
+/** Extra reads of a settled battle whose pot or resolve link is still missing (≈ 5 min at 15 s). */
+const SETTLED_READS = 20;
 /** Any market by id: real battle (from the last API fetch) or demo battle. */
 export const findMarket = (id: string): Market | undefined => cache.find((m) => m.id === id);
 
@@ -147,39 +151,48 @@ export async function fetchRealBattles(): Promise<Market[]> {
   return list;
 }
 
-async function fetchRealBattle(id: string): Promise<Market | null> {
+/** One battle, with `complete` = its pot/fans (from /stats) and resolve link are in, so a settled battle has nothing left to update. */
+async function fetchRealBattle(id: string): Promise<{ m: Market; complete: boolean } | null> {
   const r = await fetch(`${API_URL}/battles/${id.replace(/^tw-/, '')}`, { cache: 'no-store' });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`API ${r.status}`); // a blip (429/502) keeps the last market on screen
-  const m = withFlows(toMarket((await r.json()) as ApiBattle), await chainFlows());
+  const b = (await r.json()) as ApiBattle;
+  const f = await chainFlows();
+  const m = withFlows(toMarket(b), f);
   cache = [m, ...cache.filter((x) => x.id !== m.id)];
-  return m;
+  return { m, complete: Boolean(f[m.id]) && Boolean(b.resolve_sig) };
 }
 
-/** Real battles list, refreshed every `ms` while the tab is visible (null = once). Empty (not an error) if the API is down. */
+/** Real battles list, refreshed every `ms` while the tab is visible (null = until one read works). Empty (not an error) if the API is down. */
 export function useRealBattles(ms: number | null = 30_000): Market[] & { loaded?: boolean } {
   const [list, setList] = useState<Market[] & { loaded?: boolean }>([]);
   useEffect(() => {
     let alive = true;
-    const stop = startPoll(() => { fetchRealBattles().then((l) => alive && setList(Object.assign(l, { loaded: true }))).catch(() => alive && setList((p) => Object.assign([...p], { loaded: true }))); }, ms);
+    const stop = startPoll((stopPoll) => {
+      fetchRealBattles().then((l) => { if (!alive) return; setList(Object.assign(l, { loaded: true })); if (ms === null) stopPoll(); })
+        .catch(() => alive && setList((p) => Object.assign([...p], { loaded: true })));
+    }, ms ?? RETRY_MS);
     return () => { alive = false; stop(); };
   }, [ms]);
   return list;
 }
 
-/** One real battle with its snapshot series, refreshed every `ms` while the tab is visible, until settled. */
+/** One real battle with its snapshot series, refreshed every `ms` while the tab is visible, until settled with its
+ *  pot and resolve link in (or SETTLED_READS more reads: /stats warms up after an API restart, group resolve links fill in later). */
 export function useRealBattle(id: string, ms = 20_000): { market: Market | null; loading: boolean } {
   const [market, setMarket] = useState<Market | null>(null);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!id) { setLoading(false); return; }
     let alive = true;
+    let settledReads = 0;
     const stop = startPoll((stopPoll) => {
-      fetchRealBattle(id).then((m) => {
+      fetchRealBattle(id).then((r) => {
         if (!alive) return;
-        setMarket(m);
+        setMarket(r?.m ?? null);
         setLoading(false);
-        if (m?.status === 'settled') stopPoll(); // final: nothing left to poll
+        if (!r) return stopPoll(); // gone
+        if (r.m.status === 'settled' && (r.complete || ++settledReads >= SETTLED_READS)) stopPoll(); // final
       }).catch(() => alive && setLoading(false));
     }, ms);
     return () => { alive = false; stop(); };

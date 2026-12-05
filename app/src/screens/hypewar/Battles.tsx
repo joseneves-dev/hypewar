@@ -52,7 +52,10 @@ export function Battles() {
   // A link to a section of this page (/#hw-how-title from the beta strip, /#arena from "Live") scrolls before the
   // battles load and push the section down: scroll to it again once they are in.
   useEffect(() => {
-    if (realBattles.loaded && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+    if (!realBattles.loaded || !location.hash) return;
+    let id = location.hash.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* malformed (#%): use as is — never crash the page */ }
+    document.getElementById(id)?.scrollIntoView();
   }, [realBattles.loaded]);
   const merged = realBattles;
   // Cards show the live on-chain odds (one batched API call), not the demo numbers.
@@ -184,7 +187,7 @@ export function Battles() {
           <div className="hw-promo">
             <span className="hw-promo__icon" aria-hidden="true"><IconBolt size={18} /></span>
             <span className="hw-promo__text">
-              <b>Don't trust, verify.</b> Every reading is a public Twitch API response, hashed into an SPL Memo; payouts are pm-AMM transactions.
+              <b>Don't trust, verify.</b> Every reading is a public Twitch API response with its SHA-256; the start and end readings are anchored in an SPL Memo on Solana; payouts are pm-AMM transactions.
             </span>
           </div>
           <div className="ax-card__footer hw-board__foot">
@@ -289,7 +292,7 @@ export function Battles() {
               </li>
               <li>
                 <span className="hw-steps__n">3</span>
-                <span><b>Cash the receipts.</b> Snapshots are hashed and posted on-chain; anyone can check the result before payout.</span>
+                <span><b>Cash the receipts.</b> Every snapshot is public and hashed, start and end are posted on-chain; anyone can check the result before payout.</span>
               </li>
             </ol>
             <Link href="/verify" className="hw-link"><IconShield size={14} /> See how results are verified <IconArrowRight size={14} /></Link>

@@ -21,6 +21,7 @@ export function useMusdcBalance() {
   const [balance, setBalance] = useState<number | null>(null);
   useEffect(() => {
     if (!publicKey) { setBalance(null); return; }
+    setBalance(null); // another wallet's number must not linger (the shared value, if known, arrives at once)
     const ata = getAssociatedTokenAddressSync(USDC_MINT, publicKey);
     const read = async (): Promise<number | undefined> => {
       try {
@@ -59,7 +60,7 @@ export function WalletBar() {
     try {
       const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: publicKey.toBase58() }) });
       const j = await r.json();
-      setMsg(r.ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.05 SOL for fees' : ''}` : j.error ?? 'Faucet failed');
+      setMsg(r.ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.02 SOL for fees' : ''}` : j.error ?? 'Faucet failed');
       setTimeout(refreshBalances, 1500);
     } catch {
       setMsg('Faucet unreachable — is the API running?');

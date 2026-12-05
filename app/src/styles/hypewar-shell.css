@@ -136,7 +136,7 @@ html[data-hw-beta-off] .hw-beta { display: none; }
 .hw-beta__close:hover { background: color-mix(in oklab, #FDE68A 12%, transparent); }
 .hw-beta__close:focus-visible, .hw-beta__link:focus-visible, .hw-beta__text--short:focus-visible { outline: 2px solid #FBBF24; outline-offset: 2px; }
 .hw-beta__inner > .hw-beta__pill { margin-inline-start: auto; } /* centred row, × pinned right */
-@media (max-width: 860px) {
+@media (max-width: 960px) {
   .hw-beta { font-size: 12.5px; }
   .hw-beta__inner { min-height: 28px; gap: 8px; justify-content: flex-start; }
   .hw-beta__inner > .hw-beta__pill { margin-inline-start: 0; }
@@ -145,4 +145,10 @@ html[data-hw-beta-off] .hw-beta { display: none; }
   .hw-beta__close { width: 32px; height: 28px; }
 }
 /* The "How it works" anchor lands below the 64px sticky nav. */
-#hw-how-title { scroll-margin-top: 88px; }
+#hw-how-title, #arena { scroll-margin-top: 88px; }
+
+/* Terms page: readable prose inside a card. */
+.hw-terms { display: grid; gap: var(--ax-space-5); max-width: 760px; }
+.hw-terms h2 { margin: 0 0 6px; font-size: var(--ax-text-md, 16px); font-weight: 700; color: var(--ax-text-strong); }
+.hw-terms p { margin: 0; color: var(--ax-text-muted); line-height: 1.6; }
+.hw-terms a { color: var(--ax-accent); }

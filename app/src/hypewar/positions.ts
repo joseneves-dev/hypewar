@@ -24,6 +24,7 @@ export interface ChainPosition {
   won: boolean | null; // null while unresolved
   endTs: number;
   paid?: boolean; // winnings already claimed (shares burned) — a past ticket
+  paidUnknown?: boolean; // claimed, but the amount couldn't be recovered from the claim transaction
 }
 
 export interface PositionReaders {
@@ -83,7 +84,7 @@ export async function readPositions(input: PositionInput, rpc: PositionReaders):
       const paidShares = input.paid(address, side) ?? (won ? await rpc.recoverPaid(address, a, side) : null);
       out.push({
         marketId: id, address, side, shares: paidShares ?? 0, cost: input.cost(address, side),
-        priceSide: null, resolved: true, won, endTs, paid: won,
+        priceSide: null, resolved: true, won, endTs, paid: won, ...(won && paidShares === null ? { paidUnknown: true } : {}),
       });
     }
   }

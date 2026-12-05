@@ -131,3 +131,17 @@ test('shared: a failed read (undefined) keeps the last value', async (t) => {
   off();
 });
 
+
+test('shared: a read that never answers is given up after 15 s, so later reads still happen', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_000_000 });
+  const doc = fakeDoc();
+  let reads = 0;
+  const got: number[] = [];
+  const read = () => { reads++; return reads === 1 ? new Promise<number>(() => {}) : Promise.resolve(42); }; // first one hangs
+  const off = subscribeShared('bal|w4', read, 30_000, (v: number) => got.push(v), { doc, target: null });
+  t.mock.timers.tick(15_000); await flush();
+  t.mock.timers.tick(15_000); await flush(); // next poll tick
+  assert.equal(reads, 2);
+  assert.deepEqual(got, [42]);
+  off();
+});

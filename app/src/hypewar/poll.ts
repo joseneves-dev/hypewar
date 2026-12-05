@@ -36,6 +36,7 @@ export function startPoll(fn: (stop: () => void) => void, ms: number | null, doc
   return stop;
 }
 
+const READ_TIMEOUT_MS = 15_000;
 interface Shared { value: unknown; subs: Set<(v: unknown) => void>; load: () => void; stop?: () => void; off?: () => void }
 const shared = new Map<string, Shared>();
 
@@ -55,8 +56,11 @@ export function subscribeShared<T>(key: string, read: () => Promise<T | undefine
     st.load = () => {
       if (busy) { again = true; return; }
       busy = true;
-      read().then((v) => { if (v !== undefined) { st.value = v; st.subs.forEach((f) => f(v)); } }, () => {})
-        .finally(() => { busy = false; if (again) { again = false; st.load(); } });
+      // A read that never settles (web3.js has no fetch timeout) must not block every later one.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), READ_TIMEOUT_MS); });
+      Promise.race([read(), timeout]).then((v) => { if (v !== undefined) { st.value = v; st.subs.forEach((f) => f(v)); } }, () => {})
+        .finally(() => { clearTimeout(timer); busy = false; if (again) { again = false; st.load(); } });
     };
     shared.set(key, (s = st));
   }

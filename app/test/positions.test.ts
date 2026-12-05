@@ -76,3 +76,16 @@ test('a ticket on a market that no longer exists is skipped, not a crash', async
   const { rpc, input } = setup([[yes('tw-1'), 3]], { [markets['tw-1']]: null });
   assert.deepEqual(await readPositions(input, rpc), []);
 });
+
+test('claimed winner whose payout can\'t be recovered is marked unknown (shown as "—"), never a 0 payout / loss', async () => {
+  const { rpc, input } = setup([], { [markets['tw-30']]: account({ resolved: true, winningSide: 1 }) }, [[markets['tw-30'], 'a']]);
+  rpc.recoverPaid = async () => null;
+  const [p] = await readPositions(input, rpc);
+  assert.deepEqual({ paid: p.paid, won: p.won, unknown: p.paidUnknown }, { paid: true, won: true, unknown: true });
+});
+
+test('an RPC error while recovering a payout is an error, not a silent 0', async () => {
+  const { rpc, input } = setup([], { [markets['tw-31']]: account({ resolved: true, winningSide: 1 }) }, [[markets['tw-31'], 'a']]);
+  rpc.recoverPaid = async () => { throw new Error('429 Too Many Requests'); };
+  await assert.rejects(readPositions(input, rpc), /429/);
+});
