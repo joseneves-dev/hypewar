@@ -110,7 +110,7 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
       <span className="hx-fighter__num ax-num" aria-label={`${c.displayName}: ${fmt(raw)} ${m.metricUnit}`}>
         {last ? (pctMetric ? shown.toFixed(0) : fmt(shown)) : '—'}
       </span>
-      <span className="hx-fighter__unit">{isPeak(m) ? `peak ${m.metricUnit}` : m.metricUnit}</span>
+      <span className="hx-fighter__unit">{isPeak(m) ? `peak ${m.metricUnit}` : m.real && m.metricUnit === 'followers' ? 'followers gained' : m.metricUnit}</span>
       <span className="hx-fighter__chips">
         {last && (
           <span className={`hx-delta ${change >= 0 ? 'is-up' : 'is-down'}`}>

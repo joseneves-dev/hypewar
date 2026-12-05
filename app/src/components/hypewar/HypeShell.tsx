@@ -24,8 +24,8 @@ const NAV: NavItem[] = [
   { href: '/', label: 'Battles', icon: <IconFlame size={18} />, match: (p, f) => p === '/' && f !== 'live' || p.startsWith('/battles') },
   { href: '/?filter=live#arena', label: 'Live', icon: <LiveDotIcon />, match: (p, f) => p === '/' && f === 'live' },
   { href: '/portfolio', label: 'My bets', icon: <IconWallet size={18} />, match: (p) => p.startsWith('/portfolio') },
-  { href: '/verify', label: 'Creators', icon: <IconShield size={18} />, match: (p) => p.startsWith('/verify') },
-  { href: '/stats', label: 'Stats', icon: <IconCoins size={18} />, match: (p) => p.startsWith('/stats') }, // desktop nav + footer only
+  { href: '/verify', label: 'For creators', icon: <IconShield size={18} />, match: (p) => p.startsWith('/verify') },
+  { href: '/stats', label: 'Stats', icon: <IconCoins size={18} />, match: (p) => p.startsWith('/stats') }, // in the mobile tabs too
 ];
 
 function Logo() {
@@ -41,7 +41,7 @@ function Logo() {
 function NavLinks({ variant }: { variant: 'top' | 'tabs' }) {
   const path = usePathname() || '/';
   const filter = useSearchParams()?.get('filter') ?? null;
-  const items = variant === 'tabs' ? [...NAV.slice(0, 3), { href: '/create', label: 'Start', icon: <IconPlus size={18} />, match: (p: string) => p.startsWith('/create') }, NAV[3]] : NAV;
+  const items = variant === 'tabs' ? [...NAV.slice(0, 3), NAV[4], { ...NAV[3], label: 'Creators' }] : NAV;
   return (
     <>
       {items.map((n) => {

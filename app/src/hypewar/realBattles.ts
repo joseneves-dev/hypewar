@@ -54,9 +54,7 @@ function toMarket(b: ApiBattle): Market {
   }
   const memos = snaps.filter((s) => s.memo_sig && s.side === 'a');
   const metric = b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
-  const at = b.metric === 'peak_viewers'
-    ? new Date(end).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-    : new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const at = new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const lineTxt = (line ?? 0).toLocaleString('en-US');
   return {
     id: `tw-${b.id}`,
@@ -100,10 +98,24 @@ let cache: Market[] = [];
 /** Any market by id: real battle (from the last API fetch) or demo battle. */
 export const findMarket = (id: string): Market | undefined => cache.find((m) => m.id === id);
 
+/** Pot and fans per battle, counted from Solana by GET /stats (cached there 5 min; here 60 s). */
+let flows: { at: number; p: Promise<Record<string, { volume: number; wallets: number }>> } | null = null;
+function chainFlows() {
+  if (!flows || Date.now() - flows.at > 60_000) {
+    flows = { at: Date.now(), p: fetch(`${API_URL}/stats`).then((r) => (r.ok ? r.json() : null))
+      .then((j: { markets?: { id: string; volume: number; wallets: number }[] } | null) => Object.fromEntries((j?.markets ?? []).map((x) => [`tw-${x.id}`, { volume: x.volume, wallets: x.wallets }])))
+      .catch(() => ({})) };
+  }
+  return flows.p;
+}
+const withFlows = (m: Market, f: Record<string, { volume: number; wallets: number }>): Market =>
+  f[m.id] ? { ...m, volume: f[m.id].volume, traders: f[m.id].wallets } : m;
+
 export async function fetchRealBattles(): Promise<Market[]> {
   const r = await fetch(`${API_URL}/battles`, { cache: 'no-store' });
   if (!r.ok) throw new Error(`API ${r.status}`);
-  const list = ((await r.json()) as ApiBattle[]).map(toMarket);
+  const f = await chainFlows();
+  const list = ((await r.json()) as ApiBattle[]).map((b) => withFlows(toMarket(b), f));
   cache = [...list, ...cache.filter((m) => !list.some((x) => x.id === m.id))];
   return list;
 }
@@ -112,7 +124,7 @@ export async function fetchRealBattle(id: string): Promise<Market | null> {
   const r = await fetch(`${API_URL}/battles/${id.replace(/^tw-/, '')}`, { cache: 'no-store' });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`API ${r.status}`); // a blip (429/502) keeps the last market on screen
-  const m = toMarket((await r.json()) as ApiBattle);
+  const m = withFlows(toMarket((await r.json()) as ApiBattle), await chainFlows());
   cache = [m, ...cache.filter((x) => x.id !== m.id)];
   return m;
 }

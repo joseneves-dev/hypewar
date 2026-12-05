@@ -11,7 +11,7 @@ import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, p
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { battleUrl, xShareUrl } from '../../hypewar/share';
-import { usePlayNow } from '../../hypewar/usePlayNow';
+import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
@@ -65,13 +65,13 @@ export function betErrorMessage(msg: string): string {
 export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
   const [side, setSide] = useState<Side>(initialSide ?? (m.priceA >= 0.5 ? 'a' : 'b'));
   useEffect(() => { if (initialSide) setSide(initialSide); }, [initialSide]);
-  const [amount, setAmount] = useState('25');
+  const [amount, setAmount] = useState('5');
   const [phase, setPhase] = useState<'idle' | 'signing' | 'done'>('idle');
   const [toast, setToast] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ticket, setTicket] = useState<{ side: Side; usdc: number; win: number; id: string; sig?: string } | null>(null);
 
-  const { connected, publicKey } = useWallet();
+  const { connected, publicKey, wallet } = useWallet();
   const { connection } = useConnection();
   const [funding, setFunding] = useState(false);
   const { setVisible } = useWalletModal();
@@ -299,7 +299,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             {!open ? (
               <><IconLock size={18} /> {demo ? 'Demo battle — not tradable' : m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — betting closed' : 'Betting closed'}</>
             ) : phase === 'signing' ? (
-              <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Confirm in wallet…</>
+              <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> {wallet && isGuest(wallet.adapter.name) ? 'Placing your bet on Solana…' : 'Confirm in your wallet…'}</>
             ) : real && !connected ? (
               <><IconBolt size={18} /> Play now — bet with free test money</>
             ) : (
@@ -318,7 +318,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
               <span className="ax-btn__label">{funding ? 'Sending test funds…' : `Get test funds (1,000 mUSDC) — you have ${usd(balance)}`}</span>
             </button>
           )}
-          {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
+          {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
           <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only — <b>set your wallet to Solana Devnet</b>.</p>
         </form>
       )}

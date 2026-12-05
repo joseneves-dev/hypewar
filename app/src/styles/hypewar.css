@@ -708,7 +708,7 @@
   height: max(10px, calc(var(--hw-av-size, var(--hw-av-base, 48px)) * 0.24));
 }
 @media (max-width: 575.98px) {
-  .hw-pick__name { display: none; }
+  .hw-pick__name { display: inline-block; max-width: 9ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 }
 
 /* Featured card: the whole card opens the battle (stretched title link); buttons and links inside stay on top. */

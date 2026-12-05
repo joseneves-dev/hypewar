@@ -45,7 +45,7 @@ export const PLATFORM: Record<Platform, { label: string; color: string }> = {
 
 export const KIND_LABEL: Record<Market['kind'], string> = {
   battle: 'Battle',
-  live_battle: 'Live battle',
+  live_battle: 'Head-to-head',
   over_under: 'Over / under',
   milestone: 'Milestone',
 };
