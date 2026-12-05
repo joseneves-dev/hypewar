@@ -81,7 +81,7 @@ app.get("/health", async (c) => {
 /** Real battles with their latest values and resolution (newest first). */
 let battlesCache: { at: number; data: unknown } | null = null;
 app.get("/battles", async (c) => {
-  if (battlesCache && Date.now() - battlesCache.at < 5_000) return c.json(battlesCache.data);
+  if (battlesCache && Date.now() - battlesCache.at < 20_000) return c.json(battlesCache.data);
   const { rows } = await pool.query(`
     SELECT m.*, r.outcome, r.dispute_until, r.memo_sig AS end_memo_sig, r.resolve_sig, r.finalized_at, r.override_reason,
       (SELECT json_object_agg(side, value) FROM (SELECT DISTINCT ON (side) side, value FROM snapshots s WHERE s.market_id = m.id ORDER BY side, taken_at DESC) x) AS latest,
@@ -91,7 +91,7 @@ app.get("/battles", async (c) => {
          SELECT side, max(value) AS mx, (array_agg(value ORDER BY taken_at))[1] AS f, (array_agg(value ORDER BY taken_at DESC))[1] AS l
          FROM snapshots s WHERE s.market_id = m.id AND s.taken_at <= m.end_ts + interval '2 minutes' GROUP BY side) y) AS score
     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
-    WHERE m.market_pda IS NOT NULL ORDER BY m.created_at DESC LIMIT 50`);
+    WHERE m.market_pda IS NOT NULL ORDER BY m.created_at DESC LIMIT 300`);
   // Live model odds for battles still running (cheap: a few hundred rows each).
   for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts, kind: r.kind, rule: r.rule }).catch(() => null);
   battlesCache = { at: Date.now(), data: rows };
