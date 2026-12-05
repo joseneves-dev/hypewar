@@ -10,6 +10,8 @@ import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
 import { fairProbability, type ModelPoint } from "./model.js";
+import { END_GRACE_MS, TRADING_SHARE, decideOutcome, lineOf, tradingEndOf } from "./outcome.js";
+export { lineOf, tradingEndOf };
 
 export type Metric = "peak_viewers" | "follower_gain";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
@@ -20,9 +22,6 @@ interface MarketRow {
   id: string; market_pda: string; kind: string; metric: Metric; side_a: SideInfo; side_b: SideInfo | null;
   rule: { type: string; threshold?: number }; start_ts: Date; end_ts: Date; status: string;
 }
-/** Over/under markets: one channel vs a fixed line (side_b is null). */
-export const lineOf = (m: { kind?: string; rule?: { threshold?: number } | null }) =>
-  m.kind === "over_under" && typeof m.rule?.threshold === "number" ? m.rule.threshold : undefined;
 
 /** Only one worker across all API instances: a Postgres advisory lock guards each tick (and admin overrides). */
 const LOCK_ID = 7_310_442;
@@ -108,7 +107,6 @@ export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; me
 }
 
 /** On-chain trading closes after this share of the battle (late bets on public data would drain the LP). */
-const TRADING_SHARE = 0.9;
 
 export async function createBattle(input: { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
   const opts = { ...validateBattle(input), startPriceBps: input.startPriceBps };
@@ -212,8 +210,6 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
   return { values, hash, rawPath, memoSig, memo };
 }
 
-/** Readings later than this after end_ts don't count (and a late end snapshot is flagged). */
-const END_GRACE_MS = 120_000;
 
 /** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first. */
 const MAX_GAP_MS = Number(process.env.MAX_GAP_MINUTES ?? 10) * 60_000;
@@ -221,45 +217,9 @@ async function computeOutcome(m: MarketRow) {
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
     [m.id, new Date(m.end_ts.getTime() + END_GRACE_MS)]);
-  const series = (s: "a" | "b") => rows.filter((r) => r.side === s).map((r) => Number(r.value));
-  const score = (s: "a" | "b") => {
-    const v = series(s);
-    if (!v.length) return null;
-    return m.metric === "peak_viewers" ? Math.max(...v) : v[v.length - 1] - v[0];
-  };
-  const line = lineOf(m);
-  const a = score("a");
-  const b = line !== undefined ? line : score("b"); // over/under: A against the line (YES = over)
-  const first = (s: "a" | "b") => series(s)[0] ?? null;
-  const last = (s: "a" | "b") => series(s).at(-1) ?? null;
-  const outcome: "yes" | "no" = a !== null && b !== null && a > b ? "yes" : "no";
-  // Peak viewers is a running maximum: a long hole in the readings could hide the real peak, so a gap over
-  // MAX_GAP_MS (from the start, or between readings) sends it to review. Follower totals are cumulative —
-  // last − first is exact whatever happened in between — so only a late first reading matters there.
-  // Every metric: the first reading must be near the start (a late baseline shortens a follower-gain window).
-  // A recorded peak above an over/under line makes YES certain whatever was missed (gaps can only hide a
-  // higher peak), so that case is never flagged.
-  let gapMin = 0;
-  const decidedOver = line !== undefined && m.metric === "peak_viewers" && a !== null && a > line;
-  if (!decidedOver) {
-    for (const s of line !== undefined ? (["a"] as const) : (["a", "b"] as const)) {
-      const ts = [m.start_ts.getTime(), ...rows.filter((r) => r.side === s).map((r) => r.taken_at.getTime())];
-      const upTo = m.metric === "peak_viewers" ? ts.length : Math.min(2, ts.length); // follower: start gap only
-      for (let i = 1; i < upTo; i++) gapMin = Math.max(gapMin, (ts[i] - ts[i - 1]) / 60_000);
-    }
-  }
-  const gappy = gapMin * 60_000 > MAX_GAP_MS;
-  // Ties, missing data and gappy peaks are NOT auto-settled (pm-AMM is binary, so "no" would silently pay B):
-  // they go to 'review' and an admin decides via POST /battles/:id/outcome.
-  const flagged = a === null || b === null || a === b || gappy;
-  return { a, b, outcome, flagged, first, last, gappy, gapMin: Math.round(gapMin) };
+  return decideOutcome(m, rows, MAX_GAP_MS);
 }
 
-/** When on-chain trading ends (createBattle: max(300 s, 90% of the battle) after the start). */
-export const tradingEndOf = (m: { start_ts: Date; end_ts: Date }) => {
-  const start = m.start_ts.getTime();
-  return start + Math.max(300_000, Math.round((m.end_ts.getTime() - start) * TRADING_SHARE / 1000) * 1000);
-};
 /** Peak over/under is decided the moment the peak passes the line (YES can't lose any more). */
 const crossesLine = (m: MarketRow) => {
   const line = lineOf(m);

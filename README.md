@@ -123,6 +123,8 @@ cd api && npm install && npm run wallet:new && cd ..   # resolver wallet (gitign
 #   then fund it with devnet SOL: https://faucet.solana.com
 docker compose watch          # db 127.0.0.1:5434, api 127.0.0.1:8787, app :3000 (hot reload)
 ```
+Tests: `cd api && npm test` — settlement rules (peak / follower gain / over-under, ties, the 2-minute cutoff, data gaps, early line crossing), the odds model (bounds, symmetry, decay, follower gains vs totals, app/API copies identical) and how /stats classifies transactions. They run on every push (GitHub Actions).
+
 Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_viewers|follower_gain] [minutes] [liquidity]`,
 `npm run battle:create -- <loginA> --line <n> [peak_viewers|follower_gain] [minutes] [liquidity]` (over/under),
 `npm run markets:seed` (devnet markets for the demo battles), `npm run pmamm:smoke`.

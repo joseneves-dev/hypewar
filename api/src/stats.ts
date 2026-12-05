@@ -6,7 +6,7 @@ import { PublicKey, type ParsedTransactionWithMeta, type TokenBalance } from "@s
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
-import { tradingEndOf } from "./battles.js";
+import { classifyTx, tradingEndOf } from "./outcome.js";
 
 const FEE = 0.02; // pm-AMM swap fee (half protocol, half market creator)
 const REFRESH_MS = 5 * 60_000;
@@ -96,12 +96,11 @@ async function compute(): Promise<Stats> {
       if (!seen) continue;
       const { signer, d, blockTime } = seen;
       if (!signer || signer === resolver) continue;
-      if (d < -1e-6) { trades++; volume += -d; wallets.add(signer); }
-      else if (d > 1e-6) {
-        if (blockTime * 1000 >= tradingEnd) { claims++; paidOut += d; }
-        else { trades++; volume += d; } // sold shares back while trading was open
-        wallets.add(signer);
-      }
+      const kind = classifyTx(d, blockTime, tradingEnd);
+      if (kind === 'none') continue;
+      wallets.add(signer);
+      if (kind === 'claim') { claims++; paidOut += d; }
+      else { trades++; volume += Math.abs(d); } // bet, or shares sold back while trading was open
     }
     wallets.forEach((w) => allWallets.add(w));
     markets.push({ id: m.id, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut) });

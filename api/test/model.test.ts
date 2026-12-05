@@ -1,0 +1,81 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fairProbability, normCdf, type ModelPoint } from "../src/model.ts";
+
+const T0 = Date.UTC(2026, 11, 5, 20, 0);
+const at = (m: number) => T0 + m * 60_000;
+const series = (to: number, fa: (t: number) => number, fb: (t: number) => number): ModelPoint[] =>
+  Array.from({ length: to + 1 }, (_, t) => ({ t: at(t), a: fa(t), b: fb(t) }));
+const inRange = (p: number) => Number.isFinite(p) && p >= 0 && p <= 1;
+
+test("normCdf matches known values", () => {
+  assert.ok(Math.abs(normCdf(0) - 0.5) < 1e-7);
+  assert.ok(Math.abs(normCdf(1.96) - 0.975) < 1e-3);
+  assert.ok(Math.abs(normCdf(-1.96) - 0.025) < 1e-3);
+});
+
+test("no data → null; one reading → a valid probability", () => {
+  assert.equal(fairProbability([], "peak_viewers", at(60), at(0)), null);
+  const r = fairProbability([{ t: at(0), a: 5000, b: 4000 }], "peak_viewers", at(60), at(0));
+  assert.ok(r && inRange(r.p));
+});
+
+test("the side ahead is favoured, and more so as time runs out", () => {
+  // a small lead (noisy sample) so the early odds are not already at the 98% cap
+  const s = series(30, (t) => 5050 + (t % 2 ? 40 : -40), () => 5000);
+  const mid = fairProbability(s, "peak_viewers", at(60), at(30))!;
+  const late = fairProbability(s, "peak_viewers", at(31), at(30))!;
+  assert.ok(mid.p > 0.5);
+  assert.ok(late.p > mid.p);
+});
+
+test("symmetry: swapping sides gives 1 − p", () => {
+  const s = series(20, (t) => 5000 + t * 30, (t) => 5200);
+  const p = fairProbability(s, "peak_viewers", at(60), at(20))!.p;
+  const q = fairProbability(s.map((x) => ({ ...x, a: x.b, b: x.a })), "peak_viewers", at(60), at(20))!.p;
+  assert.ok(Math.abs(p + q - 1) < 1e-6);
+});
+
+test("at or after the end the leader gets the capped maximum (98%, never NaN)", () => {
+  const s = series(60, () => 6000, () => 5000);
+  for (const now of [at(60), at(90)]) {
+    const r = fairProbability(s, "peak_viewers", at(60), now)!;
+    assert.ok(inRange(r.p));
+    assert.equal(r.p, 0.98); // odds are capped at 2–98% so the AMM never quotes a free win
+  }
+});
+
+test("follower gain uses gains, not totals: a small channel gaining faster is favoured", () => {
+  const s = series(120, (t) => 1_000_000 + t * 1, (t) => 10_000 + t * 5);
+  const r = fairProbability(s, "follower_gain", at(7 * 24 * 60), at(120))!;
+  assert.ok(r.p < 0.5);
+  assert.ok(inRange(r.p));
+});
+
+test("an early follower lead over a week is not treated as certain", () => {
+  // Real case (battle #5): A gained 1,050 vs 432 in the first hours of a 7-day battle.
+  const s = series(180, (t) => 11_900_000 + t * (1050 / 180), (t) => 5_500_000 + t * (432 / 180));
+  const r = fairProbability(s, "follower_gain", at(7 * 24 * 60), at(180))!;
+  assert.ok(r.p > 0.5 && r.p < 0.9, `p=${r.p}`);
+});
+
+test("over/under: far above the line late → near 1; far below → near 0", () => {
+  const above = fairProbability(series(55, () => 50_000, () => 0), "peak_viewers", at(60), at(55), { line: 30_000 })!;
+  const below = fairProbability(series(55, () => 10_000, () => 0), "peak_viewers", at(60), at(55), { line: 30_000 })!;
+  assert.ok(above.p >= 0.95);
+  assert.ok(below.p < 0.05);
+});
+
+test("probabilities stay valid on odd inputs (zeros, offline channel, flat lines)", () => {
+  const cases: ModelPoint[][] = [series(30, () => 0, () => 0), series(30, () => 0, () => 5000), series(30, () => 1, () => 1)];
+  for (const s of cases) for (const m of ["peak_viewers", "follower_gain"] as const) {
+    const r = fairProbability(s, m, at(60), at(30));
+    assert.ok(r && inRange(r.p), `${m} p=${r?.p}`);
+  }
+});
+
+test("the app's copy of the model is identical to the API's (only the header comment differs)", () => {
+  const strip = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
+  assert.equal(strip("../../app/src/hypewar/model.ts"), strip("../src/model.ts"));
+});

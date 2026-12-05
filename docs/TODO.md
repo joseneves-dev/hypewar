@@ -20,7 +20,7 @@ Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, r
 - [ ] **You** — Bet on a couple of them from your wallet (phone too)
 
 ## Sunday 6 Dec
-- [ ] **Claude** — Tests for the odds model + settlement rules (peak, follower gain, over/under, ties, crossing)
+- [x] **Claude** — Tests for the odds model + settlement rules (peak, follower gain, over/under, ties, crossing)
 - [ ] **Claude** — Final README: links to settled battles (evidence files, Memo + resolve transactions), live URLs
 - [ ] **Claude** — Evening: new battles again (keep something live for judges)
 - [ ] **You** — Second push for traction (reply to people, share settled results)

@@ -1,0 +1,121 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { END_GRACE_MS, classifyTx, decideOutcome, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
+
+const T0 = Date.UTC(2026, 11, 5, 20, 0);
+const min = (n: number) => new Date(T0 + n * 60_000);
+const GAP = 10 * 60_000;
+const battle = (metric: string, minutes = 60) => ({ kind: "battle", metric, rule: null, start_ts: min(0), end_ts: min(minutes) });
+const ou = (metric: string, line: number, minutes = 60) => ({ kind: "over_under", metric, rule: { threshold: line }, start_ts: min(0), end_ts: min(minutes) });
+/** Readings every `step` minutes from 0 to `to`, values from fa(t) / fb(t). */
+function readings(to: number, fa: (t: number) => number, fb?: (t: number) => number, step = 1): Reading[] {
+  const out: Reading[] = [];
+  for (let t = 0; t <= to; t += step) {
+    out.push({ side: "a", value: fa(t), taken_at: min(t) });
+    if (fb) out.push({ side: "b", value: fb(t), taken_at: min(t) });
+  }
+  return out;
+}
+
+test("peak viewers: highest reading per side wins, not the last one", () => {
+  // A peaks at 9,000 mid-battle then drops; B ends higher than A's last reading but never beats 9,000.
+  const r = decideOutcome(battle("peak_viewers"), readings(60, (t) => (t === 30 ? 9000 : 5000), () => 8000), GAP);
+  assert.equal(r.a, 9000);
+  assert.equal(r.b, 8000);
+  assert.equal(r.outcome, "yes");
+  assert.equal(r.flagged, false);
+});
+
+test("follower gain: last − first, not the bigger total", () => {
+  // A has 1M followers but gains 100; B has 10K and gains 500 → B wins.
+  const r = decideOutcome(battle("follower_gain"), readings(60, (t) => 1_000_000 + t * (100 / 60), (t) => 10_000 + t * (500 / 60)), GAP);
+  assert.equal(Math.round(r.a!), 100);
+  assert.equal(Math.round(r.b!), 500);
+  assert.equal(r.outcome, "no");
+});
+
+test("a tie is never auto-settled (goes to review)", () => {
+  const r = decideOutcome(battle("peak_viewers"), readings(60, () => 7000, () => 7000), GAP);
+  assert.equal(r.flagged, true);
+});
+
+test("missing data for one side goes to review", () => {
+  const r = decideOutcome(battle("peak_viewers"), readings(60, () => 7000), GAP);
+  assert.equal(r.b, null);
+  assert.equal(r.flagged, true);
+});
+
+test("readings after end + 2 min grace do not count", () => {
+  const rows = readings(60, () => 5000, () => 6000);
+  rows.push({ side: "a", value: 99_999, taken_at: new Date(min(60).getTime() + END_GRACE_MS + 1000) });
+  const r = decideOutcome(battle("peak_viewers"), rows, GAP);
+  assert.equal(r.a, 5000);
+  assert.equal(r.outcome, "no");
+  // ...but one inside the grace window does
+  rows.push({ side: "a", value: 7000, taken_at: new Date(min(60).getTime() + 60_000) });
+  assert.equal(decideOutcome(battle("peak_viewers"), rows, GAP).outcome, "yes");
+});
+
+test("over/under peak: strictly above the line is Over; exactly on the line goes to review", () => {
+  assert.equal(decideOutcome(ou("peak_viewers", 30_000), readings(60, () => 30_001), GAP).outcome, "yes");
+  assert.equal(decideOutcome(ou("peak_viewers", 30_000), readings(60, () => 29_999), GAP).outcome, "no");
+  const onLine = decideOutcome(ou("peak_viewers", 30_000), readings(60, () => 30_000), GAP);
+  assert.equal(onLine.flagged, true);
+});
+
+test("over/under follower gain compares the gain (not the total) with the line", () => {
+  const r = decideOutcome(ou("follower_gain", 500), readings(60, (t) => 2_000_000 + t * 10), GAP); // +600
+  assert.equal(r.a, 600);
+  assert.equal(r.outcome, "yes");
+});
+
+test("peak battle: a gap longer than the limit goes to review", () => {
+  const rows = readings(60, () => 5000, () => 6000).filter((r) => r.taken_at < min(20) || r.taken_at > min(35));
+  const r = decideOutcome(battle("peak_viewers"), rows, GAP);
+  assert.equal(r.gappy, true);
+  assert.equal(r.flagged, true);
+  assert.ok(r.gapMin >= 15);
+});
+
+test("peak over/under already above the line is never flagged for gaps (YES is certain)", () => {
+  const rows = readings(60, (t) => (t === 5 ? 40_000 : 10_000)).filter((r) => r.taken_at < min(10) || r.taken_at > min(50));
+  const r = decideOutcome(ou("peak_viewers", 32_000), rows, GAP);
+  assert.equal(r.outcome, "yes");
+  assert.equal(r.flagged, false);
+});
+
+test("follower gain ignores mid-battle gaps but flags a late first reading", () => {
+  const mid = readings(60, (t) => 1000 + t, (t) => 1000 + 2 * t).filter((r) => r.taken_at < min(10) || r.taken_at > min(40));
+  assert.equal(decideOutcome(battle("follower_gain"), mid, GAP).flagged, false);
+  const late = readings(60, (t) => 1000 + t, (t) => 1000 + 2 * t).filter((r) => r.taken_at >= min(30));
+  const r = decideOutcome(battle("follower_gain"), late, GAP);
+  assert.equal(r.gappy, true);
+  assert.equal(r.flagged, true);
+});
+
+test("readings arriving out of order are sorted before scoring", () => {
+  const rows = readings(60, (t) => 1000 + t * 10, (t) => 1000 + t * 5).reverse();
+  const r = decideOutcome(battle("follower_gain"), rows, GAP);
+  assert.equal(r.a, 600);
+  assert.equal(r.b, 300);
+  assert.equal(r.outcome, "yes");
+});
+
+test("lineOf only applies to over/under markets", () => {
+  assert.equal(lineOf({ kind: "over_under", rule: { threshold: 5 } }), 5);
+  assert.equal(lineOf({ kind: "battle", rule: { threshold: 5 } }), undefined);
+  assert.equal(lineOf({ kind: "over_under", rule: null }), undefined);
+});
+
+test("trading ends at 90% of the battle, but never before 5 minutes", () => {
+  assert.equal(tradingEndOf({ start_ts: min(0), end_ts: min(100) }), min(90).getTime());
+  assert.equal(tradingEndOf({ start_ts: min(0), end_ts: min(3) }), min(5).getTime());
+});
+
+test("stats: spend = bet, receive while open = sale, receive after trading end = claim", () => {
+  const end = min(54).getTime();
+  assert.equal(classifyTx(-25, min(10).getTime() / 1000, end), "bet");
+  assert.equal(classifyTx(12, min(20).getTime() / 1000, end), "sale");
+  assert.equal(classifyTx(34.78, min(70).getTime() / 1000, end), "claim");
+  assert.equal(classifyTx(0, min(70).getTime() / 1000, end), "none");
+});

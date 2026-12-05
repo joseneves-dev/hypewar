@@ -1,0 +1,68 @@
+// Pure settlement rules (no DB, no chain) — used by the worker (battles.ts) and /stats, and unit-tested.
+
+/** Readings later than this after end_ts don't count (and a late end snapshot is flagged). */
+export const END_GRACE_MS = 120_000;
+/** Share of the battle during which the on-chain market accepts trades. */
+export const TRADING_SHARE = 0.9;
+
+export interface OutcomeMarket {
+  kind?: string; metric: string; rule?: { threshold?: number } | null; start_ts: Date; end_ts: Date;
+}
+export interface Reading { side: "a" | "b"; value: string | number; taken_at: Date }
+
+/** Over/under markets: one channel vs a fixed line (side_b is null). */
+export const lineOf = (m: { kind?: string; rule?: { threshold?: number } | null }) =>
+  m.kind === "over_under" && typeof m.rule?.threshold === "number" ? m.rule.threshold : undefined;
+
+/** When on-chain trading ends (createBattle: max(300 s, 90% of the battle) after the start). */
+export const tradingEndOf = (m: { start_ts: Date; end_ts: Date }) => {
+  const start = m.start_ts.getTime();
+  return start + Math.max(300_000, Math.round((m.end_ts.getTime() - start) * TRADING_SHARE / 1000) * 1000);
+};
+
+/**
+ * Outcome from the readings inside the window (up to END_GRACE_MS after the end):
+ * peak = max per side, follower_gain = last − first. YES = side A (or Over) wins.
+ * `flagged` = not safe to auto-settle (tie, missing data, or a gap that could hide the peak) → admin review.
+ */
+export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: number) {
+  const cutoff = m.end_ts.getTime() + END_GRACE_MS;
+  const rows = allRows.filter((r) => r.taken_at.getTime() <= cutoff).sort((x, y) => x.taken_at.getTime() - y.taken_at.getTime());
+  const series = (s: "a" | "b") => rows.filter((r) => r.side === s).map((r) => Number(r.value));
+  const score = (s: "a" | "b") => {
+    const v = series(s);
+    if (!v.length) return null;
+    return m.metric === "peak_viewers" ? Math.max(...v) : v[v.length - 1] - v[0];
+  };
+  const line = lineOf(m);
+  const a = score("a");
+  const b = line !== undefined ? line : score("b"); // over/under: A against the line (YES = over)
+  const first = (s: "a" | "b") => series(s)[0] ?? null;
+  const last = (s: "a" | "b") => series(s).at(-1) ?? null;
+  const outcome: "yes" | "no" = a !== null && b !== null && a > b ? "yes" : "no";
+  // Peak viewers is a running maximum: a long hole in the readings could hide the real peak, so a gap over
+  // maxGapMs (from the start, or between readings) sends it to review. Follower totals are cumulative —
+  // last − first is exact whatever happened in between — so only a late first reading matters there.
+  // A recorded peak above an over/under line makes YES certain whatever was missed (gaps can only hide a
+  // higher peak), so that case is never flagged.
+  let gapMin = 0;
+  const decidedOver = line !== undefined && m.metric === "peak_viewers" && a !== null && a > line;
+  if (!decidedOver) {
+    for (const s of line !== undefined ? (["a"] as const) : (["a", "b"] as const)) {
+      const ts = [m.start_ts.getTime(), ...rows.filter((r) => r.side === s).map((r) => r.taken_at.getTime())];
+      const upTo = m.metric === "peak_viewers" ? ts.length : Math.min(2, ts.length); // follower: start gap only
+      for (let i = 1; i < upTo; i++) gapMin = Math.max(gapMin, (ts[i] - ts[i - 1]) / 60_000);
+    }
+  }
+  const gappy = gapMin * 60_000 > maxGapMs;
+  // Ties, missing data and gappy peaks are NOT auto-settled (pm-AMM is binary, so "no" would silently pay B).
+  const flagged = a === null || b === null || a === b || gappy;
+  return { a, b, outcome, flagged, first, last, gappy, gapMin: Math.round(gapMin) };
+}
+
+/** /stats: what a user transaction on a market was, from the signer's mUSDC change. */
+export function classifyTx(d: number, blockTimeSec: number, tradingEndMs: number): "bet" | "sale" | "claim" | "none" {
+  if (d < -1e-6) return "bet";
+  if (d > 1e-6) return blockTimeSec * 1000 >= tradingEndMs ? "claim" : "sale";
+  return "none";
+}
