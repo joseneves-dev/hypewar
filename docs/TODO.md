@@ -12,7 +12,7 @@ Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, r
 - [x] 3 battles settled in production (sodapoppin vs Tfue, Ludwig vs Gotaga, HasanAbi over 32K)
 
 ## Saturday 5 Dec
-- [ ] **Claude** — Link previews (Open Graph / X card image + title for home and each battle)
+- [x] **Claude** — Link previews (Open Graph / X card image + title for home and each battle)
 - [x] **Claude** — `/stats` page: battles settled, wallets, volume, bets (real numbers for video + judges)
 - [ ] **Claude** — Texts for posts (X, Solana/pm-AMM Discords, friends) — say "use Phantom/Solflare, not MetaMask"
 - [ ] **You** — Post them; ask friends to bet (goal: 10–30 different wallets)
@@ -37,4 +37,10 @@ Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, r
 - [ ] **Claude** — Final check: site, API health, worker running, README links
 
 ## Not before the deadline
-Instagram / YouTube / X data, mainnet, new market types, LP liquidity recovery.
+Instagram / YouTube / X data, mainnet, new market types.
+
+## Added Sat 5 Dec ✅
+- [x] **Play now** guest wallet with automatic test funds (no wallet app)
+- [x] Share my pick / Share win (X) + live Open Graph battle cards
+- [x] LP liquidity recovered after settlement; LP net on /stats; "Why pm-AMM" chart
+- [x] Fee split verified on-chain (1% creator + 1% protocol)

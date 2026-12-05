@@ -12,11 +12,11 @@ Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Dec 
 the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · API: https://hypewar-production.up.railway.app · Demo video: *(coming with the submission)*
 
 ## Try it in 2 minutes
-1. Set your wallet (Phantom / Solflare) to **Devnet**. MetaMask's Solana support has no Devnet yet, so use
-   Phantom or Solflare.
-2. Open the app → **Connect wallet** → wallet menu → **Get test funds** (1,000 mUSDC + a little SOL for fees).
-3. Open a live battle, pick a side, bet $5 — the ticket links the transaction on Solana Explorer.
-4. When the battle ends: end snapshot → dispute window → resolved on-chain → **My bets → Claim**.
+1. Open the app → **Play now**: a test wallet is created in your browser and funded automatically
+   (1,000 mUSDC + a little SOL). No wallet app needed. *(Or connect Phantom / Solflare on Devnet and use
+   wallet menu → Get test funds. MetaMask's Solana support has no Devnet yet.)*
+2. Open a live battle, pick a side, bet $5 — the ticket links the transaction on Solana Explorer.
+3. When the battle ends: end snapshot → dispute window → resolved on-chain → **My bets → Claim**.
 
 ## What's in it
 - **Real battles** between live Twitch channels: snapshots every minute (Twitch Helix), raw JSON evidence
@@ -39,7 +39,7 @@ payout is fully funded up front.
 **Crowd odds.** The pool holds YES and NO reserves. The price of A (its implied chance) is
 `P = Φ((reserveNo − reserveYes) / L_eff)`, with `L_eff = L₀ · √(time left)` (Paradigm's pm-AMM).
 Betting on A takes YES out of the pool, so A's price rises. Payout multiplier = `1 / P`.
-Each bet pays a 2% fee: half to the protocol, half to the market creator.
+Each bet pays a 2% fee: half to the protocol, half to the market creator (checked on-chain: a $5 bet sends 0.05 to each).
 
 **Model odds.** `P(A wins) = Φ(expected lead / (σ · √time left))`: lead from the live snapshots (peak
 viewers: difference of peaks so far; follower gain: difference of gains plus a capped trend), σ from how the
@@ -49,6 +49,9 @@ for their length (clamped 20–80%), so nobody gets a free 50/50.
 **Who backs it.** The market creator deposits liquidity (the resolver wallet on devnet) and is the
 counterparty: the LP earns fees and the losing side's stakes, and loses when bettors beat the odds.
 Liquidity shrinks with `√(time left)`, limiting losses to informed traders late in the window.
+After settlement the worker takes the LP's money back (pm-AMM refuses `withdrawLiquidity` once resolved, so it
+calls `claimLpResiduals` + `claimWinnings`), and `/stats` shows deposited / returned / net per battle from chain.
+The **Why pm-AMM** section on `/stats` charts the liquidity decay against a constant-liquidity AMM.
 
 **Settlement.**
 1. The worker reads the Twitch API every `SNAPSHOT_SECONDS` and stores each raw response as evidence.
@@ -104,7 +107,7 @@ Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  P
 |---|---|
 | `GET /health` | API + database status |
 | `GET /battles`, `GET /battles/:id` | real battles, snapshots, model odds, resolution |
-| `GET /stats` | traction read from Solana: battles, user bets, unique wallets, volume, claims (cached 5 min; page at `/stats`) |
+| `GET /stats` | traction read from Solana: battles, user bets, unique wallets, volume, claims, LP deposited/returned/net (cached 5 min; page at `/stats`) |
 | `GET /prices?addrs=a,b` | on-chain prices for many markets (cached 30 s) |
 | `GET /twitch/live` | live Twitch channels (cached 60 s) |
 | `POST /faucet` | devnet test funds (limited per wallet / IP / day) |
