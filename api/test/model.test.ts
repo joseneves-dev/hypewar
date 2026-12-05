@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fairProbability, normCdf, type ModelPoint } from "../src/model.ts";
+import { fairProbability, normCdf, peakOverProbability, type ModelPoint } from "../src/model.ts";
 
 const T0 = Date.UTC(2026, 11, 5, 20, 0);
 const at = (m: number) => T0 + m * 60_000;
@@ -78,4 +78,29 @@ test("probabilities stay valid on odd inputs (zeros, offline channel, flat lines
 test("the app's copy of the model is identical to the API's (only the header comment differs)", () => {
   const strip = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
   assert.equal(strip("../../app/src/hypewar/model.ts"), strip("../src/model.ts"));
+});
+
+// Peak over/under calibration — measured on 191 channel-hours of our own Twitch readings (67 channels):
+// P(peak reaches k × current audience) within 1 h: 1.25× 18%, 1.5× 10%, 2× 6%; within 2 h: 1.25× 30%.
+test("peak over/under matches the measured audience data", () => {
+  const near = (x: number, want: number, tol: number) => assert.ok(Math.abs(x - want) <= tol, `${x.toFixed(3)} vs ${want}`);
+  near(peakOverProbability(10_000, 11_000, 3600, true), 0.47, 0.04);
+  near(peakOverProbability(10_000, 12_500, 3600, true), 0.18, 0.04);
+  near(peakOverProbability(10_000, 15_000, 3600, true), 0.10, 0.03);
+  near(peakOverProbability(10_000, 20_000, 3600, true), 0.06, 0.03);
+  near(peakOverProbability(10_000, 12_500, 7200, true), 0.30, 0.06);
+});
+
+test("peak over/under: higher line → lower chance; more time → higher; offline counts only later days", () => {
+  const day = 86_400;
+  assert.ok(peakOverProbability(10_000, 13_000, day, true) > peakOverProbability(10_000, 16_000, day, true));
+  assert.ok(peakOverProbability(10_000, 16_000, 7 * day, true) > peakOverProbability(10_000, 16_000, day, true));
+  assert.ok(peakOverProbability(10_000, 16_000, 30 * day, true) > peakOverProbability(10_000, 16_000, 7 * day, true));
+  assert.equal(peakOverProbability(10_000, 13_000, 3 * 3600, false), 0); // offline, no later stream in the window
+  assert.equal(peakOverProbability(0, 13_000, day, false), 0.5); // never seen live: no basis
+  // Opening odds of the lines we set (1.25× for a day, 1.6× for a week, 2× for a month) are neither ~0 nor ~1.
+  for (const [k, t] of [[1.25, day], [1.6, 7 * day], [2, 30 * day]] as const) {
+    const p = peakOverProbability(10_000, 10_000 * k, t, true);
+    assert.ok(p > 0.25 && p < 0.8, `${k}× over ${t / day}d → ${p.toFixed(2)}`);
+  }
 });

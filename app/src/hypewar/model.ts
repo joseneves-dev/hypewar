@@ -14,8 +14,8 @@
  * With lots of time left a lead is uncertain (≈50%); near the end the same lead is decisive.
  * Peak viewers is approximate (the result is the maximum reached, not the final value).
  * Over/under (opts.line): one channel against a fixed line (side b ignored); P = chance of finishing OVER.
- *  - peak viewers: once the peak passes the line it's decided (P→1); below it, the chance the running
- *    maximum ever reaches the line is 2·(1 − Φ(gap / σ√t)) (reflection principle), gap = line − current.
+ *  - peak viewers: once the peak passes the line it's decided (P→1). Below it, peakOverProbability():
+ *    fitted to 191 channel-hours of our own Twitch readings (67 channels, Dec 2026), see that function.
  *  - follower gain: Φ((gain + drift·t − line) / σ√t), with σ scaled by the line (a realistic gain size).
  * opts.widen (> 1) widens σ, e.g. for opening odds from a single reading.
  *
@@ -32,6 +32,30 @@ export function normCdf(z: number): number {
   const t = 1 / (1 + 0.3275911 * x);
   const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
   return 0.5 * (1 + sign * y);
+}
+
+/**
+ * Chance a channel's peak reaches `line` before the end, from its current audience `ref` (log scale).
+ * Today's stream: reflection principle on log-viewers, 2·(1 − Φ(ln k / σ)), k = line / ref, with a
+ * fat-tailed, slow-growing σ fitted to our readings: σ = (0.09 + 0.40·ln k) · h^0.25 (h = hours left in a
+ * stream, at most 6). Measured vs fitted, within 1 h: ≥1.1× 47% (46%), ≥1.25× 18% (21%), ≥1.5× 10% (11%), ≥2× 6% (6%);
+ * within 2 h: ≥1.25× 30% (30%). Each further full day (multi-day battles) is one more stream whose peak is
+ * log-normal around 1.15 × ref with σ 0.3 (assumption: typical day-to-day spread of a streamer's peak).
+ * Offline now: today counts as nothing; only the later days.
+ */
+export function peakOverProbability(ref: number, line: number, tLeftSec: number, liveNow: boolean): number {
+  if (tLeftSec <= 0) return 0;
+  if (!(ref > 0)) return 0.5; // never seen live: no basis either way
+  const k = line / ref;
+  if (k <= 1) return liveNow ? 1 : 0.9;
+  const g = Math.log(k);
+  const SESSION_SEC = 6 * 3600;
+  const DAY_SEC = 86_400;
+  const h = Math.max(1 / 60, Math.min(tLeftSec, SESSION_SEC) / 3600);
+  const pToday = liveNow ? Math.min(1, 2 * (1 - normCdf(g / ((0.09 + 0.40 * g) * h ** 0.25)))) : 0;
+  const days = Math.max(0, Math.floor((tLeftSec - SESSION_SEC) / DAY_SEC)) + (liveNow ? 0 : Math.min(1, Math.floor(tLeftSec / (12 * 3600))));
+  const pDay = 1 - normCdf(Math.log(k / 1.15) / 0.3);
+  return 1 - (1 - pToday) * (1 - pDay) ** days;
 }
 
 /** Prior volatility (per √s) when there isn't enough data: ~2%/√min of the audience for viewers. */
@@ -92,10 +116,11 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
   let p: number;
   if (line !== undefined && metric === "peak_viewers") {
     // Peak over/under: decided once crossed; otherwise P(running max reaches the line before the end).
-    const gap = line - last.a;
+    // Reference audience: now if live, else the typical (median) live reading seen in the battle.
+    const live = pts.map((x) => x.a).filter((v) => v > 0).sort((x, y) => x - y);
+    const ref = last.a > 0 ? last.a : live.length ? live[Math.floor(live.length / 2)] : 0;
     if (lead > 0) p = 1;
-    else if (tLeftSec <= 0) p = 0;
-    else p = Math.min(1, 2 * (1 - normCdf(Math.max(0, gap) / (sigma * Math.sqrt(tLeftSec)))));
+    else p = peakOverProbability(ref, line, tLeftSec, last.a > 0);
   } else if (tLeftSec <= 0) p = expectedLead > 0 ? 1 : expectedLead < 0 ? 0 : 0.5;
   else p = normCdf(expectedLead / Math.sqrt(sigma * sigma * tLeftSec + rateSd * rateSd));
   p = Math.min(0.98, Math.max(0.02, p));

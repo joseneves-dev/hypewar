@@ -19,6 +19,11 @@ Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, r
 - [ ] **Claude** — Evening: create 2–3 new real battles when big streamers are live
 - [ ] **You** — Bet on a couple of them from your wallet (phone too)
 
+- [x] **Claude** — 100 events (50 head-to-head, 50 over/under; 1 day / 1 week / 1 month) + home filters for them
+- [ ] **You** — Top up the resolver's devnet SOL at https://faucet.solana.com → `4a1NxgG8Vb6yP4btX7VvaXBRVz16Yw6vqycuWyYWor78` (≈1.2 SOL left; "Play now" stops sending SOL below 0.75)
+- [ ] **Claude** — Over/under odds calibrated on real viewer data
+- [ ] **Claude** — New bet types: "Who peaks highest" (multi-outcome) and "Go-live deadline"
+
 ## Sunday 6 Dec
 - [x] **Claude** — Tests for the odds model + settlement rules (peak, follower gain, over/under, ties, crossing)
 - [ ] **Claude** — Final README: links to settled battles (evidence files, Memo + resolve transactions), live URLs

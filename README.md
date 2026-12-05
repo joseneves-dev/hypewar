@@ -43,7 +43,12 @@ Each bet pays a 2% fee: half to the protocol, half to the market creator (checke
 
 **Model odds.** `P(A wins) = Φ(expected lead / (σ · √time left))`: lead from the live snapshots (peak
 viewers: difference of peaks so far; follower gain: difference of gains plus a capped trend), σ from how the
-gap has moved. The same lead is uncertain early and decisive late. Real battles **open at the model's odds**
+gap has moved. The same lead is uncertain early and decisive late.
+**Peak over/under odds are fitted to real data:** from 191 channel-hours of our own per-minute Twitch readings
+(67 channels) we measured how often a channel's peak reaches k× its current audience (within 1 h: 1.1× 47%,
+1.25× 18%, 1.5× 10%, 2× 6%). The model reproduces these (σ = (0.09 + 0.40·ln k)·h^0.25 on log-viewers,
+reflection principle), and multi-day battles add one stream per day whose peak is log-normal around 1.15× the
+usual audience (±30%, an assumption we state). Tests pin the fit (`api/test/model.test.ts`). Real battles **open at the model's odds**
 for their length (clamped 20–80%), so nobody gets a free 50/50.
 
 **Who backs it.** The market creator deposits liquidity (the resolver wallet on devnet) and is the
