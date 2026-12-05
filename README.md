@@ -137,5 +137,6 @@ Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_view
 Product vision and goals: [`docs/VISION.md`](docs/VISION.md). The original planning docs in [`docs/`](docs/) are historical — the build evolved from them.
 
 ## License
-Hypewar's own code is MIT ([`LICENSE`](LICENSE)). The pm-AMM program and SDK keep their own licences; the Vireo
-design system is used under the author's licence.
+**All rights reserved** — see [`LICENSE`](LICENSE). The code is public so it can be read and judged; it may not be
+used, copied, modified or deployed without written permission. The pm-AMM program and SDK keep their own licences;
+the Vireo design system is used under the author's licence.
