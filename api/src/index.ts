@@ -265,9 +265,20 @@ app.use("/evidence/*", serveStatic({ root: EVIDENCE_DIR, rewriteRequestPath: (p)
 mkdirSync(EVIDENCE_DIR, { recursive: true });
 if (process.env.NODE_ENV === "production" && !process.env.TRUST_PROXY) console.warn("[api] TRUST_PROXY is not set: behind a proxy every faucet user shares one IP limit");
 await migrate();
-serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {
+const server = serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {
   console.log(`[api] listening on :${info.port}`);
 });
+// Railway stops the old container with SIGTERM on every deploy. Exit 0, so a normal redeploy isn't reported as
+// "Deployment crashed" (npm used to turn the signal into an error exit). In-flight work stops exactly as before;
+// the worker's DB state is designed to resume after an interrupted tick.
+const shutdown = (sig: string) => {
+  console.log(`[api] ${sig}: shutting down`);
+  server.close();
+  setTimeout(() => process.exit(0), 2_000).unref(); // don't wait on a long query
+  pool.end().catch(() => {}).finally(() => process.exit(0));
+};
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));
 if (process.env.WORKER !== "off") startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
 // Warm /stats so the first visitor after a deploy does not wait for a full pass over Solana.
 setTimeout(() => { void getStats(); }, 20_000).unref(); // starts the first pass; failures are logged inside

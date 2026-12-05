@@ -24,4 +24,6 @@ COPY src ./src
 # Runs as root: Railway mounts volumes owned by root, so a non-root user could not write evidence there.
 RUN mkdir -p /app/evidence
 EXPOSE 8787
-CMD ["npm", "start"]
+# Node directly (not npm): it gets SIGTERM itself and exits 0 on a redeploy (src/index.ts), so Railway
+# doesn't report every deploy as a crash. Same as `npm start` (tsx src/index.ts).
+CMD ["node", "--import", "tsx", "src/index.ts"]
