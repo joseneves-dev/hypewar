@@ -7,7 +7,7 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { ApexChart } from '../charts/ApexChart';
 import type { Market, Trade } from '../../hypewar/types';
-import { PLATFORM, compact, shortAddr, usd, scoreOf, isPeak } from '../../hypewar/format';
+import { PLATFORM, compact, shortAddr, musdc, scoreOf, isPeak } from '../../hypewar/format';
 import { IconCheck, IconClock, IconCoins, IconExternal, IconFile, IconFlame, IconShield, IconUsers } from '../../hypewar/icons';
 import {
   FanAvatar, IconBlocks, IconBroadcast, IconChevronDown, IconHash, IconScale, ago, hypeScore, hypeTier, outcomeLabel,
@@ -149,7 +149,7 @@ export function HypeMeter({ m }: { m: Market }) {
           )}
         </div>
         <div className="ax-gauge__rows">
-          <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconCoins size={13} /> Volume</span><span className="ax-gauge__row-value ax-num">{usd(m.volume, 0)}</span></div>
+          <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconCoins size={13} /> Volume</span><span className="ax-gauge__row-value ax-num">{musdc(m.volume, 0)}</span></div>
           <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconUsers size={13} /> Fans in</span><span className="ax-gauge__row-value ax-num">{m.traders}</span></div>
           <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconFlame size={13} /> Bets / hr</span><span className="ax-gauge__row-value ax-num">{lastHour}</span></div>
         </div>
@@ -246,7 +246,7 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
     <section className="ax-card hx-feed" role="region" aria-label="Hype feed">
       <div className="ax-card__header">
         <div className="ax-card__titles">
-          <span className="ax-card__eyebrow">{m.traders} fans · {usd(m.volume, 0)} in the pot</span>
+          <span className="ax-card__eyebrow">{m.traders} fans · {musdc(m.volume, 0)} in the pot</span>
           <h2 className="ax-card__title">The crowd</h2>
         </div>
         <div className="ax-tabs ax-tabs--pill hx-feed__tabs">
@@ -260,10 +260,10 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
 
       {all.length > 0 && (
         <div className="hx-split" style={{ '--sa': `${(sumA / tot) * 100}%`, '--ca': sideColor(m, 'a'), '--cb': sideColor(m, 'b') } as CSSProperties}>
-          <div className="hx-split__bar" role="img" aria-label={`Money on ${outcomeLabel(m, 'a')}: ${usd(sumA, 0)}; on ${outcomeLabel(m, 'b')}: ${usd(sumB, 0)}`}><i /><i /></div>
+          <div className="hx-split__bar" role="img" aria-label={`Money on ${outcomeLabel(m, 'a')}: ${musdc(sumA, 0)}; on ${outcomeLabel(m, 'b')}: ${musdc(sumB, 0)}`}><i /><i /></div>
           <div className="hx-split__labels">
-            <span><b className="ax-num">{usd(sumA, 0)}</b> on {outcomeLabel(m, 'a', true)}</span>
-            <span><b className="ax-num">{usd(sumB, 0)}</b> on {outcomeLabel(m, 'b', true)}</span>
+            <span><b className="ax-num">{musdc(sumA, 0)}</b> on {outcomeLabel(m, 'a', true)}</span>
+            <span><b className="ax-num">{musdc(sumB, 0)}</b> on {outcomeLabel(m, 'b', true)}</span>
           </div>
         </div>
       )}
@@ -279,11 +279,11 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
               <span className="hx-feed__text">
                 <span>
                   <b className="hx-feed__who">{mine ? 'You' : t.wallet}</b> backed{' '}
-                  <span className="hx-sidechip">{outcomeLabel(m, t.side, true)}</span> with <b className="ax-num">{usd(t.usdc)}</b>
+                  <span className="hx-sidechip">{outcomeLabel(m, t.side, true)}</span> with <b className="ax-num">{musdc(t.usdc)}</b>
                   {whale && !mine && <span className="hx-whale"><IconFlame size={12} /> Big bet</span>}
                 </span>
                 <span className="hx-feed__meta">
-                  <IconClock size={12} /> {now === null ? '—' : ago(now - t.t)} · at {Math.round(t.price * 100)}% · to win <span className="ax-num">{usd((t.usdc * 0.98) / t.price)}</span>
+                  <IconClock size={12} /> {now === null ? '—' : ago(now - t.t)} · at {Math.round(t.price * 100)}% · to win <span className="ax-num">{musdc((t.usdc * 0.98) / t.price)}</span>
                 </span>
               </span>
             </li>

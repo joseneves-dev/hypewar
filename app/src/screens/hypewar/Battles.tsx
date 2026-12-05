@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { outcomeLabel, resultText, sideColor } from '../../components/hypewar/ArenaKit';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, RaceSpark, heatOf } from '../../components/hypewar/Bits';
-import { compact, multiplier, pct, usd, scoreOf, isPeak, KIND_LABEL } from '../../hypewar/format';
+import { compact, multiplier, pct, musdc, scoreOf, isPeak, KIND_LABEL } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainPrices } from '../../hypewar/useChainPrices';
@@ -132,7 +132,7 @@ export function Battles() {
           </div>
           <div className="hw-stat">
             <dt><IconCoins size={14} /> Bet on-chain</dt>
-            <dd className="ax-num">{chainStats ? usd(chainStats.volume, 0) : '—'}</dd>
+            <dd className="ax-num">{chainStats ? musdc(chainStats.volume, 0) : '—'}</dd>
           </div>
           <div className="hw-stat">
             <dt><IconUsers size={14} /> Wallets that bet</dt>
@@ -397,7 +397,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         </div>
         <div className="hw-hero__pot">
           <span className="hw-pot__label">Pot</span>
-          <span className="hw-hero__pot-value ax-num">{usd(m.volume, 0)}</span>
+          <span className="hw-hero__pot-value ax-num">{musdc(m.volume, 0)}</span>
           <span className="hw-hero__pot-meta"><IconUsers size={13} /> <span className="ax-num">{m.traders}</span> fans in</span>
         </div>
       </div>

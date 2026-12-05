@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { API_URL, explorerAddr, explorerTx } from '../../hypewar/chain';
-import { usd } from '../../hypewar/format';
+import { musdc } from '../../hypewar/format';
 import { IconCoins, IconFlame, IconTrophy, IconUsers } from '../../hypewar/icons';
 import { WhyPmAmm } from '../../components/hypewar/WhyPmAmm';
 import { startPoll } from '../../hypewar/poll';
@@ -43,8 +43,8 @@ export function StatsPage() {
     { label: 'Real battles', value: String(t.battles), sub: `${t.live} live · ${t.settled} settled on-chain`, icon: <IconFlame size={16} /> },
     { label: 'Wallets that bet', value: String(t.wallets), sub: `${t.faucetWallets} wallets took test funds`, icon: <IconUsers size={16} /> },
     { label: 'Bets & sales', value: String(t.trades), sub: 'pm-AMM swaps by users', icon: <IconCoins size={16} /> },
-    { label: 'Volume', value: usd(t.volume), sub: `≈ ${usd(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
-    { label: 'Paid to winners', value: usd(t.paidOut), sub: `${t.claims} claims`, icon: <IconTrophy size={16} /> },
+    { label: 'Volume', value: musdc(t.volume), sub: `≈ ${musdc(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
+    { label: 'Paid to winners', value: musdc(t.paidOut), sub: `${t.claims} claims`, icon: <IconTrophy size={16} /> },
   ] : [];
 
   return (
@@ -91,8 +91,8 @@ export function StatsPage() {
                       <td style={{ padding: '8px' }}>{STATUS[m.status] ?? m.status}{m.outcome && m.status === 'resolved' ? ` · ${winnerOf(m.title, m.outcome, m.kind)}${m.kind === 'go_live' || m.kind === 'group_leg' ? '' : ' won'}` : ''}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{m.wallets}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{m.trades}</td>
-                      <td className="ax-num" style={{ padding: '8px' }}>{usd(m.volume)}</td>
-                      <td className="ax-num" style={{ padding: '8px' }}>{usd(m.paidOut)}</td>
+                      <td className="ax-num" style={{ padding: '8px' }}>{musdc(m.volume)}</td>
+                      <td className="ax-num" style={{ padding: '8px' }}>{musdc(m.paidOut)}</td>
                       <td className="ax-num" style={{ padding: '8px' }} title={m.lp ? `in ${m.lp.deposited} · back ${m.lp.returned}` : ''}>{!m.lp ? '—' : m.lp.recovered ? `${m.lp.net >= 0 ? '+' : ''}${m.lp.net.toFixed(2)}` : m.status === 'resolved' ? 'recovering…' : `${m.lp.deposited.toFixed(0)} in pool`}</td>
                       <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
                         <a href={explorerAddr(m.market)} target="_blank" rel="noreferrer">market</a>

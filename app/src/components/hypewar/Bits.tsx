@@ -98,7 +98,7 @@ function sideColor(m: Market, side: Side): string {
 /**
  * Two-sided probability bar: side A share vs side B share (pm-AMM prices).
  * `variant="hype"` = thick glowing bar with a spark on the split; `showMultipliers`
- * adds the payout per $1 next to each percentage.
+ * adds the payout per 1 mUSDC next to each percentage.
  */
 export function OddsBar({
   m,

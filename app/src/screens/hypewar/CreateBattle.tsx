@@ -7,7 +7,7 @@ import { BattleCard } from '../../components/hypewar/BattleCard';
 import { Scoreboard } from '../../components/hypewar/Scoreboard';
 import { MARKETS } from '../../hypewar/mock';
 import { useNow } from '../../hypewar/useNow';
-import { usd } from '../../hypewar/format';
+import { musdc } from '../../hypewar/format';
 import { IconBolt, IconClock, IconCoins, IconInfo, IconSwords, IconTwitch, IconUsers, IconYouTube } from '../../hypewar/icons';
 import type { Creator, Market, MarketKind } from '../../hypewar/types';
 import {
@@ -252,7 +252,7 @@ export function CreateBattle() {
                         {SEEDS.map((s) => (
                           <label key={s} className={`hx-chip hx-chip--stack${seed === s ? ' is-on' : ''}`}>
                             <input type="radio" name="seed" value={s} checked={seed === s} onChange={() => setSeed(s)} className="ax-visually-hidden" />
-                            <b className="ax-num">{usd(s, 0)}</b><small>{s >= 250 ? 'Deep' : s >= 100 ? 'Solid' : 'Starter'}</small>
+                            <b className="ax-num">{musdc(s, 0)}</b><small>{s >= 250 ? 'Deep' : s >= 100 ? 'Solid' : 'Starter'}</small>
                           </label>
                         ))}
                       </div>

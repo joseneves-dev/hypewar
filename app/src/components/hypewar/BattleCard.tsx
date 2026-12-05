@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
 import type { Market } from '../../hypewar/types';
-import { compact, isPeak, multiplier, pct, scoreOf, usd } from '../../hypewar/format';
+import { compact, isPeak, multiplier, pct, scoreOf, musdc } from '../../hypewar/format';
 import { IconTrophy, IconUsers } from '../../hypewar/icons';
 import { Countdown, CreatorAvatar, CreatorName, HotBadge, KindBadge, Momentum, NotAffiliated, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
 import { resultText } from './ArenaKit';
@@ -98,12 +98,12 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
           <div className="hw-bcard__foot">
             <span className="hw-pot">
               <span className="hw-pot__label">{settled ? 'Paid out' : 'Pot'}</span>
-              <span className="hw-pot__value ax-num">{usd(m.volume, 0)}</span>
+              <span className="hw-pot__value ax-num">{musdc(m.volume, 0)}</span>
             </span>
             <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)', justifyContent: 'flex-end' }}>
               <span className="hw-meta" title="Traders"><IconUsers size={14} /><span className="ax-num">{m.traders}</span></span>
               {live && (
-                <span className="hw-meta" title="Best payout per $1 (underdog)">
+                <span className="hw-meta" title="Best payout per 1 mUSDC staked (underdog)">
                   <span className="ax-num">{multiplier(Math.min(m.priceA, 1 - m.priceA)).toFixed(2)}x</span>
                 </span>
               )}

@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import type { Market, Side, Trade } from '../../hypewar/types';
-import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, usd } from '../../hypewar/format';
+import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, musdc } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { battleUrl, xShareUrl } from '../../hypewar/share';
@@ -214,17 +214,17 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <Burst colors={[sideColor(m, ticket.side), 'var(--ax-warning-500)', 'var(--ax-viz-pink)', 'var(--ax-viz-cyan)']} />
           <span className="hx-ticket__check"><IconCheck size={30} /></span>
           <span className="hx-ticket__lead">Ticket locked</span>
-          <b className="hx-ticket__pick">{usd(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} on {outcomeLabel(m, ticket.side)}</b>
+          <b className="hx-ticket__pick">{musdc(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} on {outcomeLabel(m, ticket.side)}</b>
           <div className="hx-ticket__tear" aria-hidden="true" />
           <div className="hx-ticket__rows">
             <span>Ticket</span><b className="ax-num">{ticket.id}</b>
-            <span>Pays if it hits</span><b className="ax-num hx-win-text">{usd(ticket.win)}</b>
+            <span>Pays if it hits</span><b className="ax-num hx-win-text">{musdc(ticket.win)}</b>
           </div>
           {ticket.sig && (
             <a href={explorerTx(ticket.sig)} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View transaction on Solana Explorer ↗</a>
           )}
           <div className="hx-ticket__actions">
-            <a className="ax-btn ax-btn--primary ax-btn--sm" href={xShareUrl(`I'm backing ${outcomeLabel(m, ticket.side)} — ${usd(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} pays ${usd(ticket.win)} if it hits. Who you got? 👀`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share my pick</a>
+            <a className="ax-btn ax-btn--primary ax-btn--sm" href={xShareUrl(`I'm backing ${outcomeLabel(m, ticket.side)} — ${musdc(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} pays ${musdc(ticket.win)} if it hits. Who you got? 👀`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share my pick</a>
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Bet again</button>
             <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</Link>
           </div>
@@ -260,22 +260,21 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <div className="hx-amount">
             <label className="hx-amount__label" htmlFor="hx-amount">Stake</label>
             <div className="hx-amount__field">
-              <span aria-hidden="true">$</span>
               <input id="hx-amount" inputMode="decimal" autoComplete="off" value={amount} disabled={!open} onChange={(e) => setAmount(cleanStake(e.target.value))} aria-describedby="hx-amount-help" />
               <span className="hx-amount__unit">mUSDC</span>
             </div>
             <div className="hx-quick" role="group" aria-label="Quick amounts">
               {QUICK.map((v) => (
-                <button key={v} type="button" disabled={!open} className={`hx-quick__btn${usdc === v ? ' is-on' : ''}`} onClick={() => setAmount(String(v))}>${v}</button>
+                <button key={v} type="button" disabled={!open} className={`hx-quick__btn${usdc === v ? ' is-on' : ''}`} onClick={() => setAmount(String(v))} aria-label={`${v} mUSDC`}>{v}</button>
               ))}
             </div>
           </div>
 
           <div className="hx-win">
             <span className="hx-win__cap">Win</span>
-            <b className="hx-win__val ax-num">{usd(shares)}</b>
+            <b className="hx-win__val ax-num">{musdc(shares)}</b>
             <span className="hx-win__sub">
-              {usdc > 0 ? <>{profit >= 0 ? `+${usd(profit)} profit` : `−${usd(-profit)} loss even if it wins`} if <b>{outcomeLabel(m, side)}</b> takes it · <b className="ax-num">{(shares / usdc).toFixed(2)}x</b> your stake</> : 'Enter a stake to see your payout'}
+              {usdc > 0 ? <>{profit >= 0 ? `+${musdc(profit)} profit` : `−${musdc(-profit)} loss even if it wins`} if <b>{outcomeLabel(m, side)}</b> takes it · <b className="ax-num">{(shares / usdc).toFixed(2)}x</b> your stake</> : 'Enter a stake to see your payout'}
             </span>
           </div>
 
@@ -286,7 +285,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
                 <dt>Your avg price</dt><dd className="ax-num">{pct((usdc * (1 - SWAP_FEE)) / shares)}</dd>
               </>
             )}
-            <dt>Fee (2%)</dt><dd className="ax-num">{usd(fee)}</dd>
+            <dt>Fee (2%)</dt><dd className="ax-num">{musdc(fee)}</dd>
             <dt>Shares</dt><dd className="ax-num">{shares.toFixed(2)}</dd>
           </dl>
           {usdc > 0 && shares > 0 && (usdc * (1 - SWAP_FEE)) / shares - price > 0.05 && (
@@ -303,7 +302,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             ) : real && !connected ? (
               <><IconBolt size={18} /> Play now — bet with free test money</>
             ) : (
-              <><IconBolt size={18} /> Lock it in — {usd(usdc, usdc % 1 ? 2 : 0)} on {outcomeLabel(m, side, true)}</>
+              <><IconBolt size={18} /> Lock it in — {musdc(usdc, usdc % 1 ? 2 : 0)} on {outcomeLabel(m, side, true)}</>
             )}
           </button>
           {open && real && !connected && (
@@ -315,7 +314,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           {open && real && connected && balance !== null && (balance < 1 || short) && (
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>
               <IconWallet className="ax-btn__icon" />
-              <span className="ax-btn__label">{funding ? 'Sending test funds…' : `Get test funds (1,000 mUSDC) — you have ${usd(balance)}`}</span>
+              <span className="ax-btn__label">{funding ? 'Sending test funds…' : `Get test funds (1,000 mUSDC) — you have ${musdc(balance)}`}</span>
             </button>
           )}
           {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
@@ -326,7 +325,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       {toast && ticket && (
         <HwToast
           title={`Bet placed on ${outcomeLabel(m, ticket.side)}`}
-          message={<>Stake {usd(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} · pays <b>{usd(ticket.win)}</b> if it hits. Good luck!</>}
+          message={<>Stake {musdc(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} · pays <b>{musdc(ticket.win)}</b> if it hits. Good luck!</>}
           onClose={closeToast}
         />
       )}

@@ -2,8 +2,9 @@ import type { Market, Platform, Side } from './types';
 
 export const SWAP_FEE = 0.02; // pm-AMM: 2% on the USDC leg
 
-export const usd = (n: number, dp = 2) =>
-  `$${n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+/** An amount of the test token: "59.49 mUSDC" (never "$": it has no cash value). */
+export const musdc = (n: number, dp = 2) =>
+  `${n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })} mUSDC`;
 
 export const compact = (n: number) =>
   Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n);

@@ -10,7 +10,7 @@ import { findMarket } from '../../hypewar/realBattles';
 import { usePmAmm } from '../../hypewar/usePmAmm';
 import { refreshBalances } from '../../components/hypewar/WalletBar';
 import Link from 'next/link';
-import { pct, priceOf, usd } from '../../hypewar/format';
+import { pct, priceOf, musdc } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconCoins, IconSwords, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { battleUrl, xShareUrl } from '../../hypewar/share';
@@ -133,15 +133,15 @@ export function Portfolio() {
           {claimed && <Burst colors={['#fbbf24', '#fff', '#f472b6', '#34d399', '#a78bfa']} count={36} seed={11} />}
           <span className="hx-claim__trophy" aria-hidden="true"><IconTrophy size={40} /></span>
           <span className="hx-claim__label">{claimed ? 'Winnings claimed' : claimable > 0 ? 'Winnings ready to claim' : 'Nothing to claim yet'}</span>
-          <span className="hx-claim__value ax-num">{usd(big)}</span>
+          <span className="hx-claim__value ax-num">{musdc(big)}</span>
           <span className="hx-claim__foot">
-            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won && !r.paid).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : open.length ? <>Your live tickets could pay up to <b className="ax-num">{usd(maxPayout)}</b>.</> : <>No live tickets — pick a side in a live battle.</>}
+            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won && !r.paid).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : open.length ? <>Your live tickets could pay up to <b className="ax-num">{musdc(maxPayout)}</b>.</> : <>No live tickets — pick a side in a live battle.</>}
           </span>
           {claimed ? (
             <Link href="/" className="hx-claim__btn"><IconSwords size={18} /> Find the next battle</Link>
           ) : (
             <button type="button" className="hx-claim__btn" disabled={claimable <= 0 || claiming} onClick={claim}>
-              <IconGift size={18} /> {claiming ? 'Confirm in wallet…' : `Claim ${usd(claimable)}`}
+              <IconGift size={18} /> {claiming ? 'Confirm in wallet…' : `Claim ${musdc(claimable)}`}
             </button>
           )}
           {claimError && <span role="alert" className="hx-claim__foot" style={{ color: 'var(--ax-danger-500)' }}>{claimError}</span>}
@@ -151,17 +151,17 @@ export function Portfolio() {
           <div className="ax-statgroup ax-statgroup--stack">
             <div className="ax-statgroup__cell">
               <span className="ax-statgroup__icon"><IconWallet size={18} /></span>
-              <span className="ax-statgroup__text"><span className="ax-statgroup__label">In play now</span><span className="ax-statgroup__value ax-num">{usd(openValue)}</span></span>
+              <span className="ax-statgroup__text"><span className="ax-statgroup__label">In play now</span><span className="ax-statgroup__value ax-num">{musdc(openValue)}</span></span>
             </div>
             <div className="ax-statgroup__cell">
               <span className="ax-statgroup__icon ax-statgroup__icon--c2"><IconTarget size={18} /></span>
-              <span className="ax-statgroup__text"><span className="ax-statgroup__label">Max payout if all hit</span><span className="ax-statgroup__value ax-num">{usd(maxPayout)}</span></span>
+              <span className="ax-statgroup__text"><span className="ax-statgroup__label">Max payout if all hit</span><span className="ax-statgroup__value ax-num">{musdc(maxPayout)}</span></span>
             </div>
             <div className="ax-statgroup__cell">
               <span className="ax-statgroup__icon ax-statgroup__icon--c3"><IconCoins size={18} /></span>
               <span className="ax-statgroup__text">
                 <span className="ax-statgroup__label">Profit / loss</span>
-                <span className="ax-statgroup__value ax-num" style={{ color: Math.abs(pnl) < 0.005 ? 'var(--ax-text)' : pnl > 0 ? 'var(--ax-success-500)' : 'var(--ax-danger-500)' }}>{pnl > 0.005 ? '+' : ''}{usd(pnl)}</span>
+                <span className="ax-statgroup__value ax-num" style={{ color: Math.abs(pnl) < 0.005 ? 'var(--ax-text)' : pnl > 0 ? 'var(--ax-success-500)' : 'var(--ax-danger-500)' }}>{pnl > 0.005 ? '+' : ''}{musdc(pnl)}</span>
               </span>
             </div>
             <div className="ax-statgroup__cell">
@@ -198,7 +198,7 @@ export function Portfolio() {
         )}
       </div>
 
-      {toast && <HwToast title={real ? `${usd(justClaimed)} claimed` : 'Demo claim'} message={real ? 'Winnings are in your wallet. Devnet mUSDC — bragging rights are real though.' : 'These are demo tickets — nothing was sent. Connect a wallet to claim real winnings.'} onClose={closeToast} icon={<IconTrophy size={18} />} />}
+      {toast && <HwToast title={real ? `${musdc(justClaimed)} claimed` : 'Demo claim'} message={real ? 'Winnings are in your wallet. Devnet mUSDC — bragging rights are real though.' : 'These are demo tickets — nothing was sent. Connect a wallet to claim real winnings.'} onClose={closeToast} icon={<IconTrophy size={18} />} />}
     </div>
   );
 }
@@ -235,21 +235,21 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
       <div className="hx-tix__tear" aria-hidden="true" />
 
       <dl className="hx-tix__nums">
-        <div><dt>Staked</dt><dd className="ax-num">{r.costKnown ? usd(p.cost) : '—'}</dd></div>
-        <div><dt>{state === 'live' ? 'Worth now' : 'Returned'}</dt><dd className="ax-num">{usd(value)}</dd></div>
+        <div><dt>Staked</dt><dd className="ax-num">{r.costKnown ? musdc(p.cost) : '—'}</dd></div>
+        <div><dt>{state === 'live' ? 'Worth now' : 'Returned'}</dt><dd className="ax-num">{musdc(value)}</dd></div>
         <div>
           <dt>P/L</dt>
-          <dd className={`ax-num hx-pl ${up ? 'is-up' : 'is-down'}`}>{r.costKnown ? <>{up ? <IconTrendUp size={14} /> : <IconTrendDown size={14} />}{up ? '+' : ''}{usd(pnl)}</> : '—'}</dd>
+          <dd className={`ax-num hx-pl ${up ? 'is-up' : 'is-down'}`}>{r.costKnown ? <>{up ? <IconTrendUp size={14} /> : <IconTrendDown size={14} />}{up ? '+' : ''}{musdc(pnl)}</> : '—'}</dd>
         </div>
       </dl>
 
       <div className="hx-tix__foot">
         {state === 'settling' ? (
-          <span>Battle over — result is being settled from the Twitch evidence. Pays <b className="ax-num">{usd(payout)}</b> if {outcomeLabel(m, p.side)} took it.</span>
+          <span>Battle over — result is being settled from the Twitch evidence. Pays <b className="ax-num">{musdc(payout)}</b> if {outcomeLabel(m, p.side)} took it.</span>
         ) : state === 'live' ? (
-          <><span>Pays <b className="ax-num">{usd(payout)}</b> if {outcomeLabel(m, p.side)} takes it</span><span className="ax-num hx-tix__price">at {pct(priceOf(m, p.side))}</span></>
+          <><span>Pays <b className="ax-num">{musdc(payout)}</b> if {outcomeLabel(m, p.side)} takes it</span><span className="ax-num hx-tix__price">at {pct(priceOf(m, p.side))}</span></>
         ) : won ? (
-          <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{usd(payout)}</b>.</> : null}</span>{m.real && <a className="hw-link" style={{ marginInlineStart: "auto", fontSize: "var(--ax-text-xs)" }} href={xShareUrl(`Called it ✅ ${outcomeLabel(m, p.side)} won — ${r.costKnown ? `my ${usd(p.cost, 0)} ` : ""}paid ${usd(payout)} on Hypewar, settled on Solana from official Twitch data.`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share win</a>}</>
+          <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{musdc(payout)}</b>.</> : null}</span>{m.real && <a className="hw-link" style={{ marginInlineStart: "auto", fontSize: "var(--ax-text-xs)" }} href={xShareUrl(`Called it ✅ ${outcomeLabel(m, p.side)} won — ${r.costKnown ? `my ${musdc(p.cost, 0)} ` : ""}paid ${musdc(payout)} on Hypewar, settled on Solana from official Twitch data.`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share win</a>}</>
         ) : (
           <span>{outcomeLabel(m, p.side === 'a' ? 'b' : 'a')} took this one. Next battle is yours.</span>
         )}
