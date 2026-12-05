@@ -29,9 +29,9 @@ export function StatsPage() {
     let off = false;
     const load = () => fetch(`${API_URL}/stats`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: Stats) => { if (!off) { setS(j); setErr(null); } })
-      .catch(() => { if (!off) setErr('Couldn’t load stats right now — the API reads Solana and may be busy. Retrying…'); });
+      .catch((e: Error) => { if (!off) setErr(e.message === '503' ? 'Counting every market from Solana — this takes about a minute after an update. Retrying…' : 'Couldn’t load stats right now — the API reads Solana and may be busy. Retrying…'); });
     load();
-    const t = setInterval(load, 60_000);
+    const t = setInterval(load, 30_000); // cached by the API; quick to recover after a restart
     return () => { off = true; clearInterval(t); };
   }, []);
 

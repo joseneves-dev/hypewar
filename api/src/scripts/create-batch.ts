@@ -54,15 +54,23 @@ for (const j of jobs) {
     console.log(`STOP: resolver low (mUSDC ${f.usdc}, SOL ${f.sol.toFixed(3)}) before ${j.label}`);
     break;
   }
-  const r = await fetch(`${API}/battles`, {
+  const post = () => fetch(`${API}/battles`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-admin-token": TOKEN },
     body: JSON.stringify(j.body),
   });
-  const t = await r.text();
+  let r = await post();
+  let t = await r.text();
+  // The public devnet RPC rate-limits bursts: one slow retry for a chain error (never for a 502 — the
+  // request may have gone through, and a retry would open a duplicate market).
+  if (r.status === 400 && /chain or Twitch/.test(t)) {
+    await new Promise((res) => setTimeout(res, 30_000));
+    r = await post();
+    t = await r.text();
+  }
   if (r.ok) { ok++; console.log(`ok #${JSON.parse(t).id} ${j.label}`); }
   else console.log(`FAIL ${j.label}: ${r.status} ${t.slice(0, 160)}`);
-  await new Promise((res) => setTimeout(res, 3000));
+  await new Promise((res) => setTimeout(res, Number(process.env.BATCH_GAP_MS ?? 10_000)));
 }
 const f = await funds();
 console.log(`done: ${ok}/${jobs.length} created · resolver mUSDC ${f.usdc} SOL ${f.sol.toFixed(3)}`);

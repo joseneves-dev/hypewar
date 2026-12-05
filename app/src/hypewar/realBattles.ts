@@ -106,7 +106,8 @@ function chainFlows() {
       .then((j: { markets?: { id: string; volume: number; wallets: number }[] } | null) => Object.fromEntries((j?.markets ?? []).map((x) => [`tw-${x.id}`, { volume: x.volume, wallets: x.wallets }])))
       .catch(() => ({})) };
   }
-  return flows.p;
+  // Never hold up the battle list: no numbers after 1.5 s → show the battles now, pots on the next refresh.
+  return Promise.race([flows.p, new Promise<Record<string, { volume: number; wallets: number }>>((r) => setTimeout(() => r({}), 1500))]);
 }
 const withFlows = (m: Market, f: Record<string, { volume: number; wallets: number }>): Market =>
   f[m.id] ? { ...m, volume: f[m.id].volume, traders: f[m.id].wallets } : m;

@@ -10,6 +10,9 @@ import { classifyTx, tradingEndOf } from "./outcome.js";
 
 const FEE = 0.02; // pm-AMM swap fee (half protocol, half market creator)
 const REFRESH_MS = 5 * 60_000;
+/** A pass that hit the rate limit is retried sooner so the numbers fill in. */
+const PARTIAL_REFRESH_MS = 60_000;
+let partial = false;
 
 export interface MarketStats {
   id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null;
@@ -40,7 +43,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** One transaction at a time, paced, with backoff on 429 (the public devnet RPC limits batch reads). */
 async function readTx(sig: string, resolver: string) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    await sleep(attempt ? 1500 * 2 ** attempt : 120);
+    await sleep(attempt ? 1500 * 2 ** attempt : 250); // leave RPC headroom for the worker and market creation
     try {
       const tx = await withTimeout(connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
       if (!tx) return null;
@@ -79,6 +82,7 @@ async function compute(): Promise<Stats> {
     `SELECT m.id, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL ORDER BY m.id`);
   const allWallets = new Set<string>();
+  let anyThrottled = false;
   const markets: MarketStats[] = [];
   for (const m of rows) {
     // One market failing (RPC limits) must not sink the whole page: keep what we know and carry on.
@@ -93,8 +97,14 @@ async function compute(): Promise<Stats> {
     const tradingEnd = tradingEndOf(m);
     const wallets = new Set<string>();
     let trades = 0, volume = 0, claims = 0, paidOut = 0, lpIn = 0, lpOut = 0;
+    let throttled = false;
     for (const sig of ok) {
-      const seen = txCache.get(sig) ?? (await readTx(sig, resolver)); // a rate-limit failure aborts the pass: keep the last good copy
+      let seen = txCache.get(sig) ?? null;
+      if (!seen && !throttled) {
+        // Rate-limited: stop reading this market for this pass (what's cached still counts) and carry on with
+        // the others — the next pass picks up where this one stopped, since every read transaction is cached.
+        try { seen = await readTx(sig, resolver); } catch (e) { throttled = true; console.warn(`[stats] market ${m.id}: ${(e as Error).message}`); }
+      }
       if (!seen) continue;
       const { signer, d, dRes, blockTime } = seen;
       if (dRes < -1e-6) lpIn += -dRes; else if (dRes > 1e-6) lpOut += dRes; // the LP/creator side of every tx
@@ -105,9 +115,11 @@ async function compute(): Promise<Stats> {
       if (kind === 'claim') { claims++; paidOut += d; }
       else { trades++; volume += Math.abs(d); } // bet, or shares sold back while trading was open
     }
+    if (throttled) anyThrottled = true;
     wallets.forEach((w) => allWallets.add(w));
     markets.push({ id: m.id, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut), lp: { deposited: round(lpIn), returned: round(lpOut), net: round(lpOut - lpIn), recovered: Boolean(m.lp_recovered_at) } });
   }
+  partial = anyThrottled;
   const faucet = await pool.query<{ n: string }>("SELECT count(DISTINCT wallet) AS n FROM faucet_claims WHERE musdc OR sol");
   const sum = (k: "trades" | "volume" | "claims" | "paidOut") => markets.reduce((s, x) => s + x[k], 0);
   const volume = round(sum("volume"));
@@ -127,13 +139,13 @@ async function compute(): Promise<Stats> {
 const round = (x: number) => Math.round(x * 100) / 100;
 
 /** Cached stats (recomputed in the background every 5 min; the first call waits for one pass). */
-export async function getStats(): Promise<Stats> {
-  const stale = !cached || Date.now() - Date.parse(cached.updatedAt) > REFRESH_MS;
+export async function getStats(): Promise<Stats | null> {
+  const stale = !cached || Date.now() - Date.parse(cached.updatedAt) > (partial ? PARTIAL_REFRESH_MS : REFRESH_MS);
   if (stale && !computing) {
     computing = compute().then((s) => (cached = s)).finally(() => { computing = null; });
     // A failed background refresh keeps serving the last good copy (and must not be an unhandled rejection).
-    if (cached) computing.catch((e) => console.warn(`[stats] refresh failed: ${(e as Error).message}`));
+    computing.catch((e) => console.warn(`[stats] refresh failed: ${(e as Error).message}`));
   }
   if (cached) return cached;
-  return computing!;
+  return null; // first pass still running (it reads every market from Solana): the caller says "warming up"
 }

@@ -131,7 +131,11 @@ app.get("/markets/:id/snapshots", async (c) => {
 });
 
 /** Traction read from Solana: battles, trades, unique wallets, volume, claims (cached 5 min). */
-app.get("/stats", async (c) => c.json(await getStats()));
+app.get("/stats", async (c) => {
+  const s = await getStats();
+  if (!s) { c.header("Retry-After", "30"); return c.json({ warming: true, message: "Counting every market from Solana — try again in a minute." }, 503); }
+  return c.json(s);
+});
 
 /** On-chain YES prices for up to 60 pm-AMM markets: GET /prices?addrs=a,b,c (cached 30 s). */
 app.get("/prices", async (c) => {
@@ -227,4 +231,4 @@ serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {
 });
 if (process.env.WORKER !== "off") startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
 // Warm /stats so the first visitor after a deploy does not wait for a full pass over Solana.
-setTimeout(() => { getStats().catch((e) => console.warn(`[stats] warm-up failed: ${(e as Error).message}`)); }, 20_000).unref();
+setTimeout(() => { void getStats(); }, 20_000).unref(); // starts the first pass; failures are logged inside
