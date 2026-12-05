@@ -53,7 +53,7 @@ export function ModelOdds({ m, now }: { m: Market; now: number | null }) {
           <span style={{ fontWeight: 700, color: 'var(--ax-text-strong)' }}>Model vs crowd</span>
           <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill" title="Win chance for the left side">{outcomeLabel(m, 'a')}</span>
         </div>
-        {row('Model', model, 'var(--ax-text-strong)')}
+        {row(m.b ? 'Model' : 'Model · chance of Over', model, 'var(--ax-text-strong)')}
         {row('Crowd', crowd, 'var(--ax-text-muted)')}
         <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
           {big
@@ -62,7 +62,9 @@ export function ModelOdds({ m, now }: { m: Market; now: number | null }) {
         </p>
         <p style={{ margin: 0, display: 'flex', gap: 6, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
           <IconInfo size={14} style={{ flex: 'none', marginTop: 1 }} />
-          Model = current lead{m.b ? '' : ' over the line'}, how much it usually moves, and time left (P = Φ(lead ÷ σ√t)). Not advice — just maths.
+          {m.b || !/peak|viewers/i.test(m.metric)
+            ? <>Model = current lead{m.b ? '' : ' over the line'}, how much it usually moves, and time left (P = Φ(lead ÷ σ√t)). Not advice — just maths.</>
+            : <>Model = chance the peak <b>crosses the line</b> before the end, even if it is below it now: how far it is from the line, how much the count usually moves, and time left. Once crossed, Over is certain. Not advice — just maths.</>}
         </p>
       </div>
     </section>
