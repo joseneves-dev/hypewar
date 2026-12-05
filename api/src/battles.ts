@@ -61,7 +61,7 @@ export async function seedPriceBps(metric: Metric, loginA: string, loginB: strin
   const a = v(loginA);
   const b = loginB ? v(loginB) : 0;
   if (line === undefined && a + b === 0) return 5000;
-  const m = fairProbability([{ t: now, a, b }], "peak_viewers", end, now, line === undefined ? { widen: 2.5 } : { line });
+  const m = fairProbability([{ t: now, a, b }], "peak_viewers", end, now, line === undefined ? {} : { line });
   return m ? clamp(m.p) : 5000;
 }
 

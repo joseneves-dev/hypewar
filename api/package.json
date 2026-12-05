@@ -11,6 +11,7 @@
     "wallet:new": "tsx src/scripts/new-wallet.ts",
     "pmamm:smoke": "tsx src/scripts/pmamm-smoke.ts",
     "battle:create": "tsx src/scripts/create-battle.ts",
+    "model:backtest": "tsx src/scripts/backtest-model.ts",
     "markets:seed": "tsx src/scripts/seed-markets.ts",
     "test": "node --import tsx --test test/*.test.ts"
   },

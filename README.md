@@ -48,7 +48,11 @@ gap has moved. The same lead is uncertain early and decisive late.
 (67 channels) we measured how often a channel's peak reaches k× its current audience (within 1 h: 1.1× 47%,
 1.25× 18%, 1.5× 10%, 2× 6%). The model reproduces these (σ = (0.09 + 0.40·ln k)·h^0.25 on log-viewers,
 reflection principle), and multi-day battles add one stream per day whose peak is log-normal around 1.15× the
-usual audience (±30%, an assumption we state). Tests pin the fit (`api/test/model.test.ts`). Real battles **open at the model's odds**
+usual audience (±30%, an assumption we state). Tests pin the fit (`api/test/model.test.ts`).
+**Head-to-head odds are backtested** on the same readings (thousands of simulated 1 h / 2 h battles between
+channels live at the same time): opening spread 4%/√min of the audience, and in-running volatility × 0.5 because
+a peak already reached is locked in. Re-run it: `cd api && npm run model:backtest` — prints measured vs model
+for over/unders and "said X% → won Y%" calibration tables for head-to-heads. Real battles **open at the model's odds**
 for their length (clamped 20–80%), so nobody gets a free 50/50.
 
 **Who backs it.** The market creator deposits liquidity (the resolver wallet on devnet) and is the

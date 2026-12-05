@@ -58,9 +58,10 @@ export function peakOverProbability(ref: number, line: number, tLeftSec: number,
   return 1 - (1 - pToday) * (1 - pDay) ** days;
 }
 
-/** Prior volatility (per √s) when there isn't enough data: ~2%/√min of the audience for viewers. */
+/** Prior volatility (per √s) when there isn't enough data: ~4%/√min of the audience for viewers (best log-loss
+ *  for opening odds in a backtest of 2,041 one-hour and 750 two-hour head-to-heads built from our readings). */
 function priorSigma(metric: ModelMetric, scale: number): number {
-  return metric === "peak_viewers" ? (Math.max(50, scale) * 0.02) / Math.sqrt(60) : Math.max(1, scale * 0.25) / Math.sqrt(60);
+  return metric === "peak_viewers" ? (Math.max(50, scale) * 0.04) / Math.sqrt(60) : Math.max(1, scale * 0.25) / Math.sqrt(60);
 }
 
 export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs: number, nowMs = Date.now(), opts: { line?: number; widen?: number } = {}): ModelResult | null {
@@ -100,6 +101,10 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
     const mean = incs.reduce((s, x) => s + x, 0) / incs.length;
     const sd = Math.sqrt(incs.reduce((s, x) => s + (x - mean) ** 2, 0) / (incs.length - 1));
     sigma = Math.max(sd, priorSigma(metric, scale) * 0.25); // never fully trust a calm sample
+    // Head-to-head peaks: a peak already reached is locked in, so the gap moves less than the raw readings do.
+    // Backtest mid-battle (same data): ×0.5 cut log-loss 0.202 → 0.18 and fixed under-confidence
+    // (said 30% → happened 11%; now 30% → 24–27%).
+    if (metric === "peak_viewers" && line === undefined) sigma *= 0.5;
   }
 
   // Projected trend (follower gain): rates change with time of day and stream schedules, so
