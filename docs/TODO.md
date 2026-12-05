@@ -1,0 +1,40 @@
+# Hypewar — to-do until submission
+
+Deadline: **Tue 8 Dec 2026, 21:00 Lisbon** (our target: **19:00**). Tuesday is buffer only — no new features.
+Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, recording).
+
+## Done ✅
+- [x] Site live at https://hypewar.fun (Vercel) · API + worker + Postgres on Railway
+- [x] Real Twitch battles + Over/Under, settled automatically on Solana (pm-AMM devnet)
+- [x] Full loop tested with a real wallet: faucet → bet → evidence → resolve → claim
+- [x] API code review fixes + public API hardening (rate limit, /prices allowlist)
+- [x] My bets history (paid-out tickets kept, greyed)
+- [x] 3 battles settled in production (sodapoppin vs Tfue, Ludwig vs Gotaga, HasanAbi over 32K)
+
+## Saturday 5 Dec
+- [ ] **Claude** — Link previews (Open Graph / X card image + title for home and each battle)
+- [ ] **Claude** — `/stats` page: battles settled, wallets, volume, bets (real numbers for video + judges)
+- [ ] **Claude** — Texts for posts (X, Solana/pm-AMM Discords, friends) — say "use Phantom/Solflare, not MetaMask"
+- [ ] **You** — Post them; ask friends to bet (goal: 10–30 different wallets)
+- [ ] **Claude** — Evening: create 2–3 new real battles when big streamers are live
+- [ ] **You** — Bet on a couple of them from your wallet (phone too)
+
+## Sunday 6 Dec
+- [ ] **Claude** — Tests for the odds model + settlement rules (peak, follower gain, over/under, ties, crossing)
+- [ ] **Claude** — Final README: links to settled battles (evidence files, Memo + resolve transactions), live URLs
+- [ ] **Claude** — Evening: new battles again (keep something live for judges)
+- [ ] **You** — Second push for traction (reply to people, share settled results)
+- [ ] **You** — Report anything confusing on the site → Claude fixes
+
+## Monday 7 Dec
+- [ ] **Claude** — Video script + shot list (2–3 min)
+- [ ] **You** — Record the video (screen + voice), upload (YouTube unlisted / Loom)
+- [ ] **Claude** — Submission text (problem, solution, how pm-AMM is used, traction, roadmap)
+- [ ] **Claude** — Create battles that stay live through judging
+
+## Tuesday 8 Dec (by 19:00)
+- [ ] **You** — Submit: repo, live site, video, description (main track + "Best use of pm-AMM" bounty)
+- [ ] **Claude** — Final check: site, API health, worker running, README links
+
+## Not before the deadline
+Instagram / YouTube / X data, mainnet, new market types, LP liquidity recovery.
