@@ -13,7 +13,7 @@ Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, r
 
 ## Saturday 5 Dec
 - [ ] **Claude** — Link previews (Open Graph / X card image + title for home and each battle)
-- [ ] **Claude** — `/stats` page: battles settled, wallets, volume, bets (real numbers for video + judges)
+- [x] **Claude** — `/stats` page: battles settled, wallets, volume, bets (real numbers for video + judges)
 - [ ] **Claude** — Texts for posts (X, Solana/pm-AMM Discords, friends) — say "use Phantom/Solflare, not MetaMask"
 - [ ] **You** — Post them; ask friends to bet (goal: 10–30 different wallets)
 - [ ] **Claude** — Evening: create 2–3 new real battles when big streamers are live
