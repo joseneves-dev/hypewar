@@ -49,6 +49,7 @@ services:
     build: ./app
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8787
+      API_URL_INTERNAL: http://api:8787 # server-side fetches (link previews): localhost here is the app container
       NEXT_PUBLIC_SOLANA_RPC_URL: ${SOLANA_RPC_URL:-https://api.devnet.solana.com}
     ports:
       - "3000:3000"

@@ -1,5 +1,6 @@
 /* Server-side battle summary for link previews (metadata + Open Graph image). Uses the light /battles list. */
-const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+// API_URL_INTERNAL: how the server reaches the API when that differs from the browser (Docker dev: http://api:8787).
+const API = process.env.API_URL_INTERNAL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
 
 interface Side { login: string; displayName: string; image?: string }
 interface ListBattle {
