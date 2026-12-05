@@ -12,9 +12,9 @@ import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
-import { useWallet } from '@solana/wallet-adapter-react';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
-import { explorerTx, type MarketAccount } from '../../hypewar/chain';
+import { API_URL, explorerTx, type MarketAccount } from '../../hypewar/chain';
 import { quoteBuy, usePmAmm } from '../../hypewar/usePmAmm';
 import { refreshBalances, useMusdcBalance } from './WalletBar';
 import { addCost, refreshPositions } from '../../hypewar/usePositions';
@@ -33,6 +33,33 @@ function cleanStake(raw: string): string {
 
 type Chain = { address?: string; account?: MarketAccount | null; refresh?: () => Promise<MarketAccount | null> | void };
 
+/** pm-AMM program errors (IDL codes 6000+, also seen as hex 0x1770+) → plain words. */
+const PROGRAM_ERRORS: Record<number, string> = {
+  6000: 'This battle has already been settled — betting is closed.',
+  6002: 'Betting has closed for this battle.',
+  6004: 'The pool can’t fill a bet that size right now — try a smaller amount.',
+  6005: 'Price moved — try again.',
+  6006: 'Not enough mUSDC in your wallet — use “Get test funds”.',
+  6007: 'Price moved — try again.',
+  6013: 'That amount isn’t valid — try a different stake.',
+  6015: 'The pool can’t fill a bet that size right now — try a smaller amount.',
+};
+export function betErrorMessage(msg: string): string {
+  if (/reject|denied|cancel/i.test(msg)) return 'Transaction cancelled in your wallet.';
+  const hex = msg.match(/custom program error: 0x([0-9a-f]+)/i)?.[1];
+  const dec = msg.match(/Error Number: (\d+)|"Custom":\s*(\d+)/);
+  const n = hex ? parseInt(hex, 16) : dec ? Number(dec[1] ?? dec[2]) : NaN;
+  if (Number.isFinite(n) && n >= 6000) return PROGRAM_ERRORS[n] ?? `The market rejected the bet (program error ${n}) — try again.`;
+  if (/InsufficientOutput|Slippage/i.test(msg)) return 'Price moved — try again.';
+  if (/MarketExpired|AlreadyResolved/i.test(msg)) return 'Betting has closed for this battle.';
+  if (/insufficient (funds|lamports)|no record of a prior credit|custom program error: 0x1\b/i.test(msg)) return 'Not enough SOL or mUSDC — use “Get test funds”.';
+  if (/blockhash not found|429|too many requests|fetch failed|network/i.test(msg)) return 'Solana devnet is busy — try again in a moment.';
+  // Accounts that don't exist / MetaMask's generic simulation failure: almost always a wallet on Mainnet.
+  if (/AccountNotFound|could not find account|unknown error|reverted during simulation/i.test(msg))
+    return 'Your wallet is probably on Solana Mainnet. Switch it to Solana Devnet (Phantom / Solflare: Settings → Developer / Testnet mode) and try again. MetaMask has no Solana Devnet yet — use Phantom or Solflare.';
+  return `Transaction failed: ${msg.slice(0, 140)}`;
+}
+
 export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
   const [side, setSide] = useState<Side>(initialSide ?? (m.priceA >= 0.5 ? 'a' : 'b'));
   useEffect(() => { if (initialSide) setSide(initialSide); }, [initialSide]);
@@ -43,6 +70,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const [ticket, setTicket] = useState<{ side: Side; usdc: number; win: number; id: string; sig?: string } | null>(null);
 
   const { connected, publicKey } = useWallet();
+  const { connection } = useConnection();
+  const [funding, setFunding] = useState(false);
   const { setVisible } = useWalletModal();
   const pmamm = usePmAmm();
   const balance = useMusdcBalance();
@@ -62,9 +91,9 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const closeToast = useCallback(() => setToast(false), []);
   const short = real && connected && balance !== null && usdc > balance;
 
-  const finish = (sig?: string) => {
+  const finish = (sig?: string, won = shares) => {
     const id = sig ? `${sig.slice(0, 4)}…${sig.slice(-4)}` : `HW-${Math.floor(Date.now() / 1000).toString(36).toUpperCase().slice(-5)}`;
-    setTicket({ side, usdc, win: shares, id, sig });
+    setTicket({ side, usdc, win: won, id, sig });
     setPhase('done');
     setToast(true);
     onPlaced?.({ id, wallet: publicKey ? `${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)}` : 'You', side, usdc, price, t: Date.now() });
@@ -81,11 +110,19 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       return;
     }
     if (!connected || !pmamm) return setVisible(true);
-    if (short) return setError('Not enough mUSDC — use “Get test funds” in the wallet menu.');
+    if (short) return setError('Not enough mUSDC — tap “Get test funds” below.');
     setPhase('signing');
+    const done = (sig: string, got: number) => {
+      if (publicKey) addCost(publicKey.toBase58(), chain!.address!, side, usdc); // stake for My bets P/L
+      finish(sig, got);
+      chain?.refresh?.();
+      refreshBalances();
+      refreshPositions();
+    };
+    let expected = shares;
     try {
       const market = new PublicKey(chain!.address!);
-      // Re-read reserves right before quoting so minOut reflects the current price.
+      // Re-read reserves right before signing.
       const fresh = (await chain?.refresh?.()) ?? null;
       const q = fresh ? quoteBuy(fresh, side, usdc) : null;
       if (!q || !(q.minOut > 0)) {
@@ -93,17 +130,45 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
         setPhase('idle');
         return;
       }
-      const minOut = q.minOut;
-      const sig = await pmamm.send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.floor(usdc * 1e6), minOut);
-      if (publicKey) addCost(publicKey.toBase58(), chain!.address!, side, usdc); // stake for My bets P/L
-      finish(sig);
-      chain?.refresh?.();
-      refreshBalances();
-      refreshPositions();
+      // The user agreed to the quote on screen: if the price has moved more than 3% against them since,
+      // show the new quote (the slip re-renders from the fresh reserves) and ask for a second click.
+      const shownRaw = quote?.sharesRaw ?? 0;
+      if (shownRaw > 0 && q.sharesRaw < shownRaw * 0.97) {
+        setError(`Price moved: you’d now get ${(q.sharesRaw / 1e6).toFixed(2)} shares (was ${(shownRaw / 1e6).toFixed(2)}). Check the new payout and confirm again.`);
+        setPhase('idle');
+        return;
+      }
+      // Slippage is measured from what the user saw (never more than 3% below it).
+      const minOut = shownRaw > 0 ? Math.min(q.sharesRaw, Math.max(q.minOut, Math.floor(shownRaw * 0.97))) : q.minOut;
+      expected = q.sharesRaw / 1e6;
+      const sig = await pmamm.send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.round(usdc * 1e6), minOut);
+      done(sig, expected);
     } catch (err) {
       const msg = (err as Error).message || String(err);
-      setError(/reject|denied|cancel/i.test(msg) ? 'Transaction cancelled in your wallet.' : /6005|6007|InsufficientOutput|Slippage|stale/i.test(msg) ? 'Price moved — try again.' : /6002|MarketExpired/i.test(msg) ? 'Betting has closed for this battle.' : /insufficient (funds|lamports)|0x1\b/i.test(msg) ? 'Not enough SOL or mUSDC — get test funds from the wallet menu.' : /simulat|revert|unknown error|unexpected error|AccountNotFound|could not find|blockhash/i.test(msg) ? 'Your wallet is probably on Solana Mainnet. Switch it to Solana Devnet (Phantom / Solflare: Settings → Developer / Testnet mode) and try again. MetaMask has no Solana Devnet yet — use Phantom or Solflare.' : `Transaction failed: ${msg.slice(0, 140)}`);
+      // Confirmation timed out? The bet may still have landed — check before calling it a failure (no double bets).
+      const sig = /not confirmed|expired|block ?height|timed? ?out/i.test(msg) ? msg.match(/[1-9A-HJ-NP-Za-km-z]{80,90}/)?.[0] : undefined;
+      if (sig) {
+        const st = await connection.getSignatureStatus(sig, { searchTransactionHistory: true }).catch(() => null);
+        if (st?.value && !st.value.err) return done(sig, expected);
+        setError(st?.value?.err ? betErrorMessage(JSON.stringify(st.value.err)) : 'Not confirmed yet — check “My bets” in a minute before trying again.');
+      } else setError(betErrorMessage(msg));
       setPhase('idle');
+    }
+  };
+
+  const getFunds = async () => {
+    if (!publicKey) return;
+    setFunding(true);
+    setError(null);
+    try {
+      const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: publicKey.toBase58() }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) setError(j.error ?? 'Faucet failed — try again later.');
+      setTimeout(refreshBalances, 1500);
+    } catch {
+      setError('Faucet unreachable — try again in a moment.');
+    } finally {
+      setFunding(false);
     }
   };
 
@@ -137,7 +202,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <Burst colors={[sideColor(m, ticket.side), 'var(--ax-warning-500)', 'var(--ax-viz-pink)', 'var(--ax-viz-cyan)']} />
           <span className="hx-ticket__check"><IconCheck size={30} /></span>
           <span className="hx-ticket__lead">Ticket locked</span>
-          <b className="hx-ticket__pick">{usd(ticket.usdc, 0)} on {outcomeLabel(m, ticket.side)}</b>
+          <b className="hx-ticket__pick">{usd(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} on {outcomeLabel(m, ticket.side)}</b>
           <div className="hx-ticket__tear" aria-hidden="true" />
           <div className="hx-ticket__rows">
             <span>Ticket</span><b className="ax-num">{ticket.id}</b>
@@ -229,6 +294,12 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             )}
           </button>
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
+          {open && real && connected && balance !== null && (balance < 1 || short) && (
+            <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>
+              <IconWallet className="ax-btn__icon" />
+              <span className="ax-btn__label">{funding ? 'Sending test funds…' : `Get test funds (1,000 mUSDC) — you have ${usd(balance)}`}</span>
+            </button>
+          )}
           {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
           <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only — <b>set your wallet to Solana Devnet</b>.</p>
         </form>
@@ -237,7 +308,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       {toast && ticket && (
         <HwToast
           title={`Bet placed on ${outcomeLabel(m, ticket.side)}`}
-          message={<>Stake {usd(ticket.usdc, 0)} · pays <b>{usd(ticket.win)}</b> if it hits. Good luck!</>}
+          message={<>Stake {usd(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} · pays <b>{usd(ticket.win)}</b> if it hits. Good luck!</>}
           onClose={closeToast}
         />
       )}

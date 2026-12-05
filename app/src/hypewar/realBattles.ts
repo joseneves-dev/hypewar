@@ -18,6 +18,7 @@ interface ApiBattle {
   side_a: ApiSide; side_b: ApiSide | null; start_ts: string; end_ts: string; status: string;
   outcome: 'yes' | 'no' | null; dispute_until: string | null; end_memo_sig: string | null; resolve_sig: string | null;
   override_reason: string | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
+  score?: Partial<Record<'a' | 'b', { max: number | string; first: number | string; last: number | string }>> | null;
   model?: { p: number; lead: number; tLeftSec: number } | null;
 }
 
@@ -26,7 +27,7 @@ const creator = (s: ApiSide, i: number): Creator => ({ handle: s.login, displayN
 
 function toMarket(b: ApiBattle): Market {
   const end = new Date(b.end_ts).getTime();
-  const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'review' ? 'review' : b.status === 'proposed' ? 'disputing' : Date.now() < end ? 'live' : 'disputing';
+  const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'review' ? 'review' : b.status === 'proposed' ? 'disputing' : Date.now() < new Date(b.start_ts).getTime() ? 'upcoming' : Date.now() < end ? 'live' : 'disputing';
   const snaps = b.snapshots ?? [];
   const line = b.kind === 'over_under' && typeof b.rule?.threshold === 'number' ? b.rule.threshold : undefined;
   const ou = line !== undefined || !b.side_b;
@@ -39,7 +40,19 @@ function toMarket(b: ApiBattle): Market {
   let series = [...byTime.values()].sort((x, y) => x.t - y.t);
   // Follower-gain over/under: the line is the gain, so chart followers gained since the start.
   if (ou && b.metric === 'follower_gain' && series.length) { const base = series[0].a; series = series.map((p) => ({ ...p, a: p.a - base })); }
-  if (!series.length && b.latest) series = [ou ? { t: Date.now(), a: Number(b.latest.a ?? 0) } : { t: Date.now(), a: Number(b.latest.a ?? 0), b: Number(b.latest.b ?? 0) }];
+  if (!series.length && (b.score || b.latest)) {
+    // List view (no snapshots): one point with the real score. Peak markets → the peak so far (not the latest
+    // reading, which is 0 once a channel goes offline); follower over/under → followers gained (the line is a gain).
+    // Timestamped inside the scoring window so scoreOf() keeps it after the end.
+    const t = Math.min(Date.now(), end);
+    const val = (s: 'a' | 'b') => {
+      const sc = b.score?.[s];
+      if (sc && b.metric === 'peak_viewers') return Number(sc.max);
+      if (sc && ou) return Number(sc.last) - Number(sc.first);
+      return Number(b.latest?.[s] ?? sc?.last ?? 0);
+    };
+    series = [ou ? { t, a: val('a') } : { t, a: val('a'), b: val('b') }];
+  }
   const memos = snaps.filter((s) => s.memo_sig && s.side === 'a');
   const metric = b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
   const at = b.metric === 'peak_viewers'

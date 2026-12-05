@@ -119,6 +119,11 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   if (!ua || (opts.b && !ub)) throw new Error(`Twitch channel not found: ${!ua ? opts.a : opts.b}`);
   const ou = opts.line !== undefined;
   const side = (u: typeof ua): SideInfo => ({ login: u.login, id: u.id, displayName: u.display_name, image: u.profile_image_url });
+  if (ou && opts.metric === "peak_viewers") {
+    // A peak line at or below the current audience is decided YES from the first reading — refuse it.
+    const viewers = (await getStreams([ua.login])).body.data[0]?.viewer_count ?? 0;
+    if (viewers >= opts.line!) throw new Error(`line ${opts.line} is already reached: ${ua.login} has ${viewers} viewers now — pick a higher line`);
+  }
 
   const { client } = await resolverClient();
   const label = opts.metric === "peak_viewers" ? "peak" : "followers";
@@ -211,6 +216,7 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
 const END_GRACE_MS = 120_000;
 
 /** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first. */
+const MAX_GAP_MS = Number(process.env.MAX_GAP_MINUTES ?? 10) * 60_000;
 async function computeOutcome(m: MarketRow) {
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
@@ -227,10 +233,21 @@ async function computeOutcome(m: MarketRow) {
   const first = (s: "a" | "b") => series(s)[0] ?? null;
   const last = (s: "a" | "b") => series(s).at(-1) ?? null;
   const outcome: "yes" | "no" = a !== null && b !== null && a > b ? "yes" : "no";
-  // Ties and missing data are NOT auto-settled (pm-AMM is binary, so "no" would silently pay B):
+  // Peak viewers is a running maximum: a long hole in the readings could hide the real peak, so a gap over
+  // MAX_GAP_MS (from the start, or between readings) sends it to review. Follower totals are cumulative —
+  // last − first is exact whatever happened in between — so gaps don't matter there.
+  let gapMin = 0;
+  if (m.metric === "peak_viewers") {
+    for (const s of line !== undefined ? (["a"] as const) : (["a", "b"] as const)) {
+      const ts = [m.start_ts.getTime(), ...rows.filter((r) => r.side === s).map((r) => r.taken_at.getTime())];
+      for (let i = 1; i < ts.length; i++) gapMin = Math.max(gapMin, (ts[i] - ts[i - 1]) / 60_000);
+    }
+  }
+  const gappy = gapMin * 60_000 > MAX_GAP_MS;
+  // Ties, missing data and gappy peaks are NOT auto-settled (pm-AMM is binary, so "no" would silently pay B):
   // they go to 'review' and an admin decides via POST /battles/:id/outcome.
-  const flagged = a === null || b === null || a === b;
-  return { a, b, outcome, flagged, first, last };
+  const flagged = a === null || b === null || a === b || gappy;
+  return { a, b, outcome, flagged, first, last, gappy, gapMin: Math.round(gapMin) };
 }
 
 /** When on-chain trading ends (createBattle: max(300 s, 90% of the battle) after the start). */
@@ -250,6 +267,7 @@ async function propose(m: MarketRow, end: { hash: string; memoSig: string | null
   const reason = late ? "end snapshot taken late (API was down at end time)"
     : !o.flagged ? null
     : o.a === null || o.b === null ? "missing data"
+    : o.gappy ? `data gap of ${o.gapMin} min in the readings (the peak may have been missed)`
     : lineOf(m) !== undefined ? "landed exactly on the line" : "tie";
   // pm-AMM can only resolve after the market's on-chain end, so the window never ends before it.
   const disputeUntil = new Date(Math.max(Date.now() + DISPUTE_MINUTES * 60_000, tradingEndOf(m) + 5_000));

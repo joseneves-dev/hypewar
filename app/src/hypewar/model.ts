@@ -6,7 +6,9 @@
  *
  * - lead: how far A is ahead now. Peak viewers → difference of the peaks so far;
  *   follower gain → difference of followers gained since the start.
- * - drift (follower gain only): the recent gain-rate difference, projected to the end.
+ * - drift (follower gain only): the gain-rate difference over the battle so far, projected to the end,
+ *   weighted by how much of the battle we've seen, capped at ±1σ√t, with the rate's own uncertainty
+ *   (±50%) added to the spread — so a trend from the first hours can't claim 98% on its own.
  * - σ: volatility of the A−B difference per √second, measured from the snapshots
  *   (falls back to a prior when there are too few readings).
  * With lots of time left a lead is uncertain (≈50%); near the end the same lead is decisive.
@@ -55,9 +57,9 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
     lead = line !== undefined ? Math.max(...pts.map((p) => p.a)) - line : Math.max(...pts.map((p) => p.a)) - Math.max(...pts.map((p) => p.b));
   } else {
     lead = (last.a - first.a) - (line !== undefined ? line : last.b - first.b);
-    const recent = pts.slice(-6);
-    const dt = (recent[recent.length - 1].t - recent[0].t) / 1000;
-    if (dt > 0) drift = ((recent[recent.length - 1].a - recent[0].a) - (recent[recent.length - 1].b - recent[0].b)) / dt;
+    // Gain-rate difference over the whole battle so far (a few minutes of readings is far too noisy to project).
+    const dt = (last.t - first.t) / 1000;
+    if (dt > 0) drift = ((last.a - first.a) - (last.b - first.b)) / dt;
   }
   // Volatility of the difference per √s from consecutive snapshots
   const incs: number[] = [];
@@ -76,9 +78,15 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
     sigma = Math.max(sd, priorSigma(metric, scale) * 0.25); // never fully trust a calm sample
   }
 
-  // Projected drift is noisy from a few readings: cap it at ±2σ√t so it can't dominate.
-  const driftCap = 2 * sigma * Math.sqrt(tLeftSec);
-  const expectedLead = lead + Math.max(-driftCap, Math.min(driftCap, drift * tLeftSec));
+  // Projected trend (follower gain): rates change with time of day and stream schedules, so
+  //  - trust it in proportion to how much of the battle we've seen: w = elapsed / (elapsed + time left),
+  //  - cap it at ±1σ√t,
+  //  - and add the uncertainty of the rate itself (±50% of the raw projection) to the spread.
+  const elapsedSec = Math.max(0, (last.t - first.t) / 1000);
+  const w = elapsedSec + tLeftSec > 0 ? elapsedSec / (elapsedSec + tLeftSec) : 1;
+  const driftCap = sigma * Math.sqrt(tLeftSec);
+  const expectedLead = lead + Math.max(-driftCap, Math.min(driftCap, drift * tLeftSec * w));
+  const rateSd = 0.5 * Math.abs(drift) * tLeftSec;
 
   sigma *= widen;
   let p: number;
@@ -89,7 +97,7 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
     else if (tLeftSec <= 0) p = 0;
     else p = Math.min(1, 2 * (1 - normCdf(Math.max(0, gap) / (sigma * Math.sqrt(tLeftSec)))));
   } else if (tLeftSec <= 0) p = expectedLead > 0 ? 1 : expectedLead < 0 ? 0 : 0.5;
-  else p = normCdf(expectedLead / (sigma * Math.sqrt(tLeftSec)));
+  else p = normCdf(expectedLead / Math.sqrt(sigma * sigma * tLeftSec + rateSd * rateSd));
   p = Math.min(0.98, Math.max(0.02, p));
   return { p, lead, expectedLead, sigma, tLeftSec, points: pts.length };
 }

@@ -7,14 +7,17 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
 import type { Market } from '../../hypewar/types';
-import { compact, multiplier, pct, usd } from '../../hypewar/format';
+import { compact, isPeak, multiplier, pct, scoreOf, usd } from '../../hypewar/format';
 import { IconTrophy, IconUsers } from '../../hypewar/icons';
 import { Countdown, CreatorAvatar, CreatorName, HotBadge, KindBadge, Momentum, NotAffiliated, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
+import { outcomeLabel } from './ArenaKit';
 
 export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: number | null; variant?: 'default' | 'compact' }) {
   const settled = m.status === 'settled';
   const live = m.status === 'live';
   const last = m.series[m.series.length - 1];
+  // Score that decides the market (peak so far / gain), not just the latest reading.
+  const scoreA = scoreOf(m, 'a') ?? last?.a ?? 0;
   const heat = heatOf(m);
   const small = variant === 'compact';
   const av = small ? 52 : 64;
@@ -56,10 +59,10 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
                 <CreatorName c={m.a} />
                 <span className="hw-bcard__target">
                   {m.kind === 'milestone' ? 'Target' : 'Line'} <b className="ax-num">{compact(m.threshold ?? 0)}</b>
-                  {last && <span className="hw-bcard__now"> · now <b className="ax-num">{compact(last.a)}</b></span>}
+                  {last && <span className="hw-bcard__now"> · {live ? (isPeak(m) ? 'peak' : 'now') : 'final'} <b className="ax-num">{compact(scoreA)}</b></span>}
                 </span>
                 {last && m.threshold ? (
-                  <span className="hw-progress" aria-hidden="true"><i style={{ width: `${Math.min(100, (last.a / m.threshold) * 100)}%` }} /></span>
+                  <span className="hw-progress" aria-hidden="true"><i style={{ width: `${Math.min(100, (scoreA / m.threshold) * 100)}%` }} /></span>
                 ) : null}
               </span>
             </div>
@@ -72,7 +75,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
           {settled ? (
             <div className="hw-bcard__winner">
               <IconTrophy size={16} />
-              {m.winner ? `${m.winner === 'a' ? m.a.displayName : (m.b?.displayName ?? 'No')} won` : 'Result pending'}
+              {m.winner ? `${outcomeLabel(m, m.winner)} won` : 'Result pending'}
             </div>
           ) : (
             <OddsBar m={m} showMultipliers={!small && m.status !== 'upcoming'} />

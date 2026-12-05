@@ -31,6 +31,7 @@ export function Portfolio() {
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
   const [toast, setToast] = useState(false);
+  const [justClaimed, setJustClaimed] = useState(0);
   const closeToast = useCallback(() => setToast(false), []);
   const { positions, loading, connected, error: loadError } = usePositions();
   const pmamm = usePmAmm();
@@ -68,15 +69,18 @@ export function Portfolio() {
     try {
       const failed: string[] = [];
       const wallet = publicKey?.toBase58() ?? '';
+      let total = 0; // only what this claim pays out (not earlier payouts)
       for (const r of rows.filter((x) => x.won && !x.paid && x.address)) {
         try {
           setPaid(wallet, r.address!, r.p.side, r.p.shares); // keeps the ticket in history once the shares burn
           await pmamm.send.claimWinnings(new PublicKey(r.address!));
+          total += r.value;
         } catch (err) {
           if (/reject|denied|cancel/i.test(String((err as Error).message))) throw err;
           failed.push(r.m.title);
         }
       }
+      setJustClaimed(total);
       if (failed.length) setClaimError(`Couldn't claim: ${failed.join(', ')} — try again.`);
       setClaimed(failed.length === 0);
       setToast(true);
@@ -98,7 +102,7 @@ export function Portfolio() {
   const settledRows = rows.filter((r) => r.settled);
   const winRate = settledRows.length ? settledRows.filter((r) => r.won).length / settledRows.length : 0;
   const shown = rows.filter((r) => (filter === 'all' ? true : filter === 'live' ? !r.settled : filter === 'won' ? r.won : r.settled && !r.won));
-  const big = useCountUp(claimed ? wonTotal : claimable, 1300, 0);
+  const big = useCountUp(claimed ? (real ? justClaimed : wonTotal) : claimable, 1300, 0);
 
   const counts: Record<Filter, number> = { all: rows.length, live: open.length, won: rows.filter((r) => r.won).length, lost: settledRows.filter((r) => !r.won).length };
 
@@ -192,7 +196,7 @@ export function Portfolio() {
         )}
       </div>
 
-      {toast && <HwToast title={real ? `${usd(wonTotal)} claimed` : 'Demo claim'} message={real ? 'Winnings are in your wallet. Devnet mUSDC — bragging rights are real though.' : 'These are demo tickets — nothing was sent. Connect a wallet to claim real winnings.'} onClose={closeToast} icon={<IconTrophy size={18} />} />}
+      {toast && <HwToast title={real ? `${usd(justClaimed)} claimed` : 'Demo claim'} message={real ? 'Winnings are in your wallet. Devnet mUSDC — bragging rights are real though.' : 'These are demo tickets — nothing was sent. Connect a wallet to claim real winnings.'} onClose={closeToast} icon={<IconTrophy size={18} />} />}
     </div>
   );
 }
@@ -202,7 +206,9 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
   const c = m.b ? (p.side === 'a' ? m.a : m.b) : m.a;
   const col = sideColor(m, p.side);
   const lost = settled && !won;
-  const state = won ? 'won' : lost ? 'lost' : 'live';
+  // Ended but not settled yet (end snapshot → dispute window → on-chain resolve): no LIVE pill, no 00:00 clock.
+  const settling = !settled && now !== null && now >= m.endTs;
+  const state = won ? 'won' : lost ? 'lost' : settling ? 'settling' : 'live';
   const cells = clockCells(m.endTs, now);
   const up = pnl >= 0;
 
@@ -217,7 +223,7 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
           <Link href={`/battles/${m.id}`} className="hx-tix__title">{m.title} <IconArrowRight size={13} /></Link>
         </span>
         <span className="hx-tix__status">
-          {state === 'live' ? <LivePill /> : won ? <span className="ax-badge ax-badge--solid ax-badge--success ax-badge--pill">{claimed ? 'Paid out' : 'Won'}</span> : <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill">Lost</span>}
+          {state === 'live' ? <LivePill /> : state === 'settling' ? <span className="ax-badge ax-badge--soft ax-badge--warning ax-badge--pill">Settling</span> : won ? <span className="ax-badge ax-badge--solid ax-badge--success ax-badge--pill">{claimed ? 'Paid out' : 'Won'}</span> : <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill">Lost</span>}
           {state === 'live' && <span className="hx-tix__clock ax-num">{cells.map((x) => x.v).join(':')}</span>}
         </span>
       </div>
@@ -236,12 +242,14 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
       </dl>
 
       <div className="hx-tix__foot">
-        {state === 'live' ? (
+        {state === 'settling' ? (
+          <span>Battle over — result is being settled from the Twitch evidence. Pays <b className="ax-num">{usd(payout)}</b> if {outcomeLabel(m, p.side)} took it.</span>
+        ) : state === 'live' ? (
           <><span>Pays <b className="ax-num">{usd(payout)}</b> if {outcomeLabel(m, p.side)} takes it</span><span className="ax-num hx-tix__price">at {pct(priceOf(m, p.side))}</span></>
         ) : won ? (
           <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{usd(payout)}</b>.</> : null}</span></>
         ) : (
-          <span>{outcomeLabel(m, m.winner === 'a' ? 'a' : 'b')} took this one. Next battle is yours.</span>
+          <span>{outcomeLabel(m, p.side === 'a' ? 'b' : 'a')} took this one. Next battle is yours.</span>
         )}
       </div>
     </article>

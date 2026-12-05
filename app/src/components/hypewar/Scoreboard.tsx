@@ -159,7 +159,9 @@ function VsLine({ m, last }: { m: Market; last: number }) {
           <span className="hx-track__line" style={{ insetInlineStart: at(1) }}><span>Line {compact(line)}</span></span>
         </div>
         <p className="hx-solo__say">
-          {need > 0 ? (
+          {m.status !== 'live' && m.status !== 'upcoming' ? (
+            <>Final {isPeak(m) ? 'peak' : 'value'}: <b className="ax-num">{fmt(liveVal)}</b> vs line {fmt(line)} — {liveVal > line ? 'Over' : liveVal < line ? 'Under' : 'exactly on the line'}{won ? <> · <b>{won === 'a' ? 'Over' : 'Under'} won</b></> : ' · settling'}.</>
+          ) : need > 0 ? (
             <>Needs <b className="ax-num">+{fmt(need)}</b> more {m.metricUnit}.{proj ? <> On this pace: <b className="ax-num">{compact(proj)}</b> at close {proj >= line ? '— clears the line.' : '— falls short.'}</> : null}</>
           ) : (
             isPeak(m)

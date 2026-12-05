@@ -23,7 +23,7 @@ export function usePmAmm(): PmAmmClient | null {
  * fee-unaware, so the 2% fee is taken off the input first.
  */
 export function quoteBuy(a: MarketAccount, side: Side, usdc: number, slippage = 0.03) {
-  const amountIn = Math.floor(usdc * 1e6);
+  const amountIn = Math.round(usdc * 1e6);
   // The swap accrues first: reserves scale from L_eff(lastAccrualTs) to L_eff(now).
   const lLast = lEffAt(a, Number(a.lastAccrualTs.toString()));
   const lNow = lEffAt(a, Date.now() / 1000);

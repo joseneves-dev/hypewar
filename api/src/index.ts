@@ -83,7 +83,12 @@ app.get("/battles", async (c) => {
   if (battlesCache && Date.now() - battlesCache.at < 5_000) return c.json(battlesCache.data);
   const { rows } = await pool.query(`
     SELECT m.*, r.outcome, r.dispute_until, r.memo_sig AS end_memo_sig, r.resolve_sig, r.finalized_at, r.override_reason,
-      (SELECT json_object_agg(side, value) FROM (SELECT DISTINCT ON (side) side, value FROM snapshots s WHERE s.market_id = m.id ORDER BY side, taken_at DESC) x) AS latest
+      (SELECT json_object_agg(side, value) FROM (SELECT DISTINCT ON (side) side, value FROM snapshots s WHERE s.market_id = m.id ORDER BY side, taken_at DESC) x) AS latest,
+      -- Per side within the scoring window (up to 2 min after the end): peak, first and last reading — so lists
+      -- can show the real score (peak so far / followers gained) without loading every snapshot.
+      (SELECT json_object_agg(side, json_build_object('max', mx, 'first', f, 'last', l)) FROM (
+         SELECT side, max(value) AS mx, (array_agg(value ORDER BY taken_at))[1] AS f, (array_agg(value ORDER BY taken_at DESC))[1] AS l
+         FROM snapshots s WHERE s.market_id = m.id AND s.taken_at <= m.end_ts + interval '2 minutes' GROUP BY side) y) AS score
     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
     WHERE m.market_pda IS NOT NULL ORDER BY m.created_at DESC LIMIT 50`);
   // Live model odds for battles still running (cheap: a few hundred rows each).
@@ -176,8 +181,11 @@ app.post("/battles", async (c) => {
   try {
     return c.json(await createBattle(input));
   } catch (e) {
-    console.warn(`[api] create battle failed: ${(e as Error).message}`);
-    return c.json({ error: "Could not create the battle (channel not found or chain error) — see API logs" }, 400);
+    const msg = (e as Error).message;
+    console.warn(`[api] create battle failed: ${msg}`);
+    // Input problems are safe to echo (admin-only route); chain/RPC internals stay in the logs.
+    if (/^(Twitch channel not found|line \d+ is already reached)/.test(msg)) return c.json({ error: msg }, 400);
+    return c.json({ error: "Could not create the battle (chain or Twitch error) — see API logs" }, 400);
   } finally {
     creating = false;
   }
