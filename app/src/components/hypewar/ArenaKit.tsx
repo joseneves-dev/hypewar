@@ -142,6 +142,13 @@ export function outcomeLabel(m: Market, s: Side, short = false): string {
   return s === 'a' ? 'Yes' : 'No';
 }
 
+/** Settled result in words: "X won" for battles and lines, "X went live" / "X had the top peak" for yes/no kinds. */
+export function resultText(m: Market, w: Side): string {
+  if (m.kind === 'go_live') return w === 'a' ? `${m.a.displayName} went live` : `${m.a.displayName} stayed offline`;
+  if (m.kind === 'group_leg') return w === 'a' ? `${m.a.displayName} had the top peak` : `${m.a.displayName} wasn't the top peak`;
+  return `${m.b ? (w === 'a' ? m.a : m.b).displayName : outcomeLabel(m, w)} won`;
+}
+
 export interface Momentum { score: number; leader: Side | null; gainA: number; gainB: number; relA: number; relB: number; window: number }
 /** Who is gaining faster over the last few snapshots. score in [-1, 1]: +1 = all A, -1 = all B. */
 export function momentum(m: Market, k = 4): Momentum {

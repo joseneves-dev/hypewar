@@ -10,7 +10,7 @@ import type { Market } from '../../hypewar/types';
 import { compact, isPeak, multiplier, pct, scoreOf, usd } from '../../hypewar/format';
 import { IconTrophy, IconUsers } from '../../hypewar/icons';
 import { Countdown, CreatorAvatar, CreatorName, HotBadge, KindBadge, Momentum, NotAffiliated, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
-import { outcomeLabel } from './ArenaKit';
+import { outcomeLabel, resultText } from './ArenaKit';
 
 export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: number | null; variant?: 'default' | 'compact' }) {
   const settled = m.status === 'settled';
@@ -87,7 +87,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
           {settled ? (
             <div className="hw-bcard__winner">
               <IconTrophy size={16} />
-              {m.winner ? `${outcomeLabel(m, m.winner)} won` : 'Result pending'}
+              {m.winner ? resultText(m, m.winner) : 'Result pending'}
             </div>
           ) : (
             <OddsBar m={m} showMultipliers={!small && m.status !== 'upcoming'} />

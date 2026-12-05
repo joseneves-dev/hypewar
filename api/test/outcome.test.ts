@@ -177,3 +177,9 @@ test("group: a gap in a losing leg goes to review, a gap in the winner does not"
   assert.equal(winnerGap.winner, 0);
   assert.equal(winnerGap.reason, null);
 });
+
+test("go-live: a stream that began before the market opened goes to review", () => {
+  const rows = every("2026-12-05T12:00:00Z", "2026-12-05T12:10:00Z", "2026-12-05T11:59:00Z");
+  const r = decideOutcome(goLive, rows, 10 * 60_000);
+  assert.equal(r.flagged, true);
+});

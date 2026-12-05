@@ -78,8 +78,10 @@ export function decideGoLive(m: OutcomeMarket, rows: Reading[], maxGapMs: number
   const lastAt = ts[ts.length - 1];
   gapMin = Math.max(gapMin, (end - lastAt) / 60_000);
   const gappy = !wentLive && gapMin * 60_000 > maxGapMs;
-  const first = () => (starts.length ? 1 : 0);
-  return { a: wentLive ? 1 : 0, b: 0, outcome: (wentLive ? "yes" : "no") as "yes" | "no", flagged: !rows.length || gappy, first, last: first, gappy, gapMin: Math.round(gapMin) };
+  // Already live when the market opened (Helix can lag a fresh stream by a minute or two): not a fair YES.
+  const liveBeforeOpen = starts.some((t) => t < m.start_ts.getTime());
+  const flag = () => (starts.length ? 1 : 0);
+  return { a: wentLive ? 1 : 0, b: 0, outcome: (wentLive ? "yes" : "no") as "yes" | "no", flagged: !rows.length || gappy || liveBeforeOpen, liveBeforeOpen, first: flag, last: flag, gappy, gapMin: Math.round(gapMin) };
 }
 
 /**

@@ -36,7 +36,8 @@ export async function getBattleSummary(id: string): Promise<BattleSummary | null
     const unit = goLive ? 'go-live' : peak ? 'peak viewers' : 'followers gained';
     const fmt = (x: number) => x.toLocaleString('en-US');
     const when = end.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
-    const names = b.kind === 'group_leg' ? (b.rule as { names?: string[] } | null)?.names ?? [] : [];
+    const rule = b.rule as { names?: string[]; legs?: string[] } | null;
+    const names = b.kind === 'group_leg' ? (rule?.names?.length ? rule.names : rule?.legs ?? ['?', '?']) : [];
     const question = names.length ? `Will ${b.side_a.displayName} hit the highest peak of ${names.length} creators before ${when}?` : goLive ? `Will ${b.side_a.displayName} go live on Twitch before ${when}?` : line !== undefined
       ? `Will ${b.side_a.displayName} ${peak ? 'peak above' : 'gain more than'} ${fmt(line)} ${peak ? 'live viewers' : 'followers'} before ${when}?`
       : `Who ${peak ? 'hits the higher peak live viewers' : 'gains more followers'} on Twitch before ${when}?`;
@@ -45,7 +46,7 @@ export async function getBattleSummary(id: string): Promise<BattleSummary | null
       : goLive ? (b.outcome === 'yes' ? 'Went live' : 'Stayed offline')
       : line !== undefined ? (b.outcome === 'yes' ? 'Over' : 'Under')
       : b.outcome === 'yes' ? b.side_a.displayName : b.side_b?.displayName ?? null;
-    return { id: b.id, title: b.title, question, goLive, groupOf: names.length || undefined, liveNow: goLive && Number(b.score?.a?.max ?? 0) > 0, a: b.side_a, b: b.side_b, line, peak, scoreA: val('a'), scoreB: line !== undefined ? null : val('b'), unit, state, winner, endsAt: end };
+    return { id: b.id, title: b.title, question, goLive, groupOf: names.length || undefined, liveNow: goLive && state === 'live' && Number(b.latest?.a ?? 0) > 0, a: b.side_a, b: b.side_b, line, peak, scoreA: val('a'), scoreB: line !== undefined ? null : val('b'), unit, state, winner, endsAt: end };
   } catch {
     return null;
   }

@@ -89,9 +89,12 @@ app.get("/battles", async (c) => {
       -- can show the real score (peak so far / followers gained) without loading every snapshot.
       (SELECT json_object_agg(side, json_build_object('max', mx, 'first', f, 'last', l)) FROM (
          SELECT side, max(value) AS mx, (array_agg(value ORDER BY taken_at))[1] AS f, (array_agg(value ORDER BY taken_at DESC))[1] AS l
-         FROM snapshots s WHERE s.market_id = m.id AND s.taken_at <= m.end_ts + interval '2 minutes' GROUP BY side) y) AS score
+         FROM snapshots s WHERE s.market_id = m.id AND s.taken_at <= m.end_ts + interval '2 minutes' GROUP BY side) y) AS score,
+      -- Go-live: the first stream start at or before the deadline (unix s), null if none.
+      CASE WHEN m.kind = 'go_live' THEN (SELECT min(s.value::numeric) FROM snapshots s WHERE s.market_id = m.id AND s.side = 'a'
+        AND s.value::numeric > 0 AND s.value::numeric <= extract(epoch FROM m.end_ts)) END AS live_since
     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
-    WHERE m.market_pda IS NOT NULL ORDER BY m.created_at DESC LIMIT 300`);
+    WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' ORDER BY m.created_at DESC LIMIT 300`);
   // Live model odds for battles still running (cheap: a few hundred rows each).
   for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts, kind: r.kind, rule: r.rule }).catch(() => null);
   battlesCache = { at: Date.now(), data: rows };

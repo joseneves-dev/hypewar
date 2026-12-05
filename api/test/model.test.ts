@@ -123,3 +123,19 @@ test("group odds: sum to 1, equal channels split evenly, two channels = head-to-
   const h2h = fairProbability(mk((k) => 1000 + 10 * k).map((p, i) => ({ t: p.t, a: p.v, b: 1100 })), "peak_viewers", end, now)!.p;
   assert.ok(Math.abs(two[0] - h2h / (h2h + (1 - h2h))) < 1e-9);
 });
+
+test("over/under: absurd lines fall toward 0", () => {
+  const p10 = peakOverProbability(1000, 10_000, 6 * 3600, true);
+  const p100 = peakOverProbability(1000, 100_000, 6 * 3600, true);
+  assert.ok(p10 < 0.03 && p100 < p10, `10× ${p10}, 100× ${p100}`);
+  assert.ok(Math.abs(peakOverProbability(1000, 2000, 3600, true) - 0.06) < 0.02); // fitted point unchanged
+});
+
+test("group odds: a peak in a minute the rival missed still counts; empty legs stay neutral; settled = one-hot", () => {
+  const A = [{ t: 0, v: 1000 }, { t: 60_000, v: 5000 }, { t: 120_000, v: 1000 }];
+  const B = [{ t: 0, v: 2000 }, { t: 120_000, v: 2000 }];
+  assert.ok(groupProbabilities([A, B], 3_600_000, 180_000)[0] > 0.5);
+  const g = groupProbabilities([[{ t: 0, v: 3000 }], [{ t: 0, v: 1000 }], []], 3_600_000, 60_000);
+  assert.ok(Math.abs(g[2] - 1 / 3) < 1e-9 && g[0] > g[1]);
+  assert.deepEqual(groupProbabilities([[{ t: 0, v: 30 }], [{ t: 0, v: 20 }], [{ t: 0, v: 10 }]], 1000, 2000), [1, 0, 0]);
+});

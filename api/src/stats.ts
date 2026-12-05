@@ -15,7 +15,7 @@ const PARTIAL_REFRESH_MS = 60_000;
 let partial = false;
 
 export interface MarketStats {
-  id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null;
+  id: string; kind: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null;
   trades: number; wallets: number; volume: number; claims: number; paidOut: number;
   /** Liquidity provider (the resolver wallet): mUSDC put in, taken back (residuals + winnings, creator fees), net. */
   lp: { deposited: number; returned: number; net: number; recovered: boolean };
@@ -78,9 +78,9 @@ async function marketSigs(pda: string): Promise<string[]> {
 
 async function compute(): Promise<Stats> {
   const resolver = (await resolverClient()).kp.publicKey.toBase58();
-  const { rows } = await pool.query<{ id: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null }>(
-    `SELECT m.id, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at
-     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL ORDER BY m.id`);
+  const { rows } = await pool.query<{ id: string; kind: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null }>(
+    `SELECT m.id, m.kind, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at
+     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' ORDER BY m.id`);
   const allWallets = new Set<string>();
   let anyThrottled = false;
   const markets: MarketStats[] = [];
@@ -117,7 +117,7 @@ async function compute(): Promise<Stats> {
     }
     if (throttled) anyThrottled = true;
     wallets.forEach((w) => allWallets.add(w));
-    markets.push({ id: m.id, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut), lp: { deposited: round(lpIn), returned: round(lpOut), net: round(lpOut - lpIn), recovered: Boolean(m.lp_recovered_at) } });
+    markets.push({ id: m.id, kind: m.kind, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut), lp: { deposited: round(lpIn), returned: round(lpOut), net: round(lpOut - lpIn), recovered: Boolean(m.lp_recovered_at) } });
   }
   partial = anyThrottled;
   const faucet = await pool.query<{ n: string }>("SELECT count(DISTINCT wallet) AS n FROM faucet_claims WHERE musdc OR sol");

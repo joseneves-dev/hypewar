@@ -8,9 +8,9 @@ import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'reac
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
-import { IconTarget, outcomeLabel, sideColor } from '../../components/hypewar/ArenaKit';
+import { IconTarget, outcomeLabel, resultText, sideColor } from '../../components/hypewar/ArenaKit';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
-import { PLATFORM, compact, multiplier, pct, usd, scoreOf, isPeak } from '../../hypewar/format';
+import { PLATFORM, compact, multiplier, pct, usd, scoreOf, isPeak, KIND_LABEL } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainMarket } from '../../hypewar/useChainMarket';
@@ -96,6 +96,7 @@ export function Battles() {
     { id: 'settled', label: 'Finished', count: base.filter(isFinished).length },
   ];
   const kinds: [Kind, string][] = [['all', 'All types'], ['battle', 'Head-to-head'], ['line', 'Over / under'], ...(ALL.some((m) => m.kind === 'go_live') ? [['golive', 'Go-live'] as [Kind, string]] : []), ...(ALL.some((m) => m.kind === 'group_leg') ? [['group', 'Top peak'] as [Kind, string]] : [])];
+  useEffect(() => { if (kind !== 'all' && !kinds.some(([k]) => k === kind)) setKind('all'); }, [kind, kinds]);
   const durs: [Dur, string][] = [['any', 'Any length'], ['day', '1 day'], ['week', '1 week'], ['month', '1 month']];
   const sorts: [Sort, string][] = [['ending', 'Ending soon'], ['pot', 'Biggest pot'], ['newest', 'Newest']];
   // Receipts: settled results first (newest), then what ends next.
@@ -164,7 +165,7 @@ export function Battles() {
                       <span style={{ minWidth: 0 }}>
                         <Link href={`/battles/${m.id}`} className="ax-ranklist__label ax-text-truncate" style={{ display: 'block' }}>{m.title}</Link>
                         <span className="ax-ranklist__meta">
-                          {m.status === 'settled' && m.winner ? `${outcomeLabel(m, m.winner)} won · settled on Solana` : m.status === 'live' ? `Live · ends ${new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
+                          {m.status === 'settled' && m.winner ? `${resultText(m, m.winner)} · settled on Solana` : m.status === 'live' ? `Live · ends ${new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
                         </span>
                       </span>
                       <span className="ax-ranklist__value">
@@ -341,15 +342,14 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
   };
   const nowA = scoreOf(m, 'a');
   const isLive = m.status === 'live';
-  const winnerName = m.winner ? (m.b ? (m.winner === 'a' ? m.a : m.b).displayName : outcomeLabel(m, m.winner)) : '';
 
   return (
     <section className="hw-hero ax-col--8" style={style} aria-labelledby="hw-hero-title">
       <div className="hw-hero__bg" aria-hidden="true"><i /></div>
       <div className="hw-hero__top">
         <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
-          {isLive ? <LiveDot label="Live now" /> : <span className="hw-chip hw-chip--glass">{m.status === 'upcoming' ? 'Starts soon' : m.winner ? `Settled · ${winnerName} won` : 'Settling'}</span>}
-          <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> {m.b ? 'Featured battle' : 'Featured over / under'}</span>
+          {isLive ? <LiveDot label="Live now" /> : <span className="hw-chip hw-chip--glass">{m.status === 'upcoming' ? 'Starts soon' : m.winner ? `Settled · ${resultText(m, m.winner)}` : 'Settling'}</span>}
+          <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> {m.b ? 'Featured battle' : `Featured ${KIND_LABEL[m.kind].toLowerCase()}`}</span>
           {m.real ? <span className="hw-chip hw-chip--glass">Real · Twitch data</span> : <span className="hw-chip hw-chip--glass" style={{ color: 'var(--ax-warning-500)' }}>Demo · fictional</span>}
           <HotBadge m={m} />
         </span>
@@ -374,7 +374,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
             <CreatorAvatar c={m.a} size={112} ring="platform" glow />
             <CreatorName c={m.a} align="center" />
             <span className="hw-hero__metric">
-              {m.kind === 'group_leg' ? <>Highest peak of {m.group?.names.length}?</> : m.kind === 'go_live' ? (m.liveSince ? <>Live now</> : <>Offline · goes live?</>) : <>{nowA !== null && <><b className="ax-num">{compact(nowA)}</b> now · </>}line <b className="ax-num">{compact(m.threshold ?? 0)}</b></>}
+              {m.kind === 'group_leg' ? <>Highest peak of {m.group?.names.length}?</> : m.kind === 'go_live' ? (m.liveSince ? <>{m.status === 'live' ? 'Went live' : 'Went live before the deadline'}</> : <>Offline · goes live?</>) : <>{nowA !== null && <><b className="ax-num">{compact(nowA)}</b> now · </>}line <b className="ax-num">{compact(m.threshold ?? 0)}</b></>}
             </span>
           </div>
           {renderPick('b')}

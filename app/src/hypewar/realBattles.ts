@@ -19,6 +19,7 @@ interface ApiBattle {
   override_reason: string | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
   score?: Partial<Record<'a' | 'b', { max: number | string; first: number | string; last: number | string }>> | null;
   model?: { p: number; lead: number; tLeftSec: number } | null;
+  live_since?: string | number | null; // go-live list view: first stream start ≤ deadline (unix s)
 }
 
 const COLORS = ['var(--ax-viz-violet)', 'var(--ax-viz-cyan)'];
@@ -40,7 +41,9 @@ function toMarket(b: ApiBattle): Market {
   }
   let series = [...byTime.values()].sort((x, y) => x.t - y.t);
   // Go-live readings are stream start times (0 = offline): keep the start, chart a 0/1 live flag.
-  const liveSince = goLive ? Math.max(0, ...series.map((p) => p.a), ...[Number(b.score?.a?.max ?? 0)]) * 1000 || undefined : undefined;
+  // First stream start at or before the deadline (a stream after it doesn't count — settlement says NO).
+  const starts = series.map((p) => p.a * 1000).filter((t) => t > 0 && t <= end);
+  const liveSince = !goLive ? undefined : starts.length ? Math.min(...starts) : b.live_since ? Number(b.live_since) * 1000 : undefined;
   if (goLive) series = series.map((p) => ({ t: p.t, a: p.a > 0 ? 1 : 0 }));
   // Follower gain (battles and over/under): chart followers gained since the start, not totals.
   if (b.metric === 'follower_gain' && series.length) { const a0 = series[0].a, b0 = series[0].b; series = series.map((p) => (p.b !== undefined && b0 !== undefined ? { ...p, a: p.a - a0, b: p.b - b0 } : { ...p, a: p.a - a0 })); }
@@ -51,7 +54,7 @@ function toMarket(b: ApiBattle): Market {
     const t = Math.min(Date.now(), end);
     const val = (s: 'a' | 'b') => {
       const sc = b.score?.[s];
-      if (sc && goLive) return Number(sc.max) > 0 ? 1 : 0;
+      if (goLive) return b.live_since ? 1 : 0;
       if (sc && b.metric === 'peak_viewers') return Number(sc.max);
       if (sc) return Number(sc.last) - Number(sc.first); // follower gain: gained since the start
       return Number(b.latest?.[s] ?? 0);
@@ -69,7 +72,7 @@ function toMarket(b: ApiBattle): Market {
     liveSince,
     title: b.title,
     question: grp
-      ? `Will ${b.side_a.displayName} hit the highest peak live viewers of ${grp.names.filter((_, i) => i !== grp.leg).join(', ').replace(/, ([^,]*)$/, ' and $1')} before ${at}?`
+      ? `Will ${b.side_a.displayName} hit the highest peak live viewers of ${(grp.names.length ? grp.names : grp.logins).filter((_, i) => i !== grp.leg).join(', ').replace(/, ([^,]*)$/, ' and $1')} before ${at}?`
       : goLive
       ? `Will ${b.side_a.displayName} go live on Twitch before ${at}?`
       : ou

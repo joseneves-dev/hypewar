@@ -11,9 +11,12 @@ import { IconCoins, IconFlame, IconTrophy, IconUsers } from '../../hypewar/icons
 import { WhyPmAmm } from '../../components/hypewar/WhyPmAmm';
 
 /** Winner from the title: "A vs B" → A (yes) / B (no); "X over N …" → Over / Under. */
-const winnerOf = (title: string, outcome: string) => { const vs = title.split(' vs '); return vs.length === 2 ? (outcome === 'yes' ? vs[0] : vs[1]) : outcome === 'yes' ? 'Over' : 'Under'; };
+const winnerOf = (title: string, outcome: string, kind?: string) => {
+  if (kind === 'go_live') return outcome === 'yes' ? 'Went live' : 'Stayed offline';
+  if (kind === 'group_leg') return outcome === 'yes' ? 'Top peak' : 'Not the top peak';
+  const vs = title.split(' vs '); return vs.length === 2 ? (outcome === 'yes' ? vs[0] : vs[1]) : outcome === 'yes' ? 'Over' : 'Under'; };
 
-interface MarketStats { id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null; trades: number; wallets: number; volume: number; claims: number; paidOut: number; lp?: { deposited: number; returned: number; net: number; recovered: boolean } }
+interface MarketStats { id: string; kind?: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null; trades: number; wallets: number; volume: number; claims: number; paidOut: number; lp?: { deposited: number; returned: number; net: number; recovered: boolean } }
 interface Stats {
   updatedAt: string; programId: string; mint: string;
   totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number; lpDeposited?: number; lpReturned?: number; lpNetSettled?: number };
@@ -85,7 +88,7 @@ export function StatsPage() {
                   {s!.markets.map((m) => (
                     <tr key={m.id} style={{ borderTop: '1px solid var(--ax-border-subtle)' }}>
                       <td style={{ padding: '8px' }}><Link href={`/battles/tw-${m.id}`}>{m.title}</Link></td>
-                      <td style={{ padding: '8px' }}>{STATUS[m.status] ?? m.status}{m.outcome && m.status === 'resolved' ? ` · ${winnerOf(m.title, m.outcome)} won` : ''}</td>
+                      <td style={{ padding: '8px' }}>{STATUS[m.status] ?? m.status}{m.outcome && m.status === 'resolved' ? ` · ${winnerOf(m.title, m.outcome, m.kind)}${m.kind === 'go_live' || m.kind === 'group_leg' ? '' : ' won'}` : ''}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{m.wallets}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{m.trades}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{usd(m.volume)}</td>

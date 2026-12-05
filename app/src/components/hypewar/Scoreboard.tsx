@@ -128,14 +128,15 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
 
 /** Who peaks highest: every leg of the group — peak so far, model chance, link to bet on it. */
 function GroupStandings({ m }: { m: Market }) {
-  const all = useRealBattles(30_000);
+  const all = useRealBattles(m.status === 'live' ? 30_000 : 3_600_000);
   const legs = all.filter((x) => x.group?.pda === m.group?.pda).sort((x, y) => (x.group?.leg ?? 0) - (y.group?.leg ?? 0));
   const rows = legs.length ? legs : [m];
+  const n = m.group?.names.length || rows.length;
   const peak = (x: Market) => scoreOf(x, 'a') ?? 0;
   const top = Math.max(1, ...rows.map(peak));
   return (
     <div className="hx-group" style={{ display: 'grid', gap: 'var(--ax-space-2)', padding: 'var(--ax-space-3) 0' }}>
-      <span style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>One market per creator — the highest peak of the {rows.length} pays Yes, the others pay No. Each creator opened at 1/{rows.length}.</span>
+      <span style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>One market per creator — the highest peak of the {n} pays Yes, the others pay No. Each creator opened at 1/{n}.</span>
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead><tr style={{ color: 'var(--ax-text-subtle)', fontSize: 'var(--ax-text-xs)', textAlign: 'left' }}><th>Creator</th><th style={{ textAlign: 'right' }}>Peak so far</th><th style={{ textAlign: 'right' }}>Model</th><th /></tr></thead>
         <tbody>

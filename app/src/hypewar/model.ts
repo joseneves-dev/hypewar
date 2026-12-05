@@ -52,8 +52,10 @@ export function peakOverProbability(ref: number, line: number, tLeftSec: number,
   const SESSION_SEC = 6 * 3600;
   const DAY_SEC = 86_400;
   const h = Math.max(1 / 60, Math.min(tLeftSec, SESSION_SEC) / 3600);
-  const pToday = liveNow ? Math.min(1, 2 * (1 - normCdf(g / ((0.09 + 0.40 * g) * h ** 0.25)))) : 0;
-  const days = Math.max(0, Math.floor((tLeftSec - SESSION_SEC) / DAY_SEC)) + (liveNow ? 0 : Math.min(1, Math.floor(tLeftSec / (12 * 3600))));
+  const pToday = liveNow ? Math.min(1, 2 * (1 - normCdf(g / ((0.09 + 0.40 * Math.min(g, Math.LN2)) * h ** 0.25)))) : 0;
+  const days = liveNow
+    ? (tLeftSec >= 18 * 3600 ? Math.floor((tLeftSec - 18 * 3600) / DAY_SEC) + 1 : 0)
+    : Math.max(0, Math.floor((tLeftSec - SESSION_SEC) / DAY_SEC)) + Math.min(1, Math.floor(tLeftSec / (12 * 3600)));
   const pDay = 1 - normCdf(Math.log(k / 1.15) / 0.3);
   return 1 - (1 - pToday) * (1 - pDay) ** days;
 }
@@ -78,15 +80,36 @@ export function groupProbabilities(series: { t: number; v: number }[][], endMs: 
   const n = series.length;
   if (n < 2) return series.map(() => 1);
   const byMin = series.map((s) => new Map(s.map((p) => [Math.round(p.t / 60_000), p.v])));
+  const has = byMin.map((m) => m.size > 0);
+  const peak = series.map((s) => Math.max(-1, ...s.map((p) => p.v)));
+  // Decided: the highest peak wins (a tie splits).
+  if (nowMs >= endMs && has.some(Boolean)) {
+    const top = Math.max(...peak);
+    const n = peak.filter((p) => p === top).length;
+    return peak.map((p) => (p === top ? 1 / n : 0));
+  }
+  // Every minute either channel was read, each side carried forward from its last reading (back-filled before
+  // its first), so a peak is never dropped because the rival had no reading that minute.
   const pair = (i: number, j: number) => {
-    const pts: ModelPoint[] = [];
-    for (const [k, a] of byMin[i]) { const b = byMin[j].get(k); if (b !== undefined) pts.push({ t: k * 60_000, a, b }); }
-    const p = pts.length ? fairProbability(pts, "peak_viewers", endMs, nowMs)?.p : undefined;
+    const mins = [...new Set([...byMin[i].keys(), ...byMin[j].keys()])].sort((x, y) => x - y);
+    const first = (m: Map<number, number>) => m.get(Math.min(...m.keys()))!;
+    let a = first(byMin[i]), b = first(byMin[j]);
+    const pts: ModelPoint[] = mins.map((k) => {
+      a = byMin[i].get(k) ?? a; b = byMin[j].get(k) ?? b;
+      return { t: k * 60_000, a, b };
+    });
+    const p = fairProbability(pts, "peak_viewers", endMs, nowMs)?.p;
     return Math.min(0.995, Math.max(0.005, p ?? 0.5));
   };
-  const score = series.map((_, i) => series.reduce((s, __, j) => (j === i ? s : s * pair(i, j)), 1));
+  // A leg with no readings yet keeps a neutral 1/n; the others share the rest.
+  const live = series.map((_, i) => i).filter((i) => has[i]);
+  const out = series.map(() => 1 / n);
+  if (live.length < 2) return out;
+  const score = live.map((i) => live.reduce((s, j) => (j === i ? s : s * pair(i, j)), 1));
   const total = score.reduce((s, x) => s + x, 0);
-  return score.map((x) => x / total);
+  const mass = live.length / n;
+  live.forEach((i, k) => { out[i] = (score[k] / total) * mass; });
+  return out;
 }
 
 /** Prior volatility (per √s) when there isn't enough data: ~4%/√min of the audience for viewers (best log-loss
