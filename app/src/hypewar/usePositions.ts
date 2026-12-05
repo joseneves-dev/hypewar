@@ -86,9 +86,13 @@ async function loadMarkets(force = false): Promise<{ data: Record<string, Market
   // Seeded demo markets + real Twitch battles from the API.
   const real = await fetchRealBattles().catch(() => []);
   const addr: Record<string, string> = { ...ONCHAIN, ...Object.fromEntries(real.filter((m) => m.marketPda).map((m) => [m.id, m.marketPda!])) };
-  for (const [id, a] of Object.entries(addr)) {
-    const addr_ = a;
-    data[id] = await client.fetchMarket(new PublicKey(addr_)).catch(() => null);
+  // Batched (≤100 accounts per call): one request per market got rate-limited by the public devnet RPC once
+  // there were 100+ markets, and every failed read silently hid that market's bets.
+  const ids = Object.keys(addr);
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const accs = await client.program.account.market.fetchMultiple(chunk.map((id) => new PublicKey(addr[id])));
+    chunk.forEach((id, k) => { data[id] = (accs[k] as MarketAccount | null) ?? null; });
   }
   marketCache = { at: Date.now(), data, addr };
   return marketCache;
@@ -109,7 +113,8 @@ export function usePositions() {
       const entries = Object.entries(markets).filter(([, a]) => a) as [string, MarketAccount][];
       // One RPC call for every YES and NO token account of this wallet.
       const atas = entries.flatMap(([, a]) => [getAssociatedTokenAddressSync(a.yesMint, publicKey), getAssociatedTokenAddressSync(a.noMint, publicKey)]);
-      const infos = await connection.getMultipleAccountsInfo(atas);
+      const infos: Awaited<ReturnType<typeof connection.getMultipleAccountsInfo>> = [];
+      for (let i = 0; i < atas.length; i += 100) infos.push(...(await connection.getMultipleAccountsInfo(atas.slice(i, i + 100))));
       const wallet = publicKey.toBase58();
       const out: ChainPosition[] = [];
       entries.forEach(([id, a], i) => {
