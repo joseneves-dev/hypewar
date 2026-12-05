@@ -1,5 +1,5 @@
 'use client';
-/* Live on-chain prices for every market on a page, in one API call (GET /prices), refreshed every 30 s. */
+/* Live on-chain prices for every market on a page, in a few API calls (GET /prices, 60 per call), refreshed every 30 s. */
 import { useEffect, useMemo, useState } from 'react';
 import { API_URL, ONCHAIN } from './chain';
 import type { Market } from './types';
@@ -13,11 +13,12 @@ export function useChainPrices(markets: Market[], ms = 30_000): Market[] {
   useEffect(() => {
     if (!key) return;
     let alive = true;
+    // The API answers at most 60 markets per call: ask in chunks and merge.
+    const all = key.split(',');
+    const chunks = Array.from({ length: Math.ceil(all.length / 60) }, (_, i) => all.slice(i * 60, i * 60 + 60).join(','));
     const load = () =>
-      fetch(`${API_URL}/prices?addrs=${key}`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : {}))
-        .then((j) => alive && setPrices(j))
-        .catch(() => {});
+      Promise.all(chunks.map((c) => fetch(`${API_URL}/prices?addrs=${c}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))))
+        .then((parts) => alive && setPrices(Object.assign({}, ...parts)));
     load();
     const t = setInterval(load, ms);
     return () => { alive = false; clearInterval(t); };

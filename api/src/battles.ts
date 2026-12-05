@@ -83,7 +83,7 @@ export async function modelFor(m: { id: string; metric: Metric; end_ts: Date; ki
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
 /** Battle length limits (minutes) and liquidity bounds (mUSDC). pm-AMM needs >= 300 s on-chain. */
 const MIN_MINUTES = 6;
-const MAX_MINUTES = 7 * 24 * 60;
+const MAX_MINUTES = 30 * 24 * 60; // pm-AMM markets last at most 30 days
 const LOGIN = /^[a-z0-9_]{3,25}$/;
 
 export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; metric?: unknown; minutes?: unknown; liquidity?: unknown }) {
@@ -213,11 +213,23 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
 
 /** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first. */
 const MAX_GAP_MS = Number(process.env.MAX_GAP_MINUTES ?? 10) * 60_000;
+
+/**
+ * How often a battle is read. Short battles every tick (1 min); multi-day ones less often so 100 markets stay
+ * within Twitch limits and the evidence volume stays small: peak viewers every 5 min, follower totals every 15.
+ */
+export function snapshotEveryMs(m: { metric: string; start_ts: Date; end_ts: Date }): number {
+  const len = m.end_ts.getTime() - m.start_ts.getTime();
+  if (len <= 2 * 86_400_000) return 60_000;
+  return m.metric === "peak_viewers" ? 5 * 60_000 : 15 * 60_000;
+}
+/** A reading gap longer than this sends the battle to review: 3 missed readings, at least MAX_GAP_MINUTES. */
+export const maxGapFor = (m: { metric: string; start_ts: Date; end_ts: Date }) => Math.max(MAX_GAP_MS, 3 * snapshotEveryMs(m));
 async function computeOutcome(m: MarketRow) {
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
     [m.id, new Date(m.end_ts.getTime() + END_GRACE_MS)]);
-  return decideOutcome(m, rows, MAX_GAP_MS);
+  return decideOutcome(m, rows, maxGapFor(m));
 }
 
 /** Peak over/under is decided the moment the peak passes the line (YES can't lose any more). */
@@ -349,6 +361,9 @@ async function recoverLp(m: MarketRow) {
 export async function tick() {
   const now = new Date();
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
+  const { rows: lastRows } = await pool.query<{ market_id: string; last: Date }>(
+    "SELECT market_id, max(taken_at) AS last FROM snapshots WHERE market_id = ANY($1::bigint[]) GROUP BY market_id", [rows.map((r) => r.id)]);
+  const lastSnap = new Map(lastRows.map((r) => [String(r.market_id), r.last.getTime()]));
   for (const m of rows) {
     if (m.status === "review") {
       console.warn(`[battles] battle ${m.id} needs an admin decision: POST /battles/${m.id}/outcome {"outcome":"yes"|"no"}`);
@@ -356,6 +371,7 @@ export async function tick() {
     }
     try {
       if (m.status === "open" && now < m.end_ts) {
+        if (now.getTime() - (lastSnap.get(String(m.id)) ?? 0) < snapshotEveryMs(m) - 5_000) continue; // not due yet
         const snap = await snapshotMarket(m.id, { endIf: crossesLine(m) });
         if (snap.memo === "end") {
           console.log(`[battles] ${m.id} crossed the line (${snap.values.a}) — decided early`);
