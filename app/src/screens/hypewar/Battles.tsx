@@ -340,7 +340,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         {watching > 0 && <span className="hw-chip hw-chip--glass"><IconEye size={14} /><span className="ax-num">{compact(watching)}</span> watching</span>}
       </div>
 
-      <h2 className="hw-hero__title" id="hw-hero-title">{m.question}</h2>
+      <h2 className="hw-hero__title" id="hw-hero-title"><Link href={`/battles/${m.id}`} className="hw-hero__open">{m.question}</Link></h2>
 
       {m.b ? (
         <div className="hw-hero__arena">
