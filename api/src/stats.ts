@@ -40,6 +40,8 @@ let computing: Promise<Stats> | null = null;
 
 const mint = config.collateralMint.toBase58();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Failed reads after which a signature is left out (it can't be read: dropped fork, or always times out). */
+const MAX_ATTEMPTS = 6;
 const is429 = (e: unknown) => /429|too many/i.test(String((e as Error)?.message));
 
 /** mUSDC change for `owner` in one transaction (UI units). */
@@ -55,14 +57,14 @@ async function readTx(sig: string, resolver: string) {
     await sleep(attempt ? 1500 * 2 ** attempt : 250); // leave RPC headroom for the worker and market creation
     try {
       const tx = await withTimeout(connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
-      if (!tx) return null;
+      if (!tx || tx.blockTime == null) return null; // no blockTime yet: a claim would be counted as a sale forever
       const signer = tx.transaction.message.accountKeys.find((k) => k.signer)?.pubkey.toBase58() ?? null;
-      return { signer, d: signer ? usdcDelta(tx, signer) : 0, dRes: usdcDelta(tx, resolver), blockTime: tx.blockTime ?? 0 };
+      return { signer, d: signer ? usdcDelta(tx, signer) : 0, dRes: usdcDelta(tx, resolver), blockTime: tx.blockTime };
     } catch (e) {
       if (!is429(e)) throw e;
     }
   }
-  throw new Error("RPC rate limit — stats will retry on the next refresh");
+  throw new Error("RPC rate limit (429) — stats will retry on the next refresh");
 }
 
 /** Hash of each market account + its mUSDC vault, read at "finalized" (never newer than the "confirmed"
@@ -134,19 +136,25 @@ async function compute(): Promise<Stats> {
     await sleep(150);
   }
 
-  // 3. Read unread transactions (each once, even if it touched several markets).
-  const { rows: unread } = await pool.query<{ sig: string }>("SELECT DISTINCT sig FROM stats_tx WHERE read_at IS NULL LIMIT $1", [READS_PER_PASS]);
+  // 3. Read unread transactions (each once, even if it touched several markets). Fewest failed reads first,
+  //    so one signature that never reads can't hold up the others; after MAX_ATTEMPTS it's left out.
+  const { rows: unread } = await pool.query<{ sig: string }>(
+    "SELECT sig FROM stats_tx WHERE read_at IS NULL AND attempts < $2 GROUP BY sig ORDER BY max(attempts), sig LIMIT $1", [READS_PER_PASS, MAX_ATTEMPTS]);
   let left = unread.length >= READS_PER_PASS;
+  let failures = 0;
+  const failed = (sig: string) => pool.query("UPDATE stats_tx SET attempts = attempts + 1 WHERE sig = $1", [sig]);
   for (const { sig } of unread) {
     try {
       const t = await readTx(sig, resolver);
-      if (!t) { left = true; continue; }
+      if (!t) { left = true; await failed(sig); continue; }
       await pool.query("UPDATE stats_tx SET signer = $2, d = $3, d_res = $4, block_time = $5, read_at = now() WHERE sig = $1", [sig, t.signer, t.d, t.dRes, t.blockTime]);
+      failures = 0;
     } catch (e) {
-      throttled = true;
       left = true;
       console.warn(`[stats] reading ${sig}: ${(e as Error).message}`);
-      break;
+      if (is429(e)) { throttled = true; break; } // rate-limited: stop this pass, resume next time
+      await failed(sig).catch(() => {});
+      if (++failures >= 3) { throttled = true; break; } // RPC looks unwell (timeouts): don't spend 20 s on each of 300
     }
   }
   partial = throttled || left;

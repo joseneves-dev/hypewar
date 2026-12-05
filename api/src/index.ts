@@ -9,7 +9,7 @@ import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setOutcome, validateGroup, startWorker, validateBattle, type Metric } from "./battles.js";
+import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setOutcome, validateGroup, startWorker, stopWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 import { knownMarkets, pricesFor } from "./prices.js";
 import { getStats } from "./stats.js";
@@ -41,6 +41,13 @@ const hits = new Map<string, { n: number; reset: number }>();
 setInterval(() => { const now = Date.now(); for (const [k, v] of hits) if (v.reset < now) hits.delete(k); }, 60_000).unref();
 const ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(",").map((o) => o.trim()).filter(Boolean);
 // CORS first, so 429s also carry CORS headers (the browser shows "slow down", not a CORS error).
+// Requests that change something (create a battle, faucet, settle) — shutdown waits for them, see below.
+let inflight = 0;
+app.use("*", async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "OPTIONS") return next();
+  inflight++;
+  try { await next(); } finally { inflight--; }
+});
 app.use("*", cors({ origin: (o) => (ORIGINS.includes(o) ? o : null), allowHeaders: ["content-type", "x-admin-token"] }));
 app.use("*", async (c, next) => {
   if (c.req.path === "/health") return next(); // platform healthcheck
@@ -269,16 +276,19 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" 
   console.log(`[api] listening on :${info.port}`);
 });
 // Railway stops the old container with SIGTERM on every deploy. Exit 0, so a normal redeploy isn't reported as
-// "Deployment crashed" (npm used to turn the signal into an error exit). In-flight work stops exactly as before;
-// the worker's DB state is designed to resume after an interrupted tick.
-const shutdown = (sig: string) => {
+// "Deployment crashed" (npm used to turn the signal into an error exit). Before exiting: no new requests or worker
+// ticks, and up to 8 s for in-flight work. The DB pool stays open until the exit: a request that has just created a
+// market on-chain must still be able to record it (ending the pool first would orphan it).
+const shutdown = async (sig: string) => {
   console.log(`[api] ${sig}: shutting down`);
   server.close();
-  setTimeout(() => process.exit(0), 2_000).unref(); // don't wait on a long query
-  pool.end().catch(() => {}).finally(() => process.exit(0));
+  const until = Date.now() + 8_000;
+  await stopWorker(8_000);
+  while (inflight > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  process.exit(0);
 };
-process.once("SIGTERM", () => shutdown("SIGTERM"));
-process.once("SIGINT", () => shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+process.once("SIGINT", () => void shutdown("SIGINT"));
 if (process.env.WORKER !== "off") startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
 // Warm /stats so the first visitor after a deploy does not wait for a full pass over Solana.
 setTimeout(() => { void getStats(); }, 20_000).unref(); // starts the first pass; failures are logged inside

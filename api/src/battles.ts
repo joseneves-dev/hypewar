@@ -8,10 +8,11 @@ import { PublicKey, Transaction, sendAndConfirmTransaction, ComputeBudgetProgram
 import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
+import { config } from "./config.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
 import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
-import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, lineOf, tradingEndOf } from "./outcome.js";
+import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, isPmAmmResolve, lineOf, tradingEndOf } from "./outcome.js";
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
@@ -488,7 +489,7 @@ async function findResolveSig(pda: PublicKey, notBeforeMs = 0): Promise<string |
   const candidates = sigs.filter((x) => !x.err && (x.blockTime == null || x.blockTime * 1000 >= notBeforeMs)).reverse(); // oldest first
   for (const s of candidates) {
     const tx = await withTimeout(connection.getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }), 20_000, "transaction");
-    if (tx?.meta?.logMessages?.some((l) => /Instruction: Resolve(Market|GroupLeg)$/.test(l))) return s.signature;
+    if (isPmAmmResolve(tx?.meta?.logMessages, config.pmAmmProgramId.toBase58())) return s.signature;
   }
   return null;
 }
@@ -675,9 +676,17 @@ async function lockedTick() {
 }
 
 let running = false;
+let stopping = false;
+/** Shutdown: start no new tick. Resolves once the current tick (if any) is done — it may be sending a transaction. */
+export async function stopWorker(maxWaitMs: number) {
+  stopping = true;
+  const until = Date.now() + maxWaitMs;
+  while (running && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+}
+
 export function startWorker(intervalMs = 60_000) {
   const loop = async () => {
-    if (running) return;
+    if (running || stopping) return;
     running = true;
     try { await lockedTick(); } catch (e) { console.warn(`[battles] tick error: ${(e as Error).message}`); } finally { running = false; }
   };

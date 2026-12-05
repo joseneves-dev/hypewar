@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { END_GRACE_MS, classifyTx, decideGroup, decideOutcome, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
+import { END_GRACE_MS, classifyTx, decideGroup, decideOutcome, isPmAmmResolve, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
 
 const T0 = Date.UTC(2026, 11, 5, 20, 0);
 const min = (n: number) => new Date(T0 + n * 60_000);
@@ -182,4 +182,19 @@ test("go-live: a stream that began before the market opened goes to review", () 
   const rows = every("2026-12-05T12:00:00Z", "2026-12-05T12:10:00Z", "2026-12-05T11:59:00Z");
   const r = decideOutcome(goLive, rows, 10 * 60_000);
   assert.equal(r.flagged, true);
+});
+
+test("resolve proof: only the pm-AMM program's own ResolveMarket/ResolveGroupLeg counts", () => {
+  const PM = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
+  const ok = [`Program ComputeBudget111111111111111111111111111111 invoke [1]`, `Program ComputeBudget111111111111111111111111111111 success`,
+    `Program ${PM} invoke [1]`, "Program log: Instruction: ResolveMarket", `Program ${PM} success`];
+  assert.equal(isPmAmmResolve(ok, PM), true);
+  assert.equal(isPmAmmResolve([`Program ${PM} invoke [1]`, "Program log: Instruction: ResolveGroupLeg"], PM), true);
+  // Another program logging the same words, with our market merely listed in its accounts:
+  assert.equal(isPmAmmResolve(["Program Fake111111111111111111111111111111111111 invoke [1]", "Program log: Instruction: ResolveMarket"], PM), false);
+  // pm-AMM in the tx, but doing something else; the resolve line comes from another program:
+  assert.equal(isPmAmmResolve([`Program ${PM} invoke [1]`, "Program log: Instruction: Buy", `Program ${PM} success`,
+    "Program Fake111111111111111111111111111111111111 invoke [1]", "Program log: Instruction: ResolveMarket"], PM), false);
+  assert.equal(isPmAmmResolve([`Program ${PM} invoke [1]`, "Program log: Instruction: ResolveGroup"], PM), false); // group header, not a leg
+  assert.equal(isPmAmmResolve(null, PM), false);
 });

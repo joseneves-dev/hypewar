@@ -109,6 +109,17 @@ export function decideGroup(m: { start_ts: Date; end_ts: Date }, legs: Reading[]
   return { peaks, winner, reason };
 }
 
+/**
+ * Whether a transaction's logs show the pm-AMM program resolving a market (or a group leg): the instruction line
+ * must directly follow that program's own "invoke" line. Any program can log "Instruction: ResolveMarket", so
+ * matching the line alone would let a stranger's transaction that merely lists our market pass as the proof.
+ */
+export function isPmAmmResolve(logs: readonly string[] | null | undefined, programId: string): boolean {
+  if (!logs) return false;
+  const invoke = `Program ${programId} invoke [`;
+  return logs.some((l, i) => i > 0 && /^Program log: Instruction: Resolve(Market|GroupLeg)$/.test(l) && logs[i - 1].startsWith(invoke));
+}
+
 /** /stats: what a user transaction on a market was, from the signer's mUSDC change. */
 export function classifyTx(d: number, blockTimeSec: number, tradingEndMs: number): "bet" | "sale" | "claim" | "none" {
   if (d < -1e-6) return "bet";
