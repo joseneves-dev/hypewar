@@ -129,7 +129,7 @@ export function Portfolio() {
           <span className="hx-claim__label">{claimed ? 'Winnings claimed' : claimable > 0 ? 'Winnings ready to claim' : 'Nothing to claim yet'}</span>
           <span className="hx-claim__value ax-num">{usd(big)}</span>
           <span className="hx-claim__foot">
-            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won && !r.paid).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : <>Your live tickets could pay up to <b className="ax-num">{usd(maxPayout)}</b>.</>}
+            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won && !r.paid).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : open.length ? <>Your live tickets could pay up to <b className="ax-num">{usd(maxPayout)}</b>.</> : <>No live tickets — pick a side in a live battle.</>}
           </span>
           {claimed ? (
             <Link href="/" className="hx-claim__btn"><IconSwords size={18} /> Find the next battle</Link>
