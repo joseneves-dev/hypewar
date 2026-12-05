@@ -67,7 +67,7 @@ export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: nu
  * that began 30 s before the deadline and was first seen by the next reading still counts). NO otherwise —
  * but a gap between readings could hide a short stream, so a NO with a gap goes to review.
  */
-export function decideGoLive(m: OutcomeMarket, rows: Reading[], maxGapMs: number) {
+function decideGoLive(m: OutcomeMarket, rows: Reading[], maxGapMs: number) {
   const end = m.end_ts.getTime();
   const starts = rows.filter((r) => r.side === "a").map((r) => Number(r.value) * 1000).filter((t) => t > 0);
   const wentLive = starts.some((t) => t <= end);

@@ -11,7 +11,7 @@ import { useEffect, useRef } from 'react';
 import type { ApexOptions } from 'apexcharts';
 import { apexBase, deepMerge, readTokens, resolveColor, type BaseOpts } from './apex';
 
-export interface ApexChartProps {
+interface ApexChartProps {
   type: string;
   series: ApexOptions['series'];
   height?: number;

@@ -25,7 +25,7 @@ const client = PmAmmClient.readOnly(connection, config.pmAmmProgramId, config.co
 type Account = NonNullable<Awaited<ReturnType<PmAmmClient["fetchMarket"]>>>;
 
 /** P(YES) = Φ((reserveNo − reserveYes) / L_eff) with L_eff at lastAccrualTs (same as the app). */
-export function yesPrice(a: Account): number | null {
+function yesPrice(a: Account): number | null {
   const l0 = i80f48ToNumber(a.lZero);
   if (!l0) return a.initialPriceBps ? a.initialPriceBps / 10_000 : null;
   const lEff = l0 * Math.sqrt(Math.max(1, Number(a.endTs.toString()) - Number(a.lastAccrualTs.toString())));

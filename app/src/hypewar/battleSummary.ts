@@ -8,7 +8,7 @@ interface ListBattle {
   latest?: { a?: number | string; b?: number | string } | null;
   score?: Record<'a' | 'b', { max: number | string; first: number | string; last: number | string }> | null;
 }
-export interface BattleSummary {
+interface BattleSummary {
   id: string; title: string; question: string; a: Side; b: Side | null; line?: number; peak: boolean;
   goLive: boolean; liveNow: boolean; groupOf?: number;
   scoreA: number | null; scoreB: number | null; unit: string; state: 'live' | 'upcoming' | 'settling' | 'settled'; winner: string | null; endsAt: Date;

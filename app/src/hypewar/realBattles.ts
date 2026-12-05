@@ -136,7 +136,7 @@ export async function fetchRealBattles(): Promise<Market[]> {
   return list;
 }
 
-export async function fetchRealBattle(id: string): Promise<Market | null> {
+async function fetchRealBattle(id: string): Promise<Market | null> {
   const r = await fetch(`${API_URL}/battles/${id.replace(/^tw-/, '')}`, { cache: 'no-store' });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(`API ${r.status}`); // a blip (429/502) keeps the last market on screen

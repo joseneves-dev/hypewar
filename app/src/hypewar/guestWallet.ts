@@ -27,8 +27,6 @@ function loadOrCreate(): Keypair {
   return kp;
 }
 
-/** True once this browser has a guest key (used to say "your guest wallet" rather than "new"). */
-export const hasGuestKey = () => typeof localStorage !== 'undefined' && !!localStorage.getItem(KEY);
 /** The guest key as the JSON array Phantom/Solflare can import ("Import private key" accepts it). */
 export const exportGuestKey = () => (typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null);
 

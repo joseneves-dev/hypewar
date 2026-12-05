@@ -8,9 +8,9 @@ import { Suspense, useEffect, useMemo, useState, type CSSProperties } from 'reac
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
-import { IconTarget, outcomeLabel, resultText, sideColor } from '../../components/hypewar/ArenaKit';
-import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
-import { PLATFORM, compact, multiplier, pct, usd, scoreOf, isPeak, KIND_LABEL } from '../../hypewar/format';
+import { outcomeLabel, resultText, sideColor } from '../../components/hypewar/ArenaKit';
+import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, RaceSpark, heatOf } from '../../components/hypewar/Bits';
+import { compact, multiplier, pct, usd, scoreOf, isPeak, KIND_LABEL } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainMarket } from '../../hypewar/useChainMarket';
@@ -19,9 +19,9 @@ import { useChainStats } from '../../hypewar/useChainStats';
 import { explorerTx } from '../../hypewar/chain';
 import {
   IconArrowRight, IconBolt, IconCoins, IconEye, IconFlame, IconHourglass, IconRocket,
-  IconShield, IconSparkles, IconSwords, IconTrophy, IconUsers,
+  IconShield, IconSparkles, IconSwords, IconUsers,
 } from '../../hypewar/icons';
-import type { Market, Platform, Side } from '../../hypewar/types';
+import type { Market, Side } from '../../hypewar/types';
 
 /** Hero button text when betting is closed. */
 const ctaFor = (m: Market) => (m.status === 'upcoming' ? 'Preview battle' : m.status === 'settled' ? 'See result & evidence' : 'Watch settlement');

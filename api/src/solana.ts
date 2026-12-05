@@ -15,7 +15,7 @@ let resolver: Keypair | null = null;
  * Resolver wallet (creates and resolves markets, posts memos).
  * Hosted: RESOLVER_KEYPAIR = the JSON byte array. Local: RESOLVER_KEYPAIR_PATH file.
  */
-export async function loadResolver(): Promise<Keypair> {
+async function loadResolver(): Promise<Keypair> {
   if (!resolver) resolver = parseKey(process.env.RESOLVER_KEYPAIR ?? (await readFile(config.resolverKeypairPath, "utf8")));
   return resolver;
 }

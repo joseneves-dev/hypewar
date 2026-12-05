@@ -3,7 +3,7 @@
  * (GET /markets) + pm-AMM reads once wired. Deterministic (seeded) so server
  * and client renders match.
  */
-import type { Creator, Market, MetricPoint, Position, Trade } from './types';
+import type { Creator, Market, MetricPoint, Trade } from './types';
 
 const HOUR = 3_600_000;
 // Anchor to the current hour so SSR and hydration agree.
@@ -37,9 +37,6 @@ const creators: Record<string, Creator> = {
   lumi: { handle: 'lumi.lux', displayName: 'Lumi Lux', platform: 'instagram', verified: true, followers: 968_000, color: C.amber },
   tavi: { handle: 'tavitunes', displayName: 'Tavi Tunes', platform: 'youtube', verified: false, followers: 1_510_000, color: C.violet },
 };
-
-/** The whole fictional roster (read-only; creators are invented for the demo). */
-export const CREATORS: Readonly<Record<string, Creator>> = creators;
 
 function series(seed: number, points: number, stepMs: number, startTs: number, a0: number, b0: number | null, drift: [number, number]): MetricPoint[] {
   const r = rng(seed);
@@ -305,33 +302,3 @@ MARKETS.push(
     affiliated: false,
   },
 );
-
-/** Top predictors (fictional wallets) for the home leaderboard. */
-export interface Predictor {
-  wallet: string;
-  pnl: number; // USDC, all time
-  winRate: number; // 0..1
-  streak: number; // current consecutive wins
-  bets: number;
-}
-export const TOP_PREDICTORS: Predictor[] = [
-  { wallet: 'Hq8T…v1Ys', pnl: 2_184.4, winRate: 0.71, streak: 7, bets: 58 },
-  { wallet: '7xKp…9QeR', pnl: 1_612.9, winRate: 0.66, streak: 4, bets: 73 },
-  { wallet: 'Ec2R…Jt7N', pnl: 1_095.2, winRate: 0.62, streak: 5, bets: 41 },
-  { wallet: 'Bz3m…Lk2P', pnl: 744.0, winRate: 0.58, streak: 2, bets: 66 },
-  { wallet: '9fWc…Pm4D', pnl: 391.6, winRate: 0.55, streak: 3, bets: 29 },
-];
-
-/** Recent big wins for the live ticker (fictional wallets; settled market IDs). */
-export const RECENT_WINS: { wallet: string; marketId: string; side: 'a' | 'b'; payout: number }[] = [
-  { wallet: 'Hq8T…v1Ys', marketId: 'kairo-vs-rook-followers', side: 'b', payout: 182.4 },
-  { wallet: 'Ec2R…Jt7N', marketId: 'kairo-vs-rook-followers', side: 'b', payout: 96.1 },
-];
-
-export const POSITIONS: Position[] = [
-  { marketId: 'nova-vs-kairo-peak', side: 'a', shares: 34.2, cost: 18 },
-  { marketId: 'mila-vs-dex-week', side: 'b', shares: 21.9, cost: 12 },
-  { marketId: 'kairo-vs-rook-followers', side: 'b', shares: 40.5, cost: 20 },
-];
-
-export const marketById = (id: string) => MARKETS.find((m) => m.id === id);

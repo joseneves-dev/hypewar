@@ -9,7 +9,7 @@ import type { ApexOptions } from 'apexcharts';
 
 const cssVar = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-export interface Tokens {
+interface Tokens {
   series: string[];
   accent: string;
   gridColor: string;

@@ -9,7 +9,7 @@ import { MARKETS } from '../../hypewar/mock';
 import { useNow } from '../../hypewar/useNow';
 import { usd } from '../../hypewar/format';
 import { IconBolt, IconClock, IconCoins, IconInfo, IconSwords, IconTwitch, IconUsers, IconYouTube } from '../../hypewar/icons';
-import type { Creator, Market, MarketKind, Platform } from '../../hypewar/types';
+import type { Creator, Market, MarketKind } from '../../hypewar/types';
 import {
   Burst, HwToast, IconArrowLeft, IconArrowRight, IconCopy, IconEye, IconPlayerPlay, IconRocket, IconTarget, IconUserPlus, Stepper,
 } from '../../components/hypewar/ArenaKit';

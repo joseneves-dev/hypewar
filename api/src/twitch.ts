@@ -21,7 +21,7 @@ async function appToken(): Promise<string> {
 }
 
 /** GET a Helix endpoint. Returns the parsed body and the raw text (kept as evidence). */
-export async function helix<T>(path: string, params: Record<string, string | string[]>): Promise<{ body: T; raw: string; url: string }> {
+async function helix<T>(path: string, params: Record<string, string | string[]>): Promise<{ body: T; raw: string; url: string }> {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) for (const x of Array.isArray(v) ? v : [v]) qs.append(k, x);
   const url = `${HELIX}${path}?${qs}`;

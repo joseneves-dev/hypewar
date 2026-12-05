@@ -18,7 +18,7 @@ import { ONCHAIN, readOnlyClient, yesPrice, type MarketAccount } from './chain';
 import type { Side } from './types';
 import { fetchRealBattles } from './realBattles';
 
-export interface ChainPosition {
+interface ChainPosition {
   marketId: string; // demo battle id
   address: string; // pm-AMM market
   side: Side;

@@ -12,7 +12,6 @@ import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
 import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
 import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, lineOf, tradingEndOf } from "./outcome.js";
-export { lineOf, tradingEndOf };
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
@@ -30,7 +29,7 @@ const LOCK_ID = 7_310_442;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
 /** Post a short Memo on Solana from the resolver wallet; returns the tx signature. */
-export async function postMemo(text: string): Promise<string> {
+async function postMemo(text: string): Promise<string> {
   const { kp } = await resolverClient();
   const tx = new Transaction().add(createMemoInstruction(text, [kp.publicKey]));
   // Capped so a hung RPC can't stall the worker (a late-landing memo is harmless: callers treat failure as "no memo").
@@ -48,7 +47,7 @@ export async function postMemo(text: string): Promise<string> {
  *   channel's growth rate yet; the live model takes over from the real gain rate.
  * If Twitch is unavailable: battles open at 50%; over/under creation fails (a fake 0 would misprice it).
  */
-export async function seedPriceBps(metric: Metric, loginA: string, loginB: string | null, battleSecs = 3600, line?: number): Promise<number> {
+async function seedPriceBps(metric: Metric, loginA: string, loginB: string | null, battleSecs = 3600, line?: number): Promise<number> {
   const now = Date.now();
   const end = now + battleSecs * 1000;
   const clamp = (p: number) => Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
@@ -99,7 +98,6 @@ export async function modelFor(m: { id: string; metric: Metric; end_ts: Date; ki
   return fairProbability([...byT.values()], m.metric, m.end_ts.getTime(), Date.now(), { line: lineOf(m) });
 }
 
-/** Create a battle: look up both channels, open a pm-AMM market, store it. */
 /** Battle length limits (minutes) and liquidity bounds (mUSDC). pm-AMM needs >= 300 s on-chain. */
 const MIN_MINUTES = 6;
 const MAX_MINUTES = 30 * 24 * 60; // pm-AMM markets last at most 30 days
@@ -126,8 +124,7 @@ export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; me
   return { a, b, line, metric: metric as Metric, minutes, liquidity };
 }
 
-/** On-chain trading closes after this share of the battle (late bets on public data would drain the LP). */
-
+/** Create a battle: look up both channels, open a pm-AMM market, store it. */
 export async function createBattle(input: { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
   const opts = { ...validateBattle(input), startPriceBps: input.startPriceBps };
   const users = (await getUsers(opts.b ? [opts.a, opts.b] : [opts.a])).body.data;
@@ -364,7 +361,7 @@ export async function setGroupWinner(groupPda: string, leg: number, reason: stri
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
-export async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean } = {}) {
+async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean } = {}) {
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE id = $1", [marketId]);
   const m = rows[0];
   if (!m) throw new Error(`market ${marketId} not found`);
@@ -423,20 +420,20 @@ export async function snapshotMarket(marketId: string, opts: { memo?: "start" | 
 }
 
 
-/** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first. */
 const MAX_GAP_MS = Number(process.env.MAX_GAP_MINUTES ?? 10) * 60_000;
 
 /**
  * How often a battle is read. Short battles every tick (1 min); multi-day ones less often so 100 markets stay
  * within Twitch limits and the evidence volume stays small: peak viewers every 5 min, follower totals every 15.
  */
-export function snapshotEveryMs(m: { metric: string; start_ts: Date; end_ts: Date }): number {
+function snapshotEveryMs(m: { metric: string; start_ts: Date; end_ts: Date }): number {
   const len = m.end_ts.getTime() - m.start_ts.getTime();
   if (len <= 2 * 86_400_000) return 60_000;
   return m.metric === "follower_gain" ? 15 * 60_000 : 5 * 60_000; // go-live: 5 min so a short stream is seen
 }
 /** A reading gap longer than this sends the battle to review: 3 missed readings, at least MAX_GAP_MINUTES. */
-export const maxGapFor = (m: { metric: string; start_ts: Date; end_ts: Date }) => Math.max(MAX_GAP_MS, 3 * snapshotEveryMs(m));
+const maxGapFor = (m: { metric: string; start_ts: Date; end_ts: Date }) => Math.max(MAX_GAP_MS, 3 * snapshotEveryMs(m));
+/** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first. */
 async function computeOutcome(m: MarketRow) {
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
@@ -543,7 +540,6 @@ export async function setOutcome(marketId: string, outcome: "yes" | "no", reason
   }
 }
 
-/** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
 /**
  * Settled market → pull the LP's money back to the resolver wallet: claimLpResiduals (mints the LP's share of
  * the pool) then claimWinnings (redeems the winning side for mUSDC). pm-AMM refuses withdrawLiquidity after
@@ -572,7 +568,8 @@ async function recoverLp(m: MarketRow) {
   console.log(`[battles] ${m.id} LP recovery: ${sigs.length ? sigs.join(", ") : "nothing left to claim"}${nothing ? ` (${nothing} step(s) had nothing)` : ""}`);
 }
 
-export async function tick() {
+/** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
+async function tick() {
   const now = new Date();
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
   const { rows: lastRows } = await pool.query<{ market_id: string; last: Date }>(

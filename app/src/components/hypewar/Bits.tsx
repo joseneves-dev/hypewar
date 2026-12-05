@@ -90,7 +90,7 @@ export function CreatorName({ c, align = 'start' }: { c: Creator; align?: 'start
 }
 
 /** Colour used for each outcome of a market (creator tint for battles, green/red for yes/no). */
-export function sideColor(m: Market, side: Side): string {
+function sideColor(m: Market, side: Side): string {
   if (m.b) return side === 'a' ? m.a.color : m.b.color;
   return side === 'a' ? 'var(--ax-viz-emerald)' : 'var(--ax-viz-red)';
 }
@@ -193,7 +193,7 @@ export function HotBadge({ m, heat }: { m?: Market; heat?: 0 | 1 | 2 }) {
  * Who is gaining right now, from the metric series. Battles: compares each
  * side's recent relative growth. Single-creator markets: trend of side A.
  */
-export function momentumOf(m: Market): { side: Side; up: boolean; delta: number } | null {
+function momentumOf(m: Market): { side: Side; up: boolean; delta: number } | null {
   const s = m.series;
   if (s.length < 3) return null;
   const last = s[s.length - 1];

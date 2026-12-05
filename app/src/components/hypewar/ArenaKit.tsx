@@ -30,7 +30,7 @@ export const IconArrowRight = (p: IP) => (<I {...p}><path d="M5 12l14 0" /><path
 export const IconArrowLeft = (p: IP) => (<I {...p}><path d="M5 12l14 0" /><path d="M5 12l6 6" /><path d="M5 12l6 -6" /></I>);
 export const IconLock = (p: IP) => (<I {...p}><path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6z" /><path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0" /><path d="M8 11v-4a4 4 0 1 1 8 0v4" /></I>);
 export const IconHash = (p: IP) => (<I {...p}><path d="M5 9l14 0" /><path d="M5 15l14 0" /><path d="M11 4l-4 16" /><path d="M17 4l-4 16" /></I>);
-export const IconX = (p: IP) => (<I {...p}><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></I>);
+const IconX = (p: IP) => (<I {...p}><path d="M18 6l-12 12" /><path d="M6 6l12 12" /></I>);
 export const IconEye = (p: IP) => (<I {...p}><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></I>);
 export const IconUserPlus = (p: IP) => (<I {...p}><path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" /><path d="M16 19h6" /><path d="M19 16v6" /><path d="M6 21v-2a4 4 0 0 1 4 -4h4" /></I>);
 export const IconPlayerPlay = (p: IP) => (<I {...p}><path d="M7 4v16l13 -8z" /></I>);
@@ -45,7 +45,7 @@ export const IconScale = (p: IP) => (<I {...p}><path d="M7 20l10 0" /><path d="M
 
 /* ───────────────────────── hooks ───────────────────────── */
 
-export function useReducedMotion(): boolean {
+function useReducedMotion(): boolean {
   const [reduce, setReduce] = useState(false);
   useEffect(() => {
     let mq: MediaQueryList | null = null;
@@ -149,7 +149,7 @@ export function resultText(m: Market, w: Side): string {
   return `${m.b ? (w === 'a' ? m.a : m.b).displayName : outcomeLabel(m, w)} won`;
 }
 
-export interface Momentum { score: number; leader: Side | null; gainA: number; gainB: number; relA: number; relB: number; window: number }
+interface Momentum { score: number; leader: Side | null; gainA: number; gainB: number; relA: number; relB: number; window: number }
 /** Who is gaining faster over the last few snapshots. score in [-1, 1]: +1 = all A, -1 = all B. */
 export function momentum(m: Market, k = 4): Momentum {
   const s = m.series;

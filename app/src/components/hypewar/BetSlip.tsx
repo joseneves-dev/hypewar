@@ -46,7 +46,7 @@ const PROGRAM_ERRORS: Record<number, string> = {
   6013: 'That amount isn’t valid — try a different stake.',
   6015: 'The pool can’t fill a bet that size right now — try a smaller amount.',
 };
-export function betErrorMessage(msg: string): string {
+function betErrorMessage(msg: string): string {
   if (/reject|denied|cancel/i.test(msg)) return 'Transaction cancelled in your wallet.';
   const hex = msg.match(/custom program error: 0x([0-9a-f]+)/i)?.[1];
   const dec = msg.match(/Error Number: (\d+)|"Custom":\s*(\d+)/);

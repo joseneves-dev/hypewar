@@ -10,7 +10,7 @@ import type { Market } from '../../hypewar/types';
 import { compact, isPeak, multiplier, pct, scoreOf, usd } from '../../hypewar/format';
 import { IconTrophy, IconUsers } from '../../hypewar/icons';
 import { Countdown, CreatorAvatar, CreatorName, HotBadge, KindBadge, Momentum, NotAffiliated, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
-import { outcomeLabel, resultText } from './ArenaKit';
+import { resultText } from './ArenaKit';
 
 export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: number | null; variant?: 'default' | 'compact' }) {
   const settled = m.status === 'settled';

@@ -59,7 +59,7 @@ export function sideLabel(m: Market, side: Side): string {
 }
 
 /** Betting closes in the app for the last 10% of a battle (late bets on public data would drain the LP). */
-export const CUTOFF_SHARE = 0.1;
+const CUTOFF_SHARE = 0.1;
 export const bettingClosesAt = (m: Market) => m.endTs - Math.max(60_000, (m.endTs - m.startTs) * CUTOFF_SHARE);
 export const isBettingOpen = (m: Market, now: number) => m.status === 'live' && now < bettingClosesAt(m);
 

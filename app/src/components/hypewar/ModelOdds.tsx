@@ -14,7 +14,7 @@ import { IconInfo } from '../../hypewar/icons';
 const metricOf = (m: Market): ModelMetric => (/peak|viewers/i.test(m.metric) ? 'peak_viewers' : 'follower_gain');
 
 /** Model probability for side A (Over for an over/under), or null when there's no data. */
-export function useModelOdds(m: Market, now: number | null): number | null {
+function useModelOdds(m: Market, now: number | null): number | null {
   return useMemo(() => {
     const ou = m.kind === 'over_under' && m.threshold !== undefined;
     if ((!m.b && !ou && m.kind !== 'go_live' && m.kind !== 'group_leg') || m.status !== 'live') return null;
