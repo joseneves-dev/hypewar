@@ -1,6 +1,6 @@
 'use client';
 /* Header wallet control: connect (Wallet Standard), mUSDC balance, devnet faucet, disconnect. */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
@@ -8,32 +8,30 @@ import { API_URL, USDC_MINT } from '../../hypewar/chain';
 import { IconBolt, IconCoins, IconWallet } from '../../hypewar/icons';
 import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
 import { exportGuestKey } from '../../hypewar/guestWallet';
+import { subscribeShared } from '../../hypewar/poll';
 
 /** Fire after any action that changes balances (bets, claims, faucet). */
 export const refreshBalances = () => window.dispatchEvent(new Event('hw:balance'));
 
+/** The wallet's mUSDC balance: one read per 30 s however many components show it (header, bet slip), none
+ *  while the tab is hidden, and a fresh read on `hw:balance` (after bets, claims, faucet). */
 export function useMusdcBalance() {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
   const [balance, setBalance] = useState<number | null>(null);
-  const load = useCallback(async () => {
-    if (!publicKey) return setBalance(null);
-    const ata = getAssociatedTokenAddressSync(USDC_MINT, publicKey);
-    try {
-      const r = await connection.getTokenAccountBalance(ata);
-      setBalance(r.value.uiAmount ?? 0);
-    } catch (e) {
-      // No token account yet = 0; any other error (429, network) keeps the last known balance.
-      if (/could not find account|invalid param/i.test(String((e as Error).message))) setBalance(0);
-    }
-  }, [connection, publicKey]);
   useEffect(() => {
-    load();
-    const on = () => load();
-    window.addEventListener('hw:balance', on);
-    const t = setInterval(load, 30_000);
-    return () => { window.removeEventListener('hw:balance', on); clearInterval(t); };
-  }, [load]);
+    if (!publicKey) { setBalance(null); return; }
+    const ata = getAssociatedTokenAddressSync(USDC_MINT, publicKey);
+    const read = async (): Promise<number | undefined> => {
+      try {
+        return (await connection.getTokenAccountBalance(ata)).value.uiAmount ?? 0;
+      } catch (e) {
+        // No token account yet = 0; any other error (429, network) keeps the last known balance.
+        return /could not find account|invalid param/i.test(String((e as Error).message)) ? 0 : undefined;
+      }
+    };
+    return subscribeShared(`balance|${connection.rpcEndpoint}|${publicKey.toBase58()}`, read, 30_000, setBalance, { event: 'hw:balance' });
+  }, [connection, publicKey]);
   return balance;
 }
 

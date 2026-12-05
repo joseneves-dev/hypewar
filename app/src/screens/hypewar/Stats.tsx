@@ -9,6 +9,7 @@ import { API_URL, explorerAddr, explorerTx } from '../../hypewar/chain';
 import { usd } from '../../hypewar/format';
 import { IconCoins, IconFlame, IconTrophy, IconUsers } from '../../hypewar/icons';
 import { WhyPmAmm } from '../../components/hypewar/WhyPmAmm';
+import { startPoll } from '../../hypewar/poll';
 
 /** Winner from the title: "A vs B" → A (yes) / B (no); "X over N …" → Over / Under. */
 const winnerOf = (title: string, outcome: string, kind?: string) => {
@@ -33,9 +34,8 @@ export function StatsPage() {
     const load = () => fetch(`${API_URL}/stats`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: Stats) => { if (!off) { setS(j); setErr(null); } })
       .catch((e: Error) => { if (!off) setErr(e.message === '503' ? 'Counting every market from Solana — this takes about a minute after an update. Retrying…' : 'Couldn’t load stats right now — the API reads Solana and may be busy. Retrying…'); });
-    load();
-    const t = setInterval(load, 30_000); // cached by the API; quick to recover after a restart
-    return () => { off = true; clearInterval(t); };
+    const stop = startPoll(() => { void load(); }, 60_000); // the API recomputes every 5 min (1 min while catching up)
+    return () => { off = true; stop(); };
   }, []);
 
   const t = s?.totals;

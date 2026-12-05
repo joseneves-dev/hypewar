@@ -15,7 +15,7 @@ import type { Market, Side, Trade } from '../../hypewar/types';
 
 export function BattleDetail({ id }: { id: string }) {
   const isReal = id.startsWith('tw-');
-  const real = useRealBattle(isReal ? id : '', isReal ? 15_000 : 3_600_000);
+  const real = useRealBattle(isReal ? id : '', 15_000);
   const m = isReal ? real.market ?? undefined : undefined;
   const now = useNow();
   if (isReal && real.loading && !m) return <p style={{ padding: 24, color: 'var(--ax-text-muted)' }}>Loading live battle…</p>;
@@ -32,8 +32,10 @@ export function BattleDetail({ id }: { id: string }) {
 
 function Arena({ m: demo, now }: { m: Market; now: number | null }) {
   // Real devnet market (if this battle was seeded): live price replaces the demo price.
-  // Settled markets don't move: poll the chain rarely.
-  const chain = useChainMarket(demo, demo.status === 'settled' ? 3_600_000 : 10_000);
+  // The price only moves while trading is open: 10 s while live, 60 s before/after (to catch the resolve),
+  // and one read once settled (the status change re-reads it).
+  const chainMs = demo.status === 'live' ? 10_000 : demo.status === 'settled' || demo.status === 'refunded' ? null : 60_000;
+  const chain = useChainMarket(demo, chainMs);
   const m = chain.market ?? demo;
   const [mine, setMine] = useState<Trade[]>([]);
   const onPlaced = useCallback((t: Trade) => setMine((x) => [t, ...x]), []);

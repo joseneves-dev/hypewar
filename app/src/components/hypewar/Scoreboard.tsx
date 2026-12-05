@@ -128,7 +128,7 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
 
 /** Who peaks highest: every leg of the group — peak so far, model chance, link to bet on it. */
 function GroupStandings({ m }: { m: Market }) {
-  const all = useRealBattles(m.status === 'live' ? 30_000 : 3_600_000);
+  const all = useRealBattles(m.status === 'live' ? 30_000 : null);
   const legs = all.filter((x) => x.group?.pda === m.group?.pda).sort((x, y) => (x.group?.leg ?? 0) - (y.group?.leg ?? 0));
   const rows = legs.length ? legs : [m];
   const n = m.group?.names.length || rows.length;

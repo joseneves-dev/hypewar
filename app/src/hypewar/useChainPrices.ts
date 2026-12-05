@@ -1,8 +1,9 @@
 'use client';
-/* Live on-chain prices for every market on a page, in a few API calls (GET /prices, 60 per call), refreshed every 30 s. */
+/* Live on-chain prices for every market on a page, in a few API calls (GET /prices, 60 per call), refreshed every 30 s while the tab is visible. */
 import { useEffect, useMemo, useState } from 'react';
 import { API_URL, ONCHAIN } from './chain';
 import type { Market } from './types';
+import { startPoll } from './poll';
 
 const addressOf = (m: Market) => ONCHAIN[m.id] ?? (m.real ? m.marketPda : undefined);
 
@@ -16,12 +17,12 @@ export function useChainPrices(markets: Market[], ms = 30_000): Market[] {
     // The API answers at most 60 markets per call: ask in chunks and merge.
     const all = key.split(',');
     const chunks = Array.from({ length: Math.ceil(all.length / 60) }, (_, i) => all.slice(i * 60, i * 60 + 60).join(','));
-    const load = () =>
+    const load = () => {
       Promise.all(chunks.map((c) => fetch(`${API_URL}/prices?addrs=${c}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))))
         .then((parts) => alive && setPrices(Object.assign({}, ...parts)));
-    load();
-    const t = setInterval(load, ms);
-    return () => { alive = false; clearInterval(t); };
+    };
+    const stop = startPoll(load, ms); // paused while the tab is hidden
+    return () => { alive = false; stop(); };
   }, [key, ms]);
   return useMemo(() => markets.map((m) => {
     const a = addressOf(m);

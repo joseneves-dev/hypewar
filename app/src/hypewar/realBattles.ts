@@ -8,9 +8,12 @@
 import { useEffect, useState } from 'react';
 import { API_URL } from './chain';
 import type { Creator, Market, MarketStatus, MetricPoint } from './types';
+import { startPoll } from './poll';
+import { fetchStats } from './useChainStats';
 
 interface ApiSide { login: string; id: string; displayName: string; image: string }
-interface ApiSnapshot { side: 'a' | 'b'; value: string; taken_at: string; raw_path: string; sha256: string; memo_sig: string | null }
+/** raw_path / sha256 / memo_sig only on memo-anchored readings (the API slims the rest; all are at /markets/:id/snapshots). */
+interface ApiSnapshot { side: 'a' | 'b'; value: string; taken_at: string; raw_path?: string; sha256?: string; memo_sig?: string | null }
 interface ApiBattle {
   id: string; market_pda: string; title: string; metric: 'peak_viewers' | 'follower_gain' | 'goes_live';
   kind?: string; rule?: { threshold?: number; group_pda?: string; leg?: number; legs?: string[]; names?: string[] } | null;
@@ -103,7 +106,7 @@ function toMarket(b: ApiBattle): Market {
     winner: b.status === 'resolved' || b.status === 'proposed' ? (b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined) : undefined,
     marketPda: b.market_pda,
     evidence: [
-      ...memos.filter((s, i, all) => new Date(s.taken_at).getTime() < end || !all.slice(i + 1).some((x) => new Date(x.taken_at).getTime() >= end)).map((s) => ({ label: new Date(s.taken_at).getTime() >= end ? 'End snapshot' : new Date(s.taken_at).getTime() - new Date(b.start_ts).getTime() < 5 * 60_000 ? 'Start snapshot' : 'End snapshot (line crossed)', sha256: `${s.sha256.slice(0, 6)}…${s.sha256.slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime(), file: `${API_URL}${s.raw_path}` })),
+      ...memos.filter((s, i, all) => new Date(s.taken_at).getTime() < end || !all.slice(i + 1).some((x) => new Date(x.taken_at).getTime() >= end)).map((s) => ({ label: new Date(s.taken_at).getTime() >= end ? 'End snapshot' : new Date(s.taken_at).getTime() - new Date(b.start_ts).getTime() < 5 * 60_000 ? 'Start snapshot' : 'End snapshot (line crossed)', sha256: `${(s.sha256 ?? "").slice(0, 6)}…${(s.sha256 ?? "").slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime(), file: `${API_URL}${s.raw_path}` })),
       ...(b.resolve_sig ? [{ label: `Resolved ${b.outcome?.toUpperCase()} on-chain`, sha256: '—', memoSig: b.resolve_sig, t: Date.now() }] : []),
     ],
   };
@@ -113,25 +116,33 @@ let cache: Market[] = [];
 /** Any market by id: real battle (from the last API fetch) or demo battle. */
 export const findMarket = (id: string): Market | undefined => cache.find((m) => m.id === id);
 
-/** Pot and fans per battle, counted from Solana by GET /stats (cached there 5 min; here 60 s). */
-let flows: { at: number; p: Promise<Record<string, { volume: number; wallets: number }>> } | null = null;
+/** Pot and fans per battle, counted from Solana by GET /stats (one shared fetch, see fetchStats). */
 function chainFlows() {
-  if (!flows || Date.now() - flows.at > 60_000) {
-    flows = { at: Date.now(), p: fetch(`${API_URL}/stats`).then((r) => (r.ok ? r.json() : null))
-      .then((j: { markets?: { id: string; volume: number; wallets: number }[] } | null) => Object.fromEntries((j?.markets ?? []).map((x) => [`tw-${x.id}`, { volume: x.volume, wallets: x.wallets }])))
-      .catch(() => ({})) };
-  }
+  const f = fetchStats().then((j) => Object.fromEntries((j?.markets ?? []).map((x) => [`tw-${x.id}`, { volume: x.volume, wallets: x.wallets }])));
   // Never hold up the battle list: no numbers after 1.5 s → show the battles now, pots on the next refresh.
-  return Promise.race([flows.p, new Promise<Record<string, { volume: number; wallets: number }>>((r) => setTimeout(() => r({}), 1500))]);
+  return Promise.race([f, new Promise<Record<string, { volume: number; wallets: number }>>((r) => setTimeout(() => r({}), 1500))]);
 }
 const withFlows = (m: Market, f: Record<string, { volume: number; wallets: number }>): Market =>
   f[m.id] ? { ...m, volume: f[m.id].volume, traders: f[m.id].wallets } : m;
 
+/** GET /battles, shared for 5 s (the arena and a group's standings can ask at the same moment). */
+let listReq: { at: number; p: Promise<ApiBattle[]> } | null = null;
+function battleList(): Promise<ApiBattle[]> {
+  if (!listReq || Date.now() - listReq.at > 5_000) {
+    const p = fetch(`${API_URL}/battles`, { cache: 'no-store' }).then((r) => {
+      if (!r.ok) throw new Error(`API ${r.status}`);
+      return r.json() as Promise<ApiBattle[]>;
+    });
+    const mine = (listReq = { at: Date.now(), p });
+    p.catch(() => { if (listReq === mine) listReq = null; });
+  }
+  return listReq.p;
+}
+
 export async function fetchRealBattles(): Promise<Market[]> {
-  const r = await fetch(`${API_URL}/battles`, { cache: 'no-store' });
-  if (!r.ok) throw new Error(`API ${r.status}`);
+  const rows = await battleList();
   const f = await chainFlows();
-  const list = ((await r.json()) as ApiBattle[]).map((b) => withFlows(toMarket(b), f));
+  const list = rows.map((b) => withFlows(toMarket(b), f));
   cache = [...list, ...cache.filter((m) => !list.some((x) => x.id === m.id))];
   return list;
 }
@@ -145,36 +156,33 @@ async function fetchRealBattle(id: string): Promise<Market | null> {
   return m;
 }
 
-/** Real battles list, refreshed every `ms`. Empty (not an error) if the API is down. */
-export function useRealBattles(ms = 30_000): Market[] & { loaded?: boolean } {
+/** Real battles list, refreshed every `ms` while the tab is visible (null = once). Empty (not an error) if the API is down. */
+export function useRealBattles(ms: number | null = 30_000): Market[] & { loaded?: boolean } {
   const [list, setList] = useState<Market[] & { loaded?: boolean }>([]);
   useEffect(() => {
     let alive = true;
-    const load = () => fetchRealBattles().then((l) => alive && setList(Object.assign(l, { loaded: true }))).catch(() => alive && setList((p) => Object.assign([...p], { loaded: true })));
-    load();
-    const t = setInterval(load, ms);
-    return () => { alive = false; clearInterval(t); };
+    const stop = startPoll(() => { fetchRealBattles().then((l) => alive && setList(Object.assign(l, { loaded: true }))).catch(() => alive && setList((p) => Object.assign([...p], { loaded: true }))); }, ms);
+    return () => { alive = false; stop(); };
   }, [ms]);
   return list;
 }
 
-/** One real battle with its full snapshot series, refreshed every `ms`. */
+/** One real battle with its snapshot series, refreshed every `ms` while the tab is visible, until settled. */
 export function useRealBattle(id: string, ms = 20_000): { market: Market | null; loading: boolean } {
   const [market, setMarket] = useState<Market | null>(null);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     if (!id) { setLoading(false); return; }
     let alive = true;
-    let t: ReturnType<typeof setInterval> | undefined;
-    const load = () => fetchRealBattle(id).then((m) => {
-      if (!alive) return;
-      setMarket(m);
-      setLoading(false);
-      if (m?.status === 'settled' && t) clearInterval(t); // final: nothing left to poll
-    }).catch(() => alive && setLoading(false));
-    load();
-    t = setInterval(load, ms);
-    return () => { alive = false; clearInterval(t); };
+    const stop = startPoll((stopPoll) => {
+      fetchRealBattle(id).then((m) => {
+        if (!alive) return;
+        setMarket(m);
+        setLoading(false);
+        if (m?.status === 'settled') stopPoll(); // final: nothing left to poll
+      }).catch(() => alive && setLoading(false));
+    }, ms);
+    return () => { alive = false; stop(); };
   }, [id, ms]);
   return { market, loading };
 }

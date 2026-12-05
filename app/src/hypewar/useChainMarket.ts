@@ -4,13 +4,14 @@ import { PublicKey } from '@solana/web3.js';
 import { useConnection } from '@solana/wallet-adapter-react';
 import { ONCHAIN, readOnlyClient, yesPrice, type MarketAccount } from './chain';
 import type { Market } from './types';
+import { startPoll } from './poll';
 
 /**
  * Live pm-AMM state for a demo battle that has a real devnet market.
- * Polls every `ms` (default 10 s — the public devnet RPC rate-limits).
+ * Polls every `ms` while the tab is visible (default 10 s — the public devnet RPC rate-limits; null = read once).
  * Returns the market with priceA replaced by the on-chain price when available.
  */
-export function useChainMarket(m: Market | undefined, ms = 10_000) {
+export function useChainMarket(m: Market | undefined, ms: number | null = 10_000) {
   const { connection } = useConnection();
   const address = m ? (ONCHAIN[m.id] ?? (m.real ? m.marketPda : undefined)) : undefined;
   const [account, setAccount] = useState<MarketAccount | null>(null);
@@ -32,9 +33,7 @@ export function useChainMarket(m: Market | undefined, ms = 10_000) {
 
   useEffect(() => {
     if (!address) return;
-    refresh();
-    const t = setInterval(refresh, ms);
-    return () => clearInterval(t);
+    return startPoll(() => { void refresh(); }, ms);
   }, [address, ms, refresh]);
 
   const price = account ? yesPrice(account) : null;

@@ -13,7 +13,6 @@ import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, 
 import { compact, multiplier, pct, usd, scoreOf, isPeak, KIND_LABEL } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
-import { useChainMarket } from '../../hypewar/useChainMarket';
 import { useChainPrices } from '../../hypewar/useChainPrices';
 import { useChainStats } from '../../hypewar/useChainStats';
 import { explorerTx } from '../../hypewar/chain';
@@ -140,7 +139,7 @@ export function Battles() {
       </header>
 
       <div className="ax-dash-grid">
-        {featured ? <LiveHero m={featured} now={now} /> : (
+        {featured ? <FeaturedHero m={featured} now={now} /> : (
           <section className="ax-card ax-col--8" aria-live="polite">
             <div className="ax-card__body"><p className="hw-meta" style={{ margin: 0 }}>{realBattles.loaded ? 'No battles right now — new ones start when the big streamers go live. Check back tonight.' : 'Loading live battles from Twitch and Solana…'}</p></div>
           </section>
@@ -405,12 +404,6 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
 
 export default Battles;
 
-
-/** Hero with the live on-chain price when the battle has a pm-AMM market. */
-function LiveHero({ m, now }: { m: Market; now: number | null }) {
-  const chain = useChainMarket(m, 20_000);
-  return <FeaturedHero m={chain.market ?? m} now={now} />;
-}
 
 /** Keeps the arena filter in sync with ?filter= (the top nav "Live" link). */
 function FilterFromUrl({ onFilter }: { onFilter: (f: Filter) => void }) {
