@@ -63,7 +63,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {s && <div style={{ display: 'flex', fontSize: 30, color: '#e2e8f0' }}>{s.question}</div>}
-          <div style={{ display: 'flex', fontSize: 24, color: '#94a3b8' }}>{s ? s.unit.toUpperCase() + ' · ' : ''}Free test money · pm-AMM odds · settled on Solana from Twitch data</div>
+          <div style={{ display: 'flex', fontSize: 24, color: '#94a3b8' }}>{s ? s.unit.toUpperCase() + ' · ' : ''}Test tokens · Not affiliated with Twitch or streamers</div>
         </div>
       </div>
     ),
