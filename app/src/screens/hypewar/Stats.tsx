@@ -80,7 +80,7 @@ export function StatsPage() {
                 <tbody>
                   {s!.markets.map((m) => (
                     <tr key={m.id} style={{ borderTop: '1px solid var(--ax-border-subtle)' }}>
-                      <td style={{ padding: '8px' }}><Link href={`/battles/${m.id}`}>{m.title}</Link></td>
+                      <td style={{ padding: '8px' }}><Link href={`/battles/tw-${m.id}`}>{m.title}</Link></td>
                       <td style={{ padding: '8px' }}>{STATUS[m.status] ?? m.status}{m.outcome && m.status === 'resolved' ? ` · ${m.outcome.toUpperCase()}` : ''}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{m.wallets}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{m.trades}</td>

@@ -9,9 +9,12 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { IconTarget, outcomeLabel, sideColor } from '../../components/hypewar/ArenaKit';
+
+/** Hero button text when betting is closed. */
+const ctaFor = (m: Market) => (m.status === 'upcoming' ? 'Preview battle' : m.status === 'settled' ? 'See result & evidence' : 'Watch settlement');
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, PlatformIcon, RaceSpark, heatOf } from '../../components/hypewar/Bits';
 import { CREATORS, MARKETS, RECENT_WINS, TOP_PREDICTORS } from '../../hypewar/mock';
-import { PLATFORM, compact, multiplier, pct, usd, scoreOf } from '../../hypewar/format';
+import { PLATFORM, compact, multiplier, pct, usd, scoreOf, isPeak } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainMarket } from '../../hypewar/useChainMarket';
@@ -277,7 +280,7 @@ export function Battles() {
 
 function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
   const last = m.series[m.series.length - 1];
-  const watching = last ? last.a + (last.b ?? 0) : 0;
+  const watching = last && isPeak(m) && m.status === 'live' ? last.a + (last.b ?? 0) : 0;
   const style = { '--hw-a': m.a.color, '--hw-b': (m.b ?? m.a).color } as CSSProperties;
 
   const renderSide = (side: Side) => {
@@ -295,7 +298,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
         <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Back ${c.displayName}` : `See ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Back<span className="hw-pick__name"> {c.displayName}</span></> : 'See result & evidence'}</span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Back<span className="hw-pick__name"> {c.displayName}</span></> : ctaFor(m)}</span>
         </Link>
       </div>
     );
@@ -310,9 +313,9 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="hw-hero__metric" style={{ fontSize: 'var(--ax-text-lg)', fontWeight: 800, color: sideColor(m, side) }}>{side === 'a' ? '▲' : '▼'} {label}</span>
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
-        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Bet ${label}` : `See result: ${m.question}`}>
+        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Bet ${label}` : `${ctaFor(m)}: ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Bet<span className="hw-pick__name"> {outcomeLabel(m, side, true)}</span></> : 'See result & evidence'}</span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Bet<span className="hw-pick__name"> {outcomeLabel(m, side, true)}</span></> : ctaFor(m)}</span>
         </Link>
       </div>
     );

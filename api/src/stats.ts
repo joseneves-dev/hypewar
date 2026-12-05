@@ -6,6 +6,7 @@ import { PublicKey, type ParsedTransactionWithMeta, type TokenBalance } from "@s
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
+import { tradingEndOf } from "./battles.js";
 
 const FEE = 0.02; // pm-AMM swap fee (half protocol, half market creator)
 const REFRESH_MS = 5 * 60_000;
@@ -52,31 +53,54 @@ async function readTx(sig: string) {
   throw new Error("RPC rate limit — stats will retry on the next refresh");
 }
 
+/** Every successful signature on a market, paged with `before` (1000 a page) and, after the first pass, only
+ *  the new ones (`until` the newest we've seen). */
+const sigsByMarket = new Map<string, { newest?: string; list: string[] }>();
+async function marketSigs(pda: string): Promise<string[]> {
+  const known = sigsByMarket.get(pda) ?? { list: [] };
+  const fresh: string[] = [];
+  let before: string | undefined;
+  for (;;) {
+    const page = await withTimeout(connection.getSignaturesForAddress(new PublicKey(pda), { limit: 1000, before, until: known.newest }), 30_000, "signatures");
+    fresh.push(...page.filter((s) => !s.err).map((s) => s.signature));
+    if (page.length < 1000) break;
+    before = page[page.length - 1].signature;
+  }
+  const next = { newest: fresh[0] ?? known.newest, list: [...fresh, ...known.list] };
+  sigsByMarket.set(pda, next);
+  return next.list;
+}
+
 async function compute(): Promise<Stats> {
   const resolver = (await resolverClient()).kp.publicKey.toBase58();
-  const { rows } = await pool.query<{ id: string; title: string; market_pda: string; status: string; end_ts: Date; outcome: string | null; resolve_sig: string | null }>(
-    `SELECT m.id, m.title, m.market_pda, m.status, m.end_ts, r.outcome, r.resolve_sig
+  const { rows } = await pool.query<{ id: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null }>(
+    `SELECT m.id, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL ORDER BY m.id`);
   const allWallets = new Set<string>();
   const markets: MarketStats[] = [];
   for (const m of rows) {
-    const sigs = await withTimeout(connection.getSignaturesForAddress(new PublicKey(m.market_pda), { limit: 1000 }), 30_000, "signatures");
-    const ok = sigs.filter((s) => !s.err).map((s) => s.signature);
+    // One market failing (RPC limits) must not sink the whole page: keep what we know and carry on.
+    let ok: string[];
+    try {
+      ok = await marketSigs(m.market_pda);
+    } catch (e) {
+      console.warn(`[stats] market ${m.id}: ${(e as Error).message}`);
+      ok = [...(sigsByMarket.get(m.market_pda)?.list ?? [])];
+    }
+    // No trading is possible after the on-chain trading end: anything received after it is a claim.
+    const tradingEnd = tradingEndOf(m);
     const wallets = new Set<string>();
     let trades = 0, volume = 0, claims = 0, paidOut = 0;
     for (const sig of ok) {
-      const seen = txCache.get(sig) ?? (await readTx(sig));
+      const seen = txCache.get(sig) ?? (await readTx(sig).catch(() => null));
       if (!seen) continue;
-      {
-        const { signer, d, blockTime } = seen;
-        if (!signer || signer === resolver) continue;
-        if (d < -1e-6) { trades++; volume += -d; wallets.add(signer); }
-        else if (d > 1e-6) {
-          const afterEnd = blockTime * 1000 >= m.end_ts.getTime();
-          if (afterEnd && m.status === "resolved") { claims++; paidOut += d; }
-          else { trades++; volume += d; } // sold shares back before the end
-          wallets.add(signer);
-        }
+      const { signer, d, blockTime } = seen;
+      if (!signer || signer === resolver) continue;
+      if (d < -1e-6) { trades++; volume += -d; wallets.add(signer); }
+      else if (d > 1e-6) {
+        if (blockTime * 1000 >= tradingEnd) { claims++; paidOut += d; }
+        else { trades++; volume += d; } // sold shares back while trading was open
+        wallets.add(signer);
       }
     }
     wallets.forEach((w) => allWallets.add(w));

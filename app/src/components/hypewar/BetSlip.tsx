@@ -96,7 +96,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     setTicket({ side, usdc, win: won, id, sig });
     setPhase('done');
     setToast(true);
-    onPlaced?.({ id, wallet: publicKey ? `${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)}` : 'You', side, usdc, price, t: Date.now() });
+    onPlaced?.({ id, wallet: publicKey ? `${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)}` : 'You', side, usdc, price: won > 0 ? Math.min(0.99, (usdc * (1 - SWAP_FEE)) / won) : price, t: Date.now() });
   };
 
   const submit = async (e: React.FormEvent) => {

@@ -38,8 +38,8 @@ function toMarket(b: ApiBattle): Market {
     byTime.set(s.taken_at, p);
   }
   let series = [...byTime.values()].sort((x, y) => x.t - y.t);
-  // Follower-gain over/under: the line is the gain, so chart followers gained since the start.
-  if (ou && b.metric === 'follower_gain' && series.length) { const base = series[0].a; series = series.map((p) => ({ ...p, a: p.a - base })); }
+  // Follower gain (battles and over/under): chart followers gained since the start, not totals.
+  if (b.metric === 'follower_gain' && series.length) { const a0 = series[0].a, b0 = series[0].b; series = series.map((p) => (p.b !== undefined && b0 !== undefined ? { ...p, a: p.a - a0, b: p.b - b0 } : { ...p, a: p.a - a0 })); }
   if (!series.length && (b.score || b.latest)) {
     // List view (no snapshots): one point with the real score. Peak markets → the peak so far (not the latest
     // reading, which is 0 once a channel goes offline); follower over/under → followers gained (the line is a gain).
@@ -48,8 +48,8 @@ function toMarket(b: ApiBattle): Market {
     const val = (s: 'a' | 'b') => {
       const sc = b.score?.[s];
       if (sc && b.metric === 'peak_viewers') return Number(sc.max);
-      if (sc && ou) return Number(sc.last) - Number(sc.first);
-      return Number(b.latest?.[s] ?? sc?.last ?? 0);
+      if (sc) return Number(sc.last) - Number(sc.first); // follower gain: gained since the start
+      return Number(b.latest?.[s] ?? 0);
     };
     series = [ou ? { t, a: val('a') } : { t, a: val('a'), b: val('b') }];
   }

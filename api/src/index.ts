@@ -226,3 +226,5 @@ serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {
   console.log(`[api] listening on :${info.port}`);
 });
 if (process.env.WORKER !== "off") startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
+// Warm /stats so the first visitor after a deploy does not wait for a full pass over Solana.
+setTimeout(() => { getStats().catch((e) => console.warn(`[stats] warm-up failed: ${(e as Error).message}`)); }, 20_000).unref();

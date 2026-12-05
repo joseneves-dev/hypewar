@@ -235,12 +235,17 @@ async function computeOutcome(m: MarketRow) {
   const outcome: "yes" | "no" = a !== null && b !== null && a > b ? "yes" : "no";
   // Peak viewers is a running maximum: a long hole in the readings could hide the real peak, so a gap over
   // MAX_GAP_MS (from the start, or between readings) sends it to review. Follower totals are cumulative —
-  // last − first is exact whatever happened in between — so gaps don't matter there.
+  // last − first is exact whatever happened in between — so only a late first reading matters there.
+  // Every metric: the first reading must be near the start (a late baseline shortens a follower-gain window).
+  // A recorded peak above an over/under line makes YES certain whatever was missed (gaps can only hide a
+  // higher peak), so that case is never flagged.
   let gapMin = 0;
-  if (m.metric === "peak_viewers") {
+  const decidedOver = line !== undefined && m.metric === "peak_viewers" && a !== null && a > line;
+  if (!decidedOver) {
     for (const s of line !== undefined ? (["a"] as const) : (["a", "b"] as const)) {
       const ts = [m.start_ts.getTime(), ...rows.filter((r) => r.side === s).map((r) => r.taken_at.getTime())];
-      for (let i = 1; i < ts.length; i++) gapMin = Math.max(gapMin, (ts[i] - ts[i - 1]) / 60_000);
+      const upTo = m.metric === "peak_viewers" ? ts.length : Math.min(2, ts.length); // follower: start gap only
+      for (let i = 1; i < upTo; i++) gapMin = Math.max(gapMin, (ts[i] - ts[i - 1]) / 60_000);
     }
   }
   const gappy = gapMin * 60_000 > MAX_GAP_MS;
@@ -251,7 +256,7 @@ async function computeOutcome(m: MarketRow) {
 }
 
 /** When on-chain trading ends (createBattle: max(300 s, 90% of the battle) after the start). */
-const tradingEndOf = (m: MarketRow) => {
+export const tradingEndOf = (m: { start_ts: Date; end_ts: Date }) => {
   const start = m.start_ts.getTime();
   return start + Math.max(300_000, Math.round((m.end_ts.getTime() - start) * TRADING_SHARE / 1000) * 1000);
 };
@@ -290,6 +295,18 @@ async function propose(m: MarketRow, end: { hash: string; memoSig: string | null
   console.log(`[battles] ${m.id} ${reason ? `needs review (${reason})` : `proposed ${o.outcome}`} (a=${o.a}, b=${o.b})`);
 }
 
+/** Newest transaction on the market signed by the resolver after creation = the resolve (only it and the
+ *  create are resolver-signed; users sign bets and claims). */
+async function findResolveSig(pda: PublicKey): Promise<string | null> {
+  const { kp } = await resolverClient();
+  const sigs = await withTimeout(connection.getSignaturesForAddress(pda, { limit: 25 }), 20_000, "signatures");
+  for (const s of sigs.filter((x) => !x.err).slice(0, -1)) { // the oldest one is the create
+    const tx = await withTimeout(connection.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
+    if (tx?.transaction.message.accountKeys[0]?.pubkey.equals(kp.publicKey)) return s.signature;
+  }
+  return null;
+}
+
 /** Resolve on pm-AMM — idempotent: if the market is already resolved on-chain, just record it. */
 async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
   const { client } = await resolverClient();
@@ -304,6 +321,9 @@ async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
       console.warn(`[battles] ${m.id} already resolved ${side} on-chain but DB said ${outcome} — recording the on-chain result`);
       await pool.query("UPDATE resolutions SET outcome = $2, override_reason = COALESCE(override_reason, 'on-chain result differs from proposal') WHERE market_id = $1", [m.id, side]);
     }
+    // e.g. our own resolve timed out but landed: recover its signature (newest resolver tx on the market)
+    // so the battle page and /stats can link it.
+    sig = await findResolveSig(pda).catch(() => null);
   } else {
     sig = await withTimeout(client.send.resolveMarket(pda, outcome), 60_000, "resolve");
   }

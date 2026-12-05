@@ -17,8 +17,13 @@ export function useMusdcBalance() {
   const load = useCallback(async () => {
     if (!publicKey) return setBalance(null);
     const ata = getAssociatedTokenAddressSync(USDC_MINT, publicKey);
-    const r = await connection.getTokenAccountBalance(ata).catch(() => null);
-    setBalance(r?.value.uiAmount ?? 0);
+    try {
+      const r = await connection.getTokenAccountBalance(ata);
+      setBalance(r.value.uiAmount ?? 0);
+    } catch (e) {
+      // No token account yet = 0; any other error (429, network) keeps the last known balance.
+      if (/could not find account|invalid param/i.test(String((e as Error).message))) setBalance(0);
+    }
   }, [connection, publicKey]);
   useEffect(() => {
     load();
