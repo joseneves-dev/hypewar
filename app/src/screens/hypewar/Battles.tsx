@@ -28,13 +28,25 @@ const ctaFor = (m: Market) => (m.status === 'upcoming' ? 'Preview battle' : m.st
 
 type Filter = 'all' | 'live' | 'upcoming' | 'settled';
 type Rail = 'trending' | 'ending' | 'pots';
+type Kind = 'all' | 'battle' | 'line';
+type Dur = 'any' | 'day' | 'week' | 'month';
+type Sort = 'ending' | 'pot' | 'newest';
+const PAGE = 12;
+const DAY = 86_400_000;
+/** Length bucket from the battle's own window: up to 36 h = a day, up to 10 days = a week, longer = a month. */
+const durOf = (m: Market): Exclude<Dur, 'any'> => { const len = m.endTs - m.startTs; return len <= 1.5 * DAY ? 'day' : len <= 10 * DAY ? 'week' : 'month'; };
+const isFinished = (m: Market) => ['settled', 'refunded', 'disputing', 'review'].includes(m.status);
 
 export function Battles() {
   const now = useNow();
   const [filter, setFilter] = useState<Filter>('all');
 
-  const [platform, setPlatform] = useState<'all' | Platform>('all');
-  const [rail, setRail] = useState<Rail>('trending');
+  const [rail, setRail] = useState<Rail>('ending');
+  const [kind, setKind] = useState<Kind>('all');
+  const [dur, setDur] = useState<Dur>('any');
+  const [sort, setSort] = useState<Sort>('ending');
+  const [q, setQ] = useState('');
+  const [shown, setShown] = useState(PAGE);
 
   // Real Twitch battles only (API + pm-AMM) — no fictional data anywhere on the page.
   const realBattles = useRealBattles();
@@ -46,6 +58,7 @@ export function Battles() {
   // so a first visit never dead-ends on a non-tradable demo. Demo only if no real battle exists at all.
   const real = ALL.filter((m) => m.real);
   const featured =
+    [...real].filter((m) => m.status === 'live' && m.b && isPeak(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
     real.find((m) => m.status === 'live' && m.b) ?? real.find((m) => m.status === 'live') ??
     real.find((m) => m.status === 'upcoming') ?? real[0];
   const live = ALL.filter((m) => m.status === 'live');
@@ -54,29 +67,39 @@ export function Battles() {
 
   const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
   const byRelevance = (a: Market, b: Market) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs;
-  // Head-to-head battles live in the arena; one-creator lines get their own section.
-  const BATTLES = useMemo(() => ALL.filter((m) => m.b), [ALL]);
-  const LINES = useMemo(() => ALL.filter((m) => !m.b).sort(byRelevance), [ALL]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  // The arena lists every event — head-to-head and over/under — filtered by type, length, status and search.
+  const needle = q.trim().toLowerCase();
+  const base = useMemo(() => ALL.filter((m) =>
+    (kind === 'all' || (kind === 'battle' ? Boolean(m.b) : !m.b)) &&
+    (dur === 'any' || durOf(m) === dur) &&
+    (!needle || [m.title, m.a.displayName, m.a.handle, m.b?.displayName ?? '', m.b?.handle ?? ''].some((x) => x.toLowerCase().includes(needle)))),
+  [ALL, kind, dur, needle]);
   const list = useMemo(() => {
-    return BATTLES.filter((m) => (filter === 'all' ? true : filter === 'settled' ? ['settled', 'refunded', 'disputing', 'review'].includes(m.status) : m.status === filter))
-      .filter((m) => platform === 'all' || m.platform === platform)
-      .sort(byRelevance);
-  }, [BATTLES, filter, platform]); // eslint-disable-line react-hooks/exhaustive-deps
+    const cmp = sort === 'pot' ? (a: Market, b: Market) => order[a.status] - order[b.status] || b.volume - a.volume || a.endTs - b.endTs
+      : sort === 'newest' ? (a: Market, b: Market) => order[a.status] - order[b.status] || b.startTs - a.startTs
+      : byRelevance;
+    return base.filter((m) => (filter === 'all' ? true : filter === 'settled' ? isFinished(m) : m.status === filter))
+      .sort(filter === 'settled' ? (a, b) => b.endTs - a.endTs : cmp);
+  }, [base, filter, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setShown(PAGE), [kind, dur, sort, needle, filter]);
 
   const rails: Record<Rail, Market[]> = useMemo(() => ({
-    trending: [...live].sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || heatOf(b) - heatOf(a) || b.traders - a.traders),
-    ending: [...live].sort((a, b) => a.endTs - b.endTs),
-    pots: ALL.filter((m) => m.volume > 0 && m.status === 'live').sort((a, b) => b.volume - a.volume),
+    trending: [...live].sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || heatOf(b) - heatOf(a) || b.traders - a.traders).slice(0, 10),
+    ending: [...live].sort((a, b) => a.endTs - b.endTs).slice(0, 10),
+    pots: ALL.filter((m) => m.volume > 0 && m.status === 'live').sort((a, b) => b.volume - a.volume).slice(0, 10),
   }), [live, ALL]);
 
   const tabs: { id: Filter; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: BATTLES.length },
-    { id: 'live', label: 'Live', count: BATTLES.filter((m) => m.status === 'live').length },
-    { id: 'upcoming', label: 'Upcoming', count: BATTLES.filter((m) => m.status === 'upcoming').length },
-    { id: 'settled', label: 'Finished', count: BATTLES.filter((m) => ['settled', 'refunded', 'disputing', 'review'].includes(m.status)).length },
+    { id: 'all', label: 'All', count: base.length },
+    { id: 'live', label: 'Live', count: base.filter((m) => m.status === 'live').length },
+    { id: 'upcoming', label: 'Upcoming', count: base.filter((m) => m.status === 'upcoming').length },
+    { id: 'settled', label: 'Finished', count: base.filter(isFinished).length },
   ];
-  const platforms = Array.from(new Set(BATTLES.map((m) => m.platform)));
+  const kinds: [Kind, string][] = [['all', 'All types'], ['battle', 'Head-to-head'], ['line', 'Over / under']];
+  const durs: [Dur, string][] = [['any', 'Any length'], ['day', '1 day'], ['week', '1 week'], ['month', '1 month']];
+  const sorts: [Sort, string][] = [['ending', 'Ending soon'], ['pot', 'Biggest pot'], ['newest', 'Newest']];
+  // Receipts: settled results first (newest), then what ends next.
+  const receipts = [...real.filter((m) => m.status === 'settled').sort((a, b) => b.endTs - a.endTs), ...real.filter((m) => m.status !== 'settled').sort((a, b) => a.endTs - b.endTs)].slice(0, 6);
 
   return (
     <div className="hw-home">
@@ -134,14 +157,14 @@ export function Battles() {
           <div className="ax-card__body" style={{ paddingTop: 0 }}>
             {real.length === 0 ? <p className="hw-meta">No real battles yet.</p> : (
               <ol className="ax-ranklist hw-ranklist">
-                {real.slice(0, 6).map((m) => {
+                {receipts.map((m) => {
                   const resolved = m.evidence?.find((e) => e.label.startsWith('Resolved'));
                   return (
                     <li key={m.id} className="ax-ranklist__item">
                       <span style={{ minWidth: 0 }}>
                         <Link href={`/battles/${m.id}`} className="ax-ranklist__label ax-text-truncate" style={{ display: 'block' }}>{m.title}</Link>
                         <span className="ax-ranklist__meta">
-                          {m.status === 'settled' && m.winner ? `${outcomeLabel(m, m.winner)} won · settled on Solana` : m.status === 'live' ? 'Live · Twitch snapshots every minute' : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
+                          {m.status === 'settled' && m.winner ? `${outcomeLabel(m, m.winner)} won · settled on Solana` : m.status === 'live' ? `Live · ends ${new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
                         </span>
                       </span>
                       <span className="ax-ranklist__value">
@@ -191,60 +214,53 @@ export function Battles() {
         </section>
         )}
 
-        {/* ── Over / under: one creator vs a number ── */}
-        {LINES.length > 0 && (
-          <section id="lines" className="ax-col--12 hw-rails" aria-labelledby="hw-lines-title">
-            <div className="hw-section-head">
-              <div>
-                <h2 className="hw-section-title" id="hw-lines-title"><IconTarget size={20} /> Over / under</h2>
-                <p style={{ margin: '4px 0 0', color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>One creator against a line. Will they clear it — or fall short?</p>
-              </div>
-            </div>
-            <div className="hw-rail" tabIndex={0} aria-label="Over / under markets, scroll horizontally">
-              {LINES.map((m) => (
-                <div key={m.id} className="hw-rail__item">
-                  <BattleCard m={m} now={now} variant="compact" />
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
         {/* ── All battles ── */}
         <section id="arena" className="ax-col--12 hw-arena" aria-labelledby="hw-arena-title">
           <div className="hw-section-head">
-            <h2 className="hw-section-title" id="hw-arena-title"><IconSwords size={20} /> The arena</h2>
-            <div className="hw-filters">
-              <div className="hw-seg" role="group" aria-label="Status">
-                {tabs.map((t) => (
-                  <button key={t.id} type="button" className="hw-seg__btn" onClick={() => { setFilter(t.id); window.history.replaceState(null, '', t.id === 'all' ? '/#arena' : `/?filter=${t.id}#arena`); }} aria-pressed={filter === t.id}>
-                    {t.id === 'live' && <span className="hw-live__dot" aria-hidden="true" />}
-                    {t.label}
-                    <span className="hw-seg__count ax-num">{t.count}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="hw-seg" role="group" aria-label="Platform">
-                <button type="button" className="hw-seg__btn" aria-pressed={platform === 'all'} onClick={() => setPlatform('all')}>All</button>
-                {platforms.map((p) => (
-                  <button key={p} type="button" className="hw-seg__btn" aria-pressed={platform === p} onClick={() => setPlatform(p)} aria-label={PLATFORM[p].label} title={PLATFORM[p].label}>
-                    <PlatformIcon platform={p} size={15} />
-                    <span className="hw-seg__hide-sm">{PLATFORM[p].label}</span>
-                  </button>
-                ))}
-              </div>
+            <div>
+              <h2 className="hw-section-title" id="hw-arena-title"><IconSwords size={20} /> All events</h2>
+              <p style={{ margin: '4px 0 0', color: 'var(--ax-text-muted)', fontSize: 'var(--ax-text-sm)' }}>Head-to-head battles and over / unders — today, this week and this month.</p>
             </div>
+            <input type="search" className="ax-input hw-search" placeholder="Search a streamer…" aria-label="Search events by streamer" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <div className="hw-grid">
-            {list.map((m) => <BattleCard key={m.id} m={m} now={now} />)}
-            {list.length === 0 && (
-              <div className="hw-empty">
-                <IconSwords size={28} />
-                <p>No battles here yet. Be the one who starts it.</p>
-                <Link className="ax-btn ax-btn--primary ax-btn--sm" href="/create"><span className="ax-btn__label">Start a battle</span></Link>
+          <div className="hw-filters" style={{ marginBottom: 'var(--ax-space-4)' }}>
+            <div className="hw-seg" role="group" aria-label="Status">
+              {tabs.map((t) => (
+                <button key={t.id} type="button" className="hw-seg__btn" onClick={() => { setFilter(t.id); window.history.replaceState(null, '', t.id === 'all' ? '/#arena' : `/?filter=${t.id}#arena`); }} aria-pressed={filter === t.id}>
+                  {t.id === 'live' && <span className="hw-live__dot" aria-hidden="true" />}
+                  {t.label}
+                  <span className="hw-seg__count ax-num">{t.count}</span>
+                </button>
+              ))}
+            </div>
+            <div className="hw-seg" role="group" aria-label="Type">
+              {kinds.map(([id, label]) => <button key={id} type="button" className="hw-seg__btn" aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>)}
+            </div>
+            <div className="hw-seg" role="group" aria-label="Length">
+              {durs.map(([id, label]) => <button key={id} type="button" className="hw-seg__btn" aria-pressed={dur === id} onClick={() => setDur(id)}>{label}</button>)}
+            </div>
+            {filter !== 'settled' && (
+              <div className="hw-seg" role="group" aria-label="Sort">
+                {sorts.map(([id, label]) => <button key={id} type="button" className="hw-seg__btn" aria-pressed={sort === id} onClick={() => setSort(id)}>{label}</button>)}
               </div>
             )}
           </div>
+          <div className="hw-grid">
+            {list.slice(0, shown).map((m) => <BattleCard key={m.id} m={m} now={now} />)}
+            {list.length === 0 && (
+              <div className="hw-empty">
+                <IconSwords size={28} />
+                <p>{realBattles.loaded ? 'Nothing matches — try another filter or clear the search.' : 'Loading events…'}</p>
+              </div>
+            )}
+          </div>
+          {list.length > shown && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 'var(--ax-space-4)' }}>
+              <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setShown((n) => n + PAGE)}>
+                <span className="ax-btn__label">Show more ({list.length - shown} left)</span>
+              </button>
+            </div>
+          )}
         </section>
 
 

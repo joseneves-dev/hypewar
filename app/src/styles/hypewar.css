@@ -719,3 +719,7 @@
 .hw-hero a:not(.hw-hero__open), .hw-hero button { position: relative; z-index: 2; }
 .hw-hero { cursor: pointer; transition: border-color 0.15s ease, transform 0.15s ease; }
 .hw-hero:hover { border-color: rgba(255, 255, 255, 0.22); }
+
+/* All events: search box beside the section title. */
+.hw-search { min-width: 220px; max-width: 320px; height: 40px; }
+@media (max-width: 575px) { .hw-search { min-width: 0; max-width: none; width: 100%; } .hw-seg__btn { min-height: 40px; } }
