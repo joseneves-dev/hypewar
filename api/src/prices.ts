@@ -18,7 +18,7 @@ export async function knownMarkets(): Promise<Set<string>> {
   return known.set;
 }
 
-const TTL_MS = 30_000;
+const TTL_MS = 60_000;
 const cache = new Map<string, { at: number; p: number | null; resolved: boolean }>();
 const client = PmAmmClient.readOnly(connection, config.pmAmmProgramId, config.collateralMint);
 
@@ -35,20 +35,17 @@ export function yesPrice(a: Account): number | null {
 
 export async function pricesFor(addresses: string[]): Promise<Record<string, { p: number | null; resolved: boolean }>> {
   const out: Record<string, { p: number | null; resolved: boolean }> = {};
-  for (const addr of addresses) {
-    const hit = cache.get(addr);
-    if (hit && Date.now() - hit.at < TTL_MS) {
-      out[addr] = { p: hit.p, resolved: hit.resolved };
-      continue;
-    }
+  const stale = addresses.filter((addr) => { const hit = cache.get(addr); return !hit || Date.now() - hit.at >= TTL_MS; });
+  // One getMultipleAccounts per 100 markets (a call per market got the API rate-limited by the devnet RPC).
+  for (let i = 0; i < stale.length; i += 100) {
+    const chunk = stale.slice(i, i + 100);
     try {
-      const a = await client.fetchMarket(new PublicKey(addr));
-      const v = { at: Date.now(), p: a ? yesPrice(a) : null, resolved: Boolean(a?.resolved) };
-      cache.set(addr, v);
-      out[addr] = { p: v.p, resolved: v.resolved };
-    } catch {
-      out[addr] = { p: hit?.p ?? null, resolved: hit?.resolved ?? false };
+      const accs = (await client.program.account.market.fetchMultiple(chunk.map((x) => new PublicKey(x)))) as (Account | null)[];
+      chunk.forEach((addr, k) => { const a = accs[k]; cache.set(addr, { at: Date.now(), p: a ? yesPrice(a) : null, resolved: Boolean(a?.resolved) }); });
+    } catch (e) {
+      console.warn(`[prices] batch read failed: ${(e as Error).message.slice(0, 120)}`); // keep the last cached values
     }
   }
+  for (const addr of addresses) { const hit = cache.get(addr); out[addr] = { p: hit?.p ?? null, resolved: hit?.resolved ?? false }; }
   return out;
 }

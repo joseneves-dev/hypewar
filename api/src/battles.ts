@@ -128,7 +128,18 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   const startPriceBps = opts.startPriceBps ?? (await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line));
   const battleSecs = Math.round(opts.minutes * 60);
   const start = new Date();
-  const res = await client.send.createMarket({
+  // A 429 while the SDK reads accounts (before anything is sent) is safe to retry; anything later is not
+  // (the transaction may have landed — a retry would open a duplicate market).
+  const createMarket = async (input: Parameters<typeof client.send.createMarket>[0]) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await client.send.createMarket(input); } catch (e) {
+        const msg = String((e as Error).message);
+        if (attempt >= 3 || !/failed to get info about account[sS]*429/.test(msg)) throw e;
+        await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
+      }
+    }
+  };
+  const res = await createMarket({
     name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32),
     // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`.
     durationSecs: Math.max(300, Math.round(battleSecs * TRADING_SHARE)),
