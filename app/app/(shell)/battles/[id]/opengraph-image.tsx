@@ -21,7 +21,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const { id } = await params;
   const s = await getBattleSummary(id);
   const fmt = (x: number | null) => (x === null ? '—' : x.toLocaleString('en-US'));
-  const chip = !s ? '' : s.state === 'live' ? '● LIVE NOW' : s.state === 'upcoming' ? 'STARTS SOON' : s.state === 'settled' ? `SETTLED · ${s.winner ?? ''} WON` : 'SETTLING ON SOLANA';
+  const chip = !s ? '' : s.state === 'live' ? 'LIVE NOW' : s.state === 'upcoming' ? 'STARTS SOON' : s.state === 'settled' ? `SETTLED · ${s.winner ?? ''} WON` : 'SETTLING ON SOLANA';
   const chipColor = s?.state === 'live' ? '#ef4444' : s?.state === 'settled' ? '#22c55e' : '#f59e0b';
 
   return new ImageResponse(
@@ -63,7 +63,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {s && <div style={{ display: 'flex', fontSize: 30, color: '#e2e8f0' }}>{s.question}</div>}
-          <div style={{ display: 'flex', fontSize: 24, color: '#94a3b8' }}>{s ? s.unit.toUpperCase() + ' · ' : ''}Free test money · odds by pm-AMM · settled on Solana from official Twitch data</div>
+          <div style={{ display: 'flex', fontSize: 24, color: '#94a3b8' }}>{s ? s.unit.toUpperCase() + ' · ' : ''}Free test money · pm-AMM odds · settled on Solana from Twitch data</div>
         </div>
       </div>
     ),
