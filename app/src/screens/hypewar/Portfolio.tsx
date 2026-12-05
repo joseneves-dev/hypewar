@@ -1,7 +1,7 @@
 'use client';
 /* Hypewar — My bets: a betting-slip wallet. Claimable winnings spotlight, stats, colour-coded ticket cards with live P/L. */
 import '../../styles/hypewar-screens.css';
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { useWallet } from '@solana/wallet-adapter-react';
@@ -96,7 +96,12 @@ export function Portfolio() {
   const open = rows.filter((r) => !r.settled);
   // A win that settles after an earlier claim must show up again (not stay hidden behind "claimed").
   const unpaidKey = rows.filter((r) => r.won && !r.paid).map((r) => r.p.marketId + r.p.side).join(",");
-  useEffect(() => { if (unpaidKey && real) setClaimed(false); }, [unpaidKey, real]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seenUnpaid = useRef(new Set<string>());
+  useEffect(() => {
+    const keys = unpaidKey ? unpaidKey.split(",") : [];
+    if (real && keys.some((k) => !seenUnpaid.current.has(k)) && seenUnpaid.current.size) setClaimed(false);
+    keys.forEach((k) => seenUnpaid.current.add(k));
+  }, [unpaidKey, real]);
   const claimable = claimed ? 0 : rows.filter((r) => r.won && !r.paid).reduce((s, r) => s + r.value, 0);
   const wonTotal = rows.filter((r) => r.won).reduce((s, r) => s + r.value, 0);
   const openValue = open.reduce((s, r) => s + r.value, 0);

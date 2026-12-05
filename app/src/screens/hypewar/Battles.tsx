@@ -98,6 +98,7 @@ export function Battles() {
             </a>
           </div>
         </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--ax-space-2)" }}>
         <dl className="hw-intro__stats">
           <div className="hw-stat">
             <dt><IconFlame size={14} /> Real battles live</dt>
@@ -111,8 +112,9 @@ export function Battles() {
             <dt><IconUsers size={14} /> Wallets that bet</dt>
             <dd className="ax-num">{chainStats ? chainStats.wallets : '—'}</dd>
           </div>
-          <Link href="/stats" className="hw-link" style={{ gridColumn: '1 / -1', fontSize: 'var(--ax-text-xs)' }}>Test mUSDC on devnet · counted from Solana <IconArrowRight size={12} /></Link>
         </dl>
+          <Link href="/stats" className="hw-link" style={{ fontSize: "var(--ax-text-xs)", alignSelf: "flex-end" }}>Test mUSDC on devnet · counted from Solana <IconArrowRight size={12} /></Link>
+        </div>
       </header>
 
       <div className="ax-dash-grid">
@@ -137,7 +139,7 @@ export function Battles() {
                       <span style={{ minWidth: 0 }}>
                         <Link href={`/battles/${m.id}`} className="ax-ranklist__label ax-text-truncate" style={{ display: 'block' }}>{m.title}</Link>
                         <span className="ax-ranklist__meta">
-                          {m.status === 'settled' && m.winner ? `${outcomeLabel(m, m.winner)} won · settled on Solana` : m.status === 'live' ? 'Live · Twitch snapshots every minute' : m.status === 'upcoming' ? 'Starts soon' : 'Ended · in dispute window'}
+                          {m.status === 'settled' && m.winner ? `${outcomeLabel(m, m.winner)} won · settled on Solana` : m.status === 'live' ? 'Live · Twitch snapshots every minute' : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
                         </span>
                       </span>
                       <span className="ax-ranklist__value">
