@@ -8,11 +8,12 @@ import Link from 'next/link';
 import { API_URL, explorerAddr, explorerTx } from '../../hypewar/chain';
 import { usd } from '../../hypewar/format';
 import { IconCoins, IconFlame, IconTrophy, IconUsers } from '../../hypewar/icons';
+import { WhyPmAmm } from '../../components/hypewar/WhyPmAmm';
 
-interface MarketStats { id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null; trades: number; wallets: number; volume: number; claims: number; paidOut: number }
+interface MarketStats { id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null; trades: number; wallets: number; volume: number; claims: number; paidOut: number; lp?: { deposited: number; returned: number; net: number; recovered: boolean } }
 interface Stats {
   updatedAt: string; programId: string; mint: string;
-  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number };
+  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number; lpDeposited?: number; lpReturned?: number; lpNetSettled?: number };
   markets: MarketStats[];
 }
 
@@ -74,7 +75,7 @@ export function StatsPage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ax-text-sm)' }}>
                 <thead>
                   <tr style={{ textAlign: 'start', color: 'var(--ax-text-subtle)' }}>
-                    {['Battle', 'Status', 'Wallets', 'Bets', 'Volume', 'Paid out', 'On-chain'].map((h) => <th key={h} scope="col" style={{ textAlign: 'start', padding: '6px 8px', fontWeight: 600 }}>{h}</th>)}
+                    {['Battle', 'Status', 'Wallets', 'Bets', 'Volume', 'Paid out', 'Market maker net', 'On-chain'].map((h) => <th key={h} scope="col" style={{ textAlign: 'start', padding: '6px 8px', fontWeight: 600 }}>{h}</th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -86,6 +87,7 @@ export function StatsPage() {
                       <td className="ax-num" style={{ padding: '8px' }}>{m.trades}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{usd(m.volume)}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{usd(m.paidOut)}</td>
+                      <td className="ax-num" style={{ padding: '8px' }} title={m.lp ? `in ${m.lp.deposited} · back ${m.lp.returned}` : ''}>{!m.lp ? '—' : m.lp.recovered ? `${m.lp.net >= 0 ? '+' : ''}${m.lp.net.toFixed(2)}` : m.status === 'resolved' ? 'recovering…' : `${m.lp.deposited.toFixed(0)} in pool`}</td>
                       <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
                         <a href={explorerAddr(m.market)} target="_blank" rel="noreferrer">market</a>
                         {m.resolveSig && <> · <a href={explorerTx(m.resolveSig)} target="_blank" rel="noreferrer">resolve tx</a></>}
@@ -96,6 +98,10 @@ export function StatsPage() {
               </table>
             </div>
           </section>
+
+          <div style={{ marginTop: 'var(--ax-space-4)' }}>
+            <WhyPmAmm lp={t.lpDeposited !== undefined ? { deposited: t.lpDeposited, returned: t.lpReturned ?? 0, net: (t.lpReturned ?? 0) - t.lpDeposited, settledNet: t.lpNetSettled ?? 0 } : undefined} />
+          </div>
 
           <p className="hx-slip__disclaimer" style={{ marginTop: 'var(--ax-space-3)' }}>
             Updated {new Date(s!.updatedAt).toLocaleString('en-GB')} (refreshes every 5 min). pm-AMM program{' '}
