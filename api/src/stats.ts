@@ -14,10 +14,12 @@ const REFRESH_MS = 5 * 60_000;
 export interface MarketStats {
   id: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null;
   trades: number; wallets: number; volume: number; claims: number; paidOut: number;
+  /** Liquidity provider (the resolver wallet): mUSDC put in, taken back (residuals + winnings, creator fees), net. */
+  lp: { deposited: number; returned: number; net: number; recovered: boolean };
 }
 export interface Stats {
   updatedAt: string; network: "devnet"; programId: string; mint: string;
-  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number };
+  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number; lpDeposited: number; lpReturned: number; lpNetSettled: number };
   markets: MarketStats[];
 }
 
@@ -33,17 +35,17 @@ function usdcDelta(tx: ParsedTransactionWithMeta, owner: string): number {
 }
 
 /** Transactions never change: keep each one's (signer, mUSDC change, time) so refreshes only read new ones. */
-const txCache = new Map<string, { signer: string | undefined; d: number; blockTime: number }>();
+const txCache = new Map<string, { signer: string | undefined; d: number; dRes: number; blockTime: number }>();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** One transaction at a time, paced, with backoff on 429 (the public devnet RPC limits batch reads). */
-async function readTx(sig: string) {
+async function readTx(sig: string, resolver: string) {
   for (let attempt = 0; attempt < 5; attempt++) {
     await sleep(attempt ? 1500 * 2 ** attempt : 120);
     try {
       const tx = await withTimeout(connection.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
       if (!tx) return null;
       const signer = tx.transaction.message.accountKeys.find((k) => k.signer)?.pubkey.toBase58();
-      const v = { signer, d: signer ? usdcDelta(tx, signer) : 0, blockTime: tx.blockTime ?? 0 };
+      const v = { signer, d: signer ? usdcDelta(tx, signer) : 0, dRes: usdcDelta(tx, resolver), blockTime: tx.blockTime ?? 0 };
       txCache.set(sig, v);
       return v;
     } catch (e) {
@@ -73,8 +75,8 @@ async function marketSigs(pda: string): Promise<string[]> {
 
 async function compute(): Promise<Stats> {
   const resolver = (await resolverClient()).kp.publicKey.toBase58();
-  const { rows } = await pool.query<{ id: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null }>(
-    `SELECT m.id, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig
+  const { rows } = await pool.query<{ id: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null }>(
+    `SELECT m.id, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL ORDER BY m.id`);
   const allWallets = new Set<string>();
   const markets: MarketStats[] = [];
@@ -90,11 +92,12 @@ async function compute(): Promise<Stats> {
     // No trading is possible after the on-chain trading end: anything received after it is a claim.
     const tradingEnd = tradingEndOf(m);
     const wallets = new Set<string>();
-    let trades = 0, volume = 0, claims = 0, paidOut = 0;
+    let trades = 0, volume = 0, claims = 0, paidOut = 0, lpIn = 0, lpOut = 0;
     for (const sig of ok) {
-      const seen = txCache.get(sig) ?? (await readTx(sig)); // a rate-limit failure aborts the pass: keep the last good copy
+      const seen = txCache.get(sig) ?? (await readTx(sig, resolver)); // a rate-limit failure aborts the pass: keep the last good copy
       if (!seen) continue;
-      const { signer, d, blockTime } = seen;
+      const { signer, d, dRes, blockTime } = seen;
+      if (dRes < -1e-6) lpIn += -dRes; else if (dRes > 1e-6) lpOut += dRes; // the LP/creator side of every tx
       if (!signer || signer === resolver) continue;
       const kind = classifyTx(d, blockTime, tradingEnd);
       if (kind === 'none') continue;
@@ -103,7 +106,7 @@ async function compute(): Promise<Stats> {
       else { trades++; volume += Math.abs(d); } // bet, or shares sold back while trading was open
     }
     wallets.forEach((w) => allWallets.add(w));
-    markets.push({ id: m.id, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut) });
+    markets.push({ id: m.id, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig, trades, wallets: wallets.size, volume: round(volume), claims, paidOut: round(paidOut), lp: { deposited: round(lpIn), returned: round(lpOut), net: round(lpOut - lpIn), recovered: Boolean(m.lp_recovered_at) } });
   }
   const faucet = await pool.query<{ n: string }>("SELECT count(DISTINCT wallet) AS n FROM faucet_claims WHERE musdc OR sol");
   const sum = (k: "trades" | "volume" | "claims" | "paidOut") => markets.reduce((s, x) => s + x[k], 0);
@@ -114,6 +117,9 @@ async function compute(): Promise<Stats> {
       battles: markets.length, settled: markets.filter((x) => x.status === "resolved").length, live: markets.filter((x) => x.status === "open").length,
       trades: sum("trades"), wallets: allWallets.size, volume, feesEst: round(volume * FEE), claims: sum("claims"), paidOut: round(sum("paidOut")),
       faucetWallets: Number(faucet.rows[0]?.n ?? 0),
+      lpDeposited: round(markets.reduce((x, k) => x + k.lp.deposited, 0)),
+      lpReturned: round(markets.reduce((x, k) => x + k.lp.returned, 0)),
+      lpNetSettled: round(markets.filter((k) => k.lp.recovered).reduce((x, k) => x + k.lp.net, 0)),
     },
     markets: markets.reverse(),
   };

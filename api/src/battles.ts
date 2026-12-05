@@ -318,6 +318,34 @@ export async function setOutcome(marketId: string, outcome: "yes" | "no", reason
 }
 
 /** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
+/**
+ * Settled market → pull the LP's money back to the resolver wallet: claimLpResiduals (mints the LP's share of
+ * the pool) then claimWinnings (redeems the winning side for mUSDC). pm-AMM refuses withdrawLiquidity after
+ * resolution, so this is the post-settlement path. Done once per market; amounts are read from chain by /stats.
+ */
+async function recoverLp(m: MarketRow) {
+  const { client } = await resolverClient();
+  const pda = new PublicKey(m.market_pda);
+  const sigs: string[] = [];
+  let nothing = 0;
+  const steps: [string, () => Promise<string>][] = [
+    ["residuals", () => client.send.claimLpResiduals(pda)],
+    ["winnings", () => client.send.claimWinnings(pda)],
+  ];
+  for (const [what, call] of steps) {
+    try {
+      sigs.push(await withTimeout(call(), 60_000, `claim ${what}`));
+    } catch (e) {
+      const msg = String((e as Error).message);
+      // A program refusal means there is nothing to claim on that step; anything else (RPC, timeout) retries next tick.
+      if (!/custom program error|Simulation failed|AccountNotInitialized|could not find|insufficient/i.test(msg)) throw e;
+      nothing++;
+    }
+  }
+  await pool.query("UPDATE resolutions SET lp_recovered_at = now() WHERE market_id = $1", [m.id]);
+  console.log(`[battles] ${m.id} LP recovery: ${sigs.length ? sigs.join(", ") : "nothing left to claim"}${nothing ? ` (${nothing} step(s) had nothing)` : ""}`);
+}
+
 export async function tick() {
   const now = new Date();
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
@@ -353,6 +381,12 @@ export async function tick() {
     } catch (e) {
       console.warn(`[battles] tick failed for ${m.id}: ${(e as Error).message}`);
     }
+  }
+  // Settled markets whose liquidity hasn't been pulled back yet (a few per tick).
+  const { rows: settled } = await pool.query<MarketRow>(
+    "SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id WHERE m.status = 'resolved' AND r.lp_recovered_at IS NULL AND m.market_pda IS NOT NULL ORDER BY m.end_ts LIMIT 3");
+  for (const m of settled) {
+    try { await recoverLp(m); } catch (e) { console.warn(`[battles] LP recovery failed for ${m.id}: ${(e as Error).message}`); }
   }
 }
 
