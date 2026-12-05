@@ -478,14 +478,14 @@ async function propose(m: MarketRow, end: { hash: string; memoSig: string | null
   console.log(`[battles] ${m.id} ${reason ? `needs review (${reason})` : `proposed ${o.outcome}`} (a=${o.a}, b=${o.b})`);
 }
 
-/** Newest transaction on the market signed by the resolver after creation = the resolve (only it and the
- *  create are resolver-signed; users sign bets and claims). */
+/** The resolve on a market = the first resolver-signed transaction after the create (later resolver
+ *  transactions are LP recovery claims). Read at "confirmed" so a resolve from seconds ago is visible. */
 async function findResolveSig(pda: PublicKey): Promise<string | null> {
   const { kp } = await resolverClient();
-  const sigs = await withTimeout(connection.getSignaturesForAddress(pda, { limit: 1000 }), 20_000, "signatures");
-  const okSigs = sigs.filter((x) => !x.err);
-  for (const s of sigs.length < 1000 ? okSigs.slice(0, -1) : okSigs) { // the oldest one is the create
-    const tx = await withTimeout(connection.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0 }), 20_000, "transaction");
+  const sigs = await withTimeout(connection.getSignaturesForAddress(pda, { limit: 1000 }, "confirmed"), 20_000, "signatures");
+  const oldestFirst = sigs.filter((x) => !x.err).reverse().slice(1); // [0] is the create
+  for (const s of oldestFirst) {
+    const tx = await withTimeout(connection.getParsedTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }), 20_000, "transaction");
     if (tx?.transaction.message.accountKeys[0]?.pubkey.equals(kp.publicKey)) return s.signature;
   }
   return null;
@@ -631,6 +631,13 @@ async function tick() {
     } catch (e) {
       console.warn(`[battles] tick failed for ${m.id}: ${(e as Error).message}`);
     }
+  }
+  // Resolved group legs whose resolve signature wasn't visible yet when they were recorded (a few per tick).
+  const { rows: noSig } = await pool.query<{ id: string; market_pda: string }>(
+    "SELECT m.id, m.market_pda FROM markets m JOIN resolutions r ON r.market_id = m.id WHERE m.status = 'resolved' AND m.kind = 'group_leg' AND r.resolve_sig IS NULL ORDER BY m.end_ts DESC LIMIT 3");
+  for (const m of noSig) {
+    const sig = await findResolveSig(new PublicKey(m.market_pda)).catch(() => null);
+    if (sig) await pool.query("UPDATE resolutions SET resolve_sig = $2 WHERE market_id = $1 AND resolve_sig IS NULL", [m.id, sig]);
   }
   // Settled markets whose liquidity hasn't been pulled back yet (a few per tick).
   const { rows: settled } = await pool.query<MarketRow>(
