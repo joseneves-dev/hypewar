@@ -156,7 +156,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
     for (let attempt = 0; ; attempt++) {
       try { return await client.send.createMarket(input); } catch (e) {
         const msg = String((e as Error).message);
-        if (attempt >= 3 || !/failed to get info about account[sS]*429/.test(msg)) throw e;
+        if (attempt >= 3 || !/failed to get info about account[\s\S]*429/.test(msg)) throw e;
         await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
       }
     }
