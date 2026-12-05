@@ -30,7 +30,7 @@ Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, r
 - [ ] **Claude** — Video script + shot list (2–3 min)
 - [ ] **You** — Record the video (screen + voice), upload (YouTube unlisted / Loom)
 - [ ] **Claude** — Submission text (problem, solution, how pm-AMM is used, traction, roadmap)
-- [ ] **Claude** — Create battles that stay live through judging
+- [ ] **Claude** — Create battles that stay live through judging (battle #5 Jynxzi vs stableronaldo ends 12 Dec 01:07 UTC → on Mon create a 7-day one ending after 15 Dec)
 
 ## Tuesday 8 Dec (by 19:00)
 - [ ] **You** — Submit: repo, live site, video, description (main track + "Best use of pm-AMM" bounty)
