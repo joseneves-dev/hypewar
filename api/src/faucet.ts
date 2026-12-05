@@ -1,17 +1,17 @@
 // Devnet faucet for judges and testers: 1,000 mUSDC (pm-AMM faucet) + a little SOL
 // for fees from the resolver wallet.
 // Limits (stored in Postgres, so they survive restarts):
-//   - 1 claim per wallet per hour, 2 per IP per hour, FAUCET_DAILY_CAP claims per day overall
+//   - 1 claim per wallet per hour, 5 per IP per hour, FAUCET_DAILY_CAP claims per day overall
 //   - SOL is only sent while the resolver keeps more than RESOLVER_SOL_FLOOR SOL, because the
 //     resolver pays for memos and market settlement — the faucet must never starve it.
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { pool } from "./db.js";
 import { connection, faucetMusdc, loadFaucetPayer, withTimeout } from "./solana.js";
 
-const SOL_DRIP = 0.05 * LAMPORTS_PER_SOL;
+const SOL_DRIP = 0.02 * LAMPORTS_PER_SOL; // fees + a few token accounts (rent ~0.002 each); stretches the SOL budget for guest wallets
 const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 2) * LAMPORTS_PER_SOL;
 const DAILY_CAP = Number(process.env.FAUCET_DAILY_CAP ?? 200);
-const PER_IP_PER_HOUR = 2;
+const PER_IP_PER_HOUR = 5; // friends on one Wi-Fi / a demo room share an IP
 
 export type FaucetResult = { ok: true; musdc: boolean; sol: boolean; notes: string[] } | { ok: false; status: number; error: string };
 

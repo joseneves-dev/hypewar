@@ -5,7 +5,9 @@ import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { API_URL, USDC_MINT } from '../../hypewar/chain';
-import { IconCoins, IconWallet } from '../../hypewar/icons';
+import { IconBolt, IconCoins, IconWallet } from '../../hypewar/icons';
+import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
+import { exportGuestKey } from '../../hypewar/guestWallet';
 
 /** Fire after any action that changes balances (bets, claims, faucet). */
 export const refreshBalances = () => window.dispatchEvent(new Event('hw:balance'));
@@ -37,6 +39,7 @@ export function useMusdcBalance() {
 
 export function WalletBar() {
   const { publicKey, connected, connecting, disconnect, wallet } = useWallet();
+  const playNow = usePlayNow();
   const { setVisible } = useWalletModal();
   const balance = useMusdcBalance();
   const [busy, setBusy] = useState(false);
@@ -69,12 +72,18 @@ export function WalletBar() {
 
   if (!connected || !publicKey) {
     return (
-      <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => setVisible(true)} disabled={connecting} style={{ whiteSpace: 'nowrap' }}>
-        <IconWallet className="ax-btn__icon" />
-        <span className="ax-btn__label">{connecting ? 'Connecting…' : 'Connect wallet'}</span>
-      </button>
+      <span className="ax-cluster" style={{ gap: 6, flexWrap: 'nowrap' }}>
+        <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={playNow} disabled={connecting} style={{ whiteSpace: 'nowrap' }} title="Bet with free test money — no wallet app needed">
+          <IconBolt className="ax-btn__icon" />
+          <span className="ax-btn__label">{connecting ? 'Connecting…' : 'Play now'}</span>
+        </button>
+        <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setVisible(true)} disabled={connecting} aria-label="Connect a wallet (Phantom, Solflare)" title="Connect Phantom or Solflare (Devnet)">
+          <IconWallet className="ax-btn__icon" />
+        </button>
+      </span>
     );
   }
+  const guest = isGuest(wallet?.adapter.name);
 
   const addr = publicKey.toBase58();
   return (
@@ -96,7 +105,12 @@ export function WalletBar() {
               <span className="ax-btn__label">{busy ? 'Sending…' : 'Get test funds'}</span>
             </button>
             {msg && <p role="status" style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)' }}>{msg}</p>}
-            <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). MetaMask has no Solana Devnet yet — use Phantom or Solflare. Test tokens only.</p>
+            {guest ? (
+              <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
+                <b>Guest wallet</b> — a test key kept in this browser (devnet only; clearing site data loses it).{' '}
+                <button type="button" className="hw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => { const k = exportGuestKey(); if (k) navigator.clipboard?.writeText(k).then(() => setMsg('Key copied — Phantom/Solflare can import it (Devnet).')).catch(() => {}); }}>Copy key</button>
+              </p>
+            ) : <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). MetaMask has no Solana Devnet yet — use Phantom or Solflare. Test tokens only.</p>}
             <div className="ax-cluster" style={{ justifyContent: 'space-between' }}>
               <a href={`https://explorer.solana.com/address/${addr}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View on explorer</a>
               <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>

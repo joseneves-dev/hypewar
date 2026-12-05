@@ -1,17 +1,21 @@
 'use client';
 /* Solana connection + wallet context. Wallets (Phantom, Solflare, Backpack…) are
    discovered via Wallet Standard, so no wallet list is bundled. Devnet only. */
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react';
 import { WalletModalProvider } from '@solana/wallet-adapter-react-ui';
 import '@solana/wallet-adapter-react-ui/styles.css';
 import { RPC_URL } from '../../hypewar/chain';
+import { GuestWalletAdapter } from '../../hypewar/guestWallet';
+import { GuestAutoFund } from '../../hypewar/usePlayNow';
 
 export function SolanaProviders({ children }: { children: ReactNode }) {
+  // Wallet Standard wallets are discovered automatically; the guest wallet is our own (devnet test key).
+  const wallets = useMemo(() => [new GuestWalletAdapter()], []);
   return (
     <ConnectionProvider endpoint={RPC_URL} config={{ commitment: 'confirmed' }}>
-      <WalletProvider wallets={[]} autoConnect>
-        <WalletModalProvider>{children}</WalletModalProvider>
+      <WalletProvider wallets={wallets} autoConnect>
+        <WalletModalProvider><GuestAutoFund />{children}</WalletModalProvider>
       </WalletProvider>
     </ConnectionProvider>
   );

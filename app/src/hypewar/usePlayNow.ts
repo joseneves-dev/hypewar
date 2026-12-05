@@ -1,0 +1,51 @@
+'use client';
+/* "Play now": switch to the in-browser guest wallet (devnet test key) and fund it from the faucet. */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { getAssociatedTokenAddressSync } from '@solana/spl-token';
+import { API_URL, USDC_MINT } from './chain';
+import { GUEST_WALLET_NAME } from './guestWallet';
+
+export function usePlayNow() {
+  const { select, wallet, connected } = useWallet();
+  const [want, setWant] = useState(false);
+  useEffect(() => {
+    if (want && wallet?.adapter.name === GUEST_WALLET_NAME && !connected) {
+      // autoConnect normally connects a newly selected wallet; this is a fallback once the provider is listening.
+      const a = wallet.adapter;
+      setTimeout(() => { if (!a.connected) a.connect().catch(() => {}); }, 300);
+      setWant(false);
+    }
+  }, [want, wallet, connected]);
+  return useCallback(() => { setWant(true); select(GUEST_WALLET_NAME); }, [select]);
+}
+
+export const isGuest = (name?: string | null) => name === GUEST_WALLET_NAME;
+
+/**
+ * Mounted once (in the providers): when the guest wallet connects with no mUSDC, claim the faucet for it
+ * (1,000 test mUSDC + SOL for fees). Emits `hw:guest-funding` (detail: 'start' | 'done' | 'error').
+ */
+export function GuestAutoFund() {
+  const { connection } = useConnection();
+  const { publicKey, wallet, connected } = useWallet();
+  const tried = useRef(new Set<string>());
+  useEffect(() => {
+    if (!connected || !publicKey || !isGuest(wallet?.adapter.name)) return;
+    const key = publicKey.toBase58();
+    if (tried.current.has(key) || localStorage.getItem(`hypewar:guest-funded:${key}`)) return;
+    tried.current.add(key);
+    const say = (detail: string) => window.dispatchEvent(new CustomEvent('hw:guest-funding', { detail }));
+    (async () => {
+      const bal = await connection.getTokenAccountBalance(getAssociatedTokenAddressSync(USDC_MINT, publicKey)).then((r) => r.value.uiAmount ?? 0).catch(() => 0);
+      if (bal >= 1) { localStorage.setItem(`hypewar:guest-funded:${key}`, '1'); return; }
+      say('start');
+      const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: key }) }).catch(() => null);
+      if (r?.ok) {
+        localStorage.setItem(`hypewar:guest-funded:${key}`, '1');
+        setTimeout(() => { window.dispatchEvent(new Event('hw:balance')); say('done'); }, 1500);
+      } else say('error');
+    })();
+  }, [connected, publicKey, wallet, connection]);
+  return null;
+}

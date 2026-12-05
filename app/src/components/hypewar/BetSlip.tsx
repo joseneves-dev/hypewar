@@ -10,6 +10,7 @@ import type { Market, Side, Trade } from '../../hypewar/types';
 import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, usd } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
+import { usePlayNow } from '../../hypewar/usePlayNow';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
@@ -73,6 +74,13 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const { connection } = useConnection();
   const [funding, setFunding] = useState(false);
   const { setVisible } = useWalletModal();
+  const playNow = usePlayNow();
+  const [guestFunding, setGuestFunding] = useState<string | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; setGuestFunding(d); if (d === 'done') setError(null); if (d === 'error') setError('Couldn’t send test money automatically — try “Get test funds” in the wallet menu.'); };
+    window.addEventListener('hw:guest-funding', on);
+    return () => window.removeEventListener('hw:guest-funding', on);
+  }, []);
   const pmamm = usePmAmm();
   const balance = useMusdcBalance();
   const real = Boolean(chain?.address); // a real devnet market backs this battle
@@ -109,7 +117,9 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       setTimeout(() => finish(), 1100);
       return;
     }
-    if (!connected || !pmamm) return setVisible(true);
+    if (!connected) return playNow(); // guest wallet (test key) + auto faucet; Phantom/Solflare via the link below
+    if (!pmamm) return setVisible(true);
+    if (guestFunding === 'start') return setError('Getting your free test money — one moment…');
     if (short) return setError('Not enough mUSDC — tap “Get test funds” below.');
     setPhase('signing');
     const done = (sig: string, got: number) => {
@@ -289,11 +299,16 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             ) : phase === 'signing' ? (
               <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Confirm in wallet…</>
             ) : real && !connected ? (
-              <><IconWallet size={18} /> Connect wallet to bet</>
+              <><IconBolt size={18} /> Play now — bet with free test money</>
             ) : (
               <><IconBolt size={18} /> Lock it in — {usd(usdc, usdc % 1 ? 2 : 0)} on {outcomeLabel(m, side, true)}</>
             )}
           </button>
+          {open && real && !connected && (
+            <p className="hx-slip__disclaimer" style={{ textAlign: 'center' }}>No wallet app needed. Have Phantom or Solflare?{' '}
+              <button type="button" className="hw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => setVisible(true)}>Connect it (Devnet)</button></p>
+          )}
+          {guestFunding === 'start' && <p role="status" className="hx-slip__disclaimer">Getting your free test money (1,000 mUSDC)…</p>}
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
           {open && real && connected && balance !== null && (balance < 1 || short) && (
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>
