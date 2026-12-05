@@ -94,7 +94,7 @@ const LOGIN = /^[a-z0-9_]{3,25}$/;
 export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; metric?: unknown; minutes?: unknown; liquidity?: unknown }) {
   const a = String(o.a ?? "").toLowerCase().trim();
   const hasLine = o.line !== undefined && o.line !== null && o.line !== "";
-  const b = hasLine ? null : String(o.b ?? "").toLowerCase().trim();
+  const b = hasLine || o.metric === "goes_live" ? null : String(o.b ?? "").toLowerCase().trim();
   if (hasLine && o.b) throw new Error("give either b (battle) or line (over/under), not both");
   if (!LOGIN.test(a) || (b !== null && !LOGIN.test(b))) throw new Error("a (and b for a battle) must be Twitch logins (3–25 chars: a-z, 0-9, _)");
   if (a === b) throw new Error("a and b must be different channels");
