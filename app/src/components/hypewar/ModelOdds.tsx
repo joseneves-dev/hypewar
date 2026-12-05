@@ -17,7 +17,7 @@ const metricOf = (m: Market): ModelMetric => (/peak|viewers/i.test(m.metric) ? '
 export function useModelOdds(m: Market, now: number | null): number | null {
   return useMemo(() => {
     const ou = m.kind === 'over_under' && m.threshold !== undefined;
-    if ((!m.b && !ou && m.kind !== 'go_live') || m.status !== 'live') return null;
+    if ((!m.b && !ou && m.kind !== 'go_live' && m.kind !== 'group_leg') || m.status !== 'live') return null;
     if (m.real) return m.model?.p ?? null;
     if (ou) return null; // demo lines: no live model
     if (!m.series.length || now === null) return null;
@@ -53,7 +53,7 @@ export function ModelOdds({ m, now }: { m: Market; now: number | null }) {
           <span style={{ fontWeight: 700, color: 'var(--ax-text-strong)' }}>Model vs crowd</span>
           <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill" title="Win chance for the left side">{outcomeLabel(m, 'a')}</span>
         </div>
-        {row(m.b ? 'Model' : m.kind === 'go_live' ? 'Model · chance they go live' : 'Model · chance of Over', model, 'var(--ax-text-strong)')}
+        {row(m.b ? 'Model' : m.kind === 'go_live' ? 'Model · chance they go live' : m.kind === 'group_leg' ? 'Model · chance of the top peak' : 'Model · chance of Over', model, 'var(--ax-text-strong)')}
         {row('Crowd', crowd, 'var(--ax-text-muted)')}
         <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
           {big
@@ -63,7 +63,7 @@ export function ModelOdds({ m, now }: { m: Market; now: number | null }) {
         <p style={{ margin: 0, display: 'flex', gap: 6, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
           <IconInfo size={14} style={{ flex: 'none', marginTop: 1 }} />
           {m.b || !/peak|viewers/i.test(m.metric)
-            ? m.kind === 'go_live' ? <>Model = chance a channel that streams about once a day starts within the time left (1 − e^(−t/16 h)); 100% once live. A stated assumption, not fitted yet. Not advice.</> : <>Model = current lead{m.b ? '' : ' over the line'}, how much it usually moves, and time left (P = Φ(lead ÷ σ√t)). Not advice — just maths.</>
+            ? m.kind === 'group_leg' ? <>Model = the calibrated head-to-head odds against each other creator, combined (P ∝ ∏ p(beats j), normalised). Not advice — just maths.</> : m.kind === 'go_live' ? <>Model = chance a channel that streams about once a day starts within the time left (1 − e^(−t/16 h)); 100% once live. A stated assumption, not fitted yet. Not advice.</> : <>Model = current lead{m.b ? '' : ' over the line'}, how much it usually moves, and time left (P = Φ(lead ÷ σ√t)). Not advice — just maths.</>
             : <>Model = chance the peak <b>crosses the line</b> before the end, even if it is below it now: how far it is from the line, how much the count usually moves, and time left. Once crossed, Over is certain. Not advice — just maths.</>}
         </p>
       </div>

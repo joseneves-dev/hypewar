@@ -13,7 +13,7 @@ interface ApiSide { login: string; id: string; displayName: string; image: strin
 interface ApiSnapshot { side: 'a' | 'b'; value: string; taken_at: string; raw_path: string; sha256: string; memo_sig: string | null }
 interface ApiBattle {
   id: string; market_pda: string; title: string; metric: 'peak_viewers' | 'follower_gain' | 'goes_live';
-  kind?: string; rule?: { threshold?: number } | null;
+  kind?: string; rule?: { threshold?: number; group_pda?: string; leg?: number; legs?: string[]; names?: string[] } | null;
   side_a: ApiSide; side_b: ApiSide | null; start_ts: string; end_ts: string; status: string;
   outcome: 'yes' | 'no' | null; dispute_until: string | null; end_memo_sig: string | null; resolve_sig: string | null;
   override_reason: string | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
@@ -30,6 +30,7 @@ function toMarket(b: ApiBattle): Market {
   const snaps = b.snapshots ?? [];
   const line = b.kind === 'over_under' && typeof b.rule?.threshold === 'number' ? b.rule.threshold : undefined;
   const goLive = b.kind === 'go_live';
+  const grp = b.kind === 'group_leg' && b.rule?.group_pda ? { pda: b.rule.group_pda, leg: b.rule.leg ?? 0, logins: b.rule.legs ?? [], names: b.rule.names ?? [] } : undefined;
   const ou = line !== undefined || !b.side_b;
   const byTime = new Map<string, MetricPoint>();
   for (const s of snaps) {
@@ -63,10 +64,13 @@ function toMarket(b: ApiBattle): Market {
   const lineTxt = (line ?? 0).toLocaleString('en-US');
   return {
     id: `tw-${b.id}`,
-    kind: goLive ? 'go_live' : ou ? 'over_under' : 'live_battle',
+    kind: grp ? 'group_leg' : goLive ? 'go_live' : ou ? 'over_under' : 'live_battle',
+    group: grp,
     liveSince,
     title: b.title,
-    question: goLive
+    question: grp
+      ? `Will ${b.side_a.displayName} hit the highest peak live viewers of ${grp.names.filter((_, i) => i !== grp.leg).join(', ').replace(/, ([^,]*)$/, ' and $1')} before ${at}?`
+      : goLive
       ? `Will ${b.side_a.displayName} go live on Twitch before ${at}?`
       : ou
       ? b.metric === 'peak_viewers'

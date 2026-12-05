@@ -21,7 +21,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   const { id } = await params;
   const s = await getBattleSummary(id);
   const fmt = (x: number | null) => (x === null ? '—' : x.toLocaleString('en-US'));
-  const chip = !s ? '' : s.state === 'live' ? 'LIVE NOW' : s.state === 'upcoming' ? 'STARTS SOON' : s.state === 'settled' ? (s.goLive ? `SETTLED · ${(s.winner ?? '').toUpperCase()}` : `SETTLED · ${s.winner ?? ''} WON`) : 'SETTLING ON SOLANA';
+  const chip = !s ? '' : s.state === 'live' ? 'LIVE NOW' : s.state === 'upcoming' ? 'STARTS SOON' : s.state === 'settled' ? (s.goLive || s.groupOf ? `SETTLED · ${(s.winner ?? '').toUpperCase()}` : `SETTLED · ${s.winner ?? ''} WON`) : 'SETTLING ON SOLANA';
   const chipColor = s?.state === 'live' ? '#ef4444' : s?.state === 'settled' ? '#22c55e' : '#f59e0b';
 
   return new ImageResponse(
@@ -55,7 +55,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
             <Avatar src={s.a.image} color={VIOLET} />
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div style={{ display: 'flex', fontSize: 48, fontWeight: 800 }}>{s.a.displayName}</div>
-              <div style={{ display: 'flex', fontSize: 64, fontWeight: 900, color: PINK }}>{s.goLive ? 'Goes live?' : `Over ${fmt(s.line ?? null)}?`}</div>
+              <div style={{ display: 'flex', fontSize: 64, fontWeight: 900, color: PINK }}>{s.groupOf ? `Top peak of ${s.groupOf}?` : s.goLive ? 'Goes live?' : `Over ${fmt(s.line ?? null)}?`}</div>
               <div style={{ display: 'flex', fontSize: 34, color: '#cbd5e1' }}>{s.goLive ? (s.liveNow ? 'Live now' : 'Offline for now') : `${s.peak ? 'Peak so far' : 'Gained so far'}: ${fmt(s.scoreA)}`}</div>
             </div>
           </div>

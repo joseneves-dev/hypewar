@@ -31,6 +31,10 @@ the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · API: https
 - **Go-live:** *"Will X go live on Twitch before 23:00 UTC?"* — settled on Twitch's own stream start time
   (`started_at`), so a stream that starts just before the deadline counts even if it is first seen a minute later;
   decided as soon as the channel goes live; a NO with missing readings goes to review (a short stream could hide there).
+- **Who peaks highest:** 3–6 creators in one **pm-AMM group market** (`flows.createGroup`): one binary leg per
+  creator, the highest peak's leg resolves YES and the rest NO in a single `resolveGroup` cascade. pm-AMM opens every
+  leg at 1/N, so groups pair similar audiences; each leg shows a model price built from the calibrated head-to-head odds
+  (P(i tops) ∝ ∏ p(i beats j)). A tie, or a reading gap in a losing leg, goes to review.
 - **Real data only:** every battle on the site is a real Twitch battle with a real devnet market (no fictional numbers). The creator opt-in and self-serve creation screens are labelled previews.
 
 ## How odds, backing and settlement work

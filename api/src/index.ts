@@ -9,7 +9,7 @@ import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { EVIDENCE_DIR, createBattle, modelFor, setOutcome, startWorker, validateBattle, type Metric } from "./battles.js";
+import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setOutcome, validateGroup, startWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 import { knownMarkets, pricesFor } from "./prices.js";
 import { getStats } from "./stats.js";
@@ -207,6 +207,38 @@ app.post("/battles/:id/outcome", async (c) => {
   if (body.outcome !== "yes" && body.outcome !== "no") return c.json({ error: "outcome must be yes or no" }, 400);
   try {
     await setOutcome(c.req.param("id"), body.outcome, (body.reason ?? "admin decision").slice(0, 200));
+    return c.json({ ok: true, note: "resolves on-chain at the next worker tick" });
+  } catch (e) {
+    return c.json({ error: (e as Error).message }, 400);
+  }
+});
+
+/** Admin: "Who peaks highest" group (3–6 channels, one pm-AMM leg each). */
+app.post("/groups", async (c) => {
+  if (!isAdmin(c.req.header("x-admin-token"))) return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json().catch(() => ({}));
+  let input;
+  try { input = validateGroup(body); } catch (e) { return c.json({ error: (e as Error).message }, 400); }
+  if (creating) return c.json({ error: "another battle is being created — retry in a few seconds" }, 429);
+  creating = true;
+  try {
+    return c.json(await createGroup(input));
+  } catch (e) {
+    const msg = (e as Error).message;
+    console.warn(`[api] create group failed: ${msg}`);
+    return c.json({ error: `Could not create the group: ${msg.slice(0, 300)}` }, 400);
+  } finally {
+    creating = false;
+  }
+});
+
+/** Admin: winning leg of a group in review, or override during the dispute window. */
+app.post("/groups/:pda/winner", async (c) => {
+  if (!isAdmin(c.req.header("x-admin-token"))) return c.json({ error: "forbidden" }, 403);
+  const body = await c.req.json<{ leg?: number; reason?: string }>().catch(() => ({}) as { leg?: number; reason?: string });
+  if (!Number.isInteger(body.leg)) return c.json({ error: "leg must be an integer" }, 400);
+  try {
+    await setGroupWinner(c.req.param("pda"), body.leg!, (body.reason ?? "admin decision").slice(0, 200));
     return c.json({ ok: true, note: "resolves on-chain at the next worker tick" });
   } catch (e) {
     return c.json({ error: (e as Error).message }, 400);

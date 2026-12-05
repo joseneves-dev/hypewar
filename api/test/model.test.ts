@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fairProbability, goLiveProbability, normCdf, peakOverProbability, type ModelPoint } from "../src/model.ts";
+import { fairProbability, goLiveProbability, groupProbabilities, normCdf, peakOverProbability, type ModelPoint } from "../src/model.ts";
 
 const T0 = Date.UTC(2026, 11, 5, 20, 0);
 const at = (m: number) => T0 + m * 60_000;
@@ -109,4 +109,17 @@ test("go-live odds: grow with time left, 1 once live, 0 at the deadline", () => 
   assert.ok(goLiveProbability(6 * 3600, false) < goLiveProbability(24 * 3600, false));
   assert.equal(goLiveProbability(3600, true), 1);
   assert.equal(goLiveProbability(0, false), 0);
+});
+
+test("group odds: sum to 1, equal channels split evenly, two channels = head-to-head", () => {
+  const end = 3_600_000, now = 1_800_000;
+  const mk = (v: (k: number) => number) => Array.from({ length: 30 }, (_, k) => ({ t: k * 60_000, v: v(k) }));
+  const even = groupProbabilities([mk(() => 1000), mk(() => 1000), mk(() => 1000)], end, now);
+  assert.ok(Math.abs(even.reduce((s, x) => s + x, 0) - 1) < 1e-9);
+  for (const p of even) assert.ok(Math.abs(p - 1 / 3) < 1e-6);
+  const skew = groupProbabilities([mk((k) => 1000 + 30 * k), mk(() => 1000), mk(() => 900)], end, now);
+  assert.ok(skew[0] > skew[1] && skew[1] > skew[2]);
+  const two = groupProbabilities([mk((k) => 1000 + 10 * k), mk(() => 1100)], end, now);
+  const h2h = fairProbability(mk((k) => 1000 + 10 * k).map((p, i) => ({ t: p.t, a: p.v, b: 1100 })), "peak_viewers", end, now)!.p;
+  assert.ok(Math.abs(two[0] - h2h / (h2h + (1 - h2h))) < 1e-9);
 });

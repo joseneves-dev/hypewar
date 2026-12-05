@@ -28,7 +28,7 @@ const ctaFor = (m: Market) => (m.status === 'upcoming' ? 'Preview battle' : m.st
 
 type Filter = 'all' | 'live' | 'upcoming' | 'settled';
 type Rail = 'trending' | 'ending' | 'pots';
-type Kind = 'all' | 'battle' | 'line' | 'golive';
+type Kind = 'all' | 'battle' | 'line' | 'golive' | 'group';
 type Dur = 'any' | 'day' | 'week' | 'month';
 type Sort = 'ending' | 'pot' | 'newest';
 const PAGE = 12;
@@ -70,7 +70,7 @@ export function Battles() {
   // The arena lists every event — head-to-head and over/under — filtered by type, length, status and search.
   const needle = q.trim().toLowerCase();
   const base = useMemo(() => ALL.filter((m) =>
-    (kind === 'all' || (kind === 'battle' ? Boolean(m.b) : kind === 'golive' ? m.kind === 'go_live' : !m.b && m.kind !== 'go_live')) &&
+    (kind === 'all' || (kind === 'battle' ? Boolean(m.b) : kind === 'golive' ? m.kind === 'go_live' : kind === 'group' ? m.kind === 'group_leg' : !m.b && m.kind !== 'go_live' && m.kind !== 'group_leg')) &&
     (dur === 'any' || durOf(m) === dur) &&
     (!needle || [m.title, m.a.displayName, m.a.handle, m.b?.displayName ?? '', m.b?.handle ?? ''].some((x) => x.toLowerCase().includes(needle)))),
   [ALL, kind, dur, needle]);
@@ -95,7 +95,7 @@ export function Battles() {
     { id: 'upcoming', label: 'Upcoming', count: base.filter((m) => m.status === 'upcoming').length },
     { id: 'settled', label: 'Finished', count: base.filter(isFinished).length },
   ];
-  const kinds: [Kind, string][] = [['all', 'All types'], ['battle', 'Head-to-head'], ['line', 'Over / under'], ...(ALL.some((m) => m.kind === 'go_live') ? [['golive', 'Go-live'] as [Kind, string]] : [])];
+  const kinds: [Kind, string][] = [['all', 'All types'], ['battle', 'Head-to-head'], ['line', 'Over / under'], ...(ALL.some((m) => m.kind === 'go_live') ? [['golive', 'Go-live'] as [Kind, string]] : []), ...(ALL.some((m) => m.kind === 'group_leg') ? [['group', 'Top peak'] as [Kind, string]] : [])];
   const durs: [Dur, string][] = [['any', 'Any length'], ['day', '1 day'], ['week', '1 week'], ['month', '1 month']];
   const sorts: [Sort, string][] = [['ending', 'Ending soon'], ['pot', 'Biggest pot'], ['newest', 'Newest']];
   // Receipts: settled results first (newest), then what ends next.
@@ -374,7 +374,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
             <CreatorAvatar c={m.a} size={112} ring="platform" glow />
             <CreatorName c={m.a} align="center" />
             <span className="hw-hero__metric">
-              {m.kind === 'go_live' ? (m.liveSince ? <>Live now</> : <>Offline · goes live?</>) : <>{nowA !== null && <><b className="ax-num">{compact(nowA)}</b> now · </>}line <b className="ax-num">{compact(m.threshold ?? 0)}</b></>}
+              {m.kind === 'group_leg' ? <>Highest peak of {m.group?.names.length}?</> : m.kind === 'go_live' ? (m.liveSince ? <>Live now</> : <>Offline · goes live?</>) : <>{nowA !== null && <><b className="ax-num">{compact(nowA)}</b> now · </>}line <b className="ax-num">{compact(m.threshold ?? 0)}</b></>}
             </span>
           </div>
           {renderPick('b')}

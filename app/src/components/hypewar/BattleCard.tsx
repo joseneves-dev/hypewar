@@ -58,7 +58,12 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
               <CreatorAvatar c={m.a} size={av} ring="platform" glow={live} />
               <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                 <CreatorName c={m.a} />
-                {m.kind === 'go_live' ? (
+                {m.kind === 'group_leg' && m.group ? (
+                  <span className="hw-bcard__target">
+                    Top peak of <b className="ax-num">{m.group.names.length}</b>
+                    {last && <span className="hw-bcard__now"> · peak <b className="ax-num">{compact(scoreA)}</b></span>}
+                  </span>
+                ) : m.kind === 'go_live' ? (
                   <span className="hw-bcard__target">
                     {m.liveSince ? <>Live since <b className="ax-num">{new Date(m.liveSince).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b></> : <>Offline · deadline <b className="ax-num">{new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b></>}
                   </span>

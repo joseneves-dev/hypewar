@@ -47,6 +47,7 @@ export const KIND_LABEL: Record<Market['kind'], string> = {
   battle: 'Battle',
   live_battle: 'Head-to-head',
   go_live: 'Go-live',
+  group_leg: 'Who peaks highest',
   over_under: 'Over / under',
   milestone: 'Milestone',
 };

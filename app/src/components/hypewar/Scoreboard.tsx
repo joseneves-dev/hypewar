@@ -7,6 +7,8 @@
  * a projection at close.
  */
 import type { CSSProperties } from 'react';
+import Link from 'next/link';
+import { useRealBattles } from '../../hypewar/realBattles';
 import type { Market, Side } from '../../hypewar/types';
 import { KIND_LABEL, PLATFORM, compact, multiplier, pct, isPeak, scoreOf } from '../../hypewar/format';
 import { IconFlame, IconTrophy } from '../../hypewar/icons';
@@ -49,7 +51,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
 
       <H className="hx-arena__q">{m.question}</H>
 
-      {m.b ? <HeadToHead m={m} /> : m.kind === 'go_live' ? <GoLiveStatus m={m} /> : <VsLine m={m} last={scoreOf(m, 'a') ?? last?.a ?? 0} />}
+      {m.b ? <HeadToHead m={m} /> : m.kind === 'go_live' ? <GoLiveStatus m={m} /> : m.kind === 'group_leg' ? <GroupStandings m={m} /> : <VsLine m={m} last={scoreOf(m, 'a') ?? last?.a ?? 0} />}
 
       <div className="hx-arena__core">
         <div className={`hx-clock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={settled ? 'Battle closed' : `${m.status === 'upcoming' ? 'Starts in' : 'Ends in'} ${cells.map((c) => `${c.v} ${c.l}`).join(' ')}`}>
@@ -120,6 +122,38 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
         )}
         {leading && !m.winner && <span className="hx-lead"><IconFlame size={13} /> Leading</span>}
       </span>
+    </div>
+  );
+}
+
+/** Who peaks highest: every leg of the group — peak so far, model chance, link to bet on it. */
+function GroupStandings({ m }: { m: Market }) {
+  const all = useRealBattles(30_000);
+  const legs = all.filter((x) => x.group?.pda === m.group?.pda).sort((x, y) => (x.group?.leg ?? 0) - (y.group?.leg ?? 0));
+  const rows = legs.length ? legs : [m];
+  const peak = (x: Market) => scoreOf(x, 'a') ?? 0;
+  const top = Math.max(1, ...rows.map(peak));
+  return (
+    <div className="hx-group" style={{ display: 'grid', gap: 'var(--ax-space-2)', padding: 'var(--ax-space-3) 0' }}>
+      <span style={{ fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>One market per creator — the highest peak of the {rows.length} pays Yes, the others pay No. Each creator opened at 1/{rows.length}.</span>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead><tr style={{ color: 'var(--ax-text-subtle)', fontSize: 'var(--ax-text-xs)', textAlign: 'left' }}><th>Creator</th><th style={{ textAlign: 'right' }}>Peak so far</th><th style={{ textAlign: 'right' }}>Model</th><th /></tr></thead>
+        <tbody>
+          {rows.map((x) => (
+            <tr key={x.id} style={{ borderTop: '1px solid var(--ax-border-subtle)', fontWeight: x.id === m.id ? 800 : 500 }}>
+              <td style={{ padding: '8px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <CreatorAvatar c={x.a} size={28} ring="platform" />{x.a.displayName}{x.winner === 'a' && <IconTrophy size={14} />}
+              </td>
+              <td style={{ textAlign: 'right' }} className="ax-num">
+                {compact(peak(x))}
+                <span className="hw-progress" aria-hidden="true" style={{ display: 'block', marginLeft: 'auto', width: 90 }}><i style={{ width: `${(peak(x) / top) * 100}%` }} /></span>
+              </td>
+              <td style={{ textAlign: 'right' }} className="ax-num">{x.model ? pct(x.model.p) : '—'}</td>
+              <td style={{ textAlign: 'right' }}>{x.id === m.id ? <span style={{ color: 'var(--ax-text-subtle)' }}>this market</span> : <Link href={`/battles/${x.id}`}>Bet on {x.a.displayName}</Link>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

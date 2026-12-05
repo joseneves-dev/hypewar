@@ -21,8 +21,8 @@ Owner: **Claude** = I do it · **You** = needs you (wallet, accounts, posting, r
 
 - [x] **Claude** — 100 events (50 head-to-head, 50 over/under; 1 day / 1 week / 1 month) + home filters for them
 - [ ] **You** — Top up the resolver's devnet SOL at https://faucet.solana.com → `4a1NxgG8Vb6yP4btX7VvaXBRVz16Yw6vqycuWyYWor78` (≈1.2 SOL left; "Play now" stops sending SOL below 0.75)
-- [ ] **Claude** — Over/under odds calibrated on real viewer data
-- [ ] **Claude** — New bet types: "Who peaks highest" (multi-outcome) and "Go-live deadline"
+- [x] **Claude** — Over/under + head-to-head odds calibrated on real viewer data (`npm run model:backtest`)
+- [x] **Claude** — New bet types: Go-live deadline + Who peaks highest (pm-AMM group market)
 
 ## Sunday 6 Dec
 - [x] **Claude** — Tests for the odds model + settlement rules (peak, follower gain, over/under, ties, crossing)

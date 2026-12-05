@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { END_GRACE_MS, classifyTx, decideOutcome, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
+import { END_GRACE_MS, classifyTx, decideGroup, decideOutcome, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
 
 const T0 = Date.UTC(2026, 11, 5, 20, 0);
 const min = (n: number) => new Date(T0 + n * 60_000);
@@ -153,4 +153,27 @@ test("go-live: went live during a gap is still YES (started_at is before the dea
   const r = decideOutcome(goLive, rows, 10 * 60_000);
   assert.equal(r.outcome, "yes");
   assert.equal(r.flagged, false);
+});
+
+// ── Who peaks highest
+const grp = { start_ts: new Date("2026-12-05T20:00:00Z"), end_ts: new Date("2026-12-05T21:00:00Z") };
+const legRows = (vals: number[], gapAt = -1) => vals.flatMap((v, i) => (i === gapAt ? [] : [{ side: "a" as const, value: v, taken_at: new Date(grp.start_ts.getTime() + (i + 1) * 5 * 60_000) }]));
+test("group: the single highest peak wins", () => {
+  const r = decideGroup(grp, [legRows([10, 50, 20]), legRows([30, 40, 45]), legRows([5, 5, 60])], 15 * 60_000);
+  assert.deepEqual(r.peaks, [50, 45, 60]);
+  assert.equal(r.winner, 2);
+  assert.equal(r.reason, null);
+});
+test("group: a tie at the top goes to review", () => {
+  const r = decideGroup(grp, [legRows([60]), legRows([60]), legRows([10])], 15 * 60_000);
+  assert.equal(r.winner, null);
+  assert.equal(r.reason, "tie at the top");
+});
+test("group: a gap in a losing leg goes to review, a gap in the winner does not", () => {
+  const twelve = Array.from({ length: 12 }, (_, i) => i);
+  const loserGap = decideGroup(grp, [legRows(twelve.map(() => 100)), legRows(twelve.map(() => 50), -1).filter((_, i) => i < 2 || i > 6)], 15 * 60_000);
+  assert.match(String(loserGap.reason), /gap .* leg 2/);
+  const winnerGap = decideGroup(grp, [legRows(twelve.map(() => 100)).filter((_, i) => i < 2 || i > 6), legRows(twelve.map(() => 50))], 15 * 60_000);
+  assert.equal(winnerGap.winner, 0);
+  assert.equal(winnerGap.reason, null);
 });

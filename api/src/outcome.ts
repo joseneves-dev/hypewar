@@ -82,6 +82,31 @@ export function decideGoLive(m: OutcomeMarket, rows: Reading[], maxGapMs: number
   return { a: wentLive ? 1 : 0, b: 0, outcome: (wentLive ? "yes" : "no") as "yes" | "no", flagged: !rows.length || gappy, first, last: first, gappy, gapMin: Math.round(gapMin) };
 }
 
+/**
+ * "Who peaks highest": every leg's peak (side a readings) inside the window; the unique highest wins.
+ * Review when there is no data, a tie at the top, or a gap in a LOSING leg's readings (a gap could hide a
+ * higher peak there; a gap in the winner's readings can only hide a higher peak for the winner).
+ */
+export function decideGroup(m: { start_ts: Date; end_ts: Date }, legs: Reading[][], maxGapMs: number) {
+  const cutoff = m.end_ts.getTime() + END_GRACE_MS;
+  const info = legs.map((rows) => {
+    const r = rows.filter((x) => x.side === "a" && x.taken_at.getTime() <= cutoff).sort((x, y) => x.taken_at.getTime() - y.taken_at.getTime());
+    const ts = [m.start_ts.getTime(), ...r.map((x) => x.taken_at.getTime())];
+    let gap = 0;
+    for (let i = 1; i < ts.length; i++) gap = Math.max(gap, ts[i] - ts[i - 1]);
+    return { peak: r.length ? Math.max(...r.map((x) => Number(x.value))) : null, gapMin: Math.round(gap / 60_000), gappy: gap > maxGapMs };
+  });
+  const peaks = info.map((x) => x.peak);
+  const top = Math.max(...peaks.map((p) => p ?? -1));
+  const atTop = peaks.flatMap((p, i) => (p === top ? [i] : []));
+  const winner = atTop.length === 1 && top >= 0 ? atTop[0] : null;
+  const missing = peaks.some((p) => p === null);
+  const gappyLoser = info.findIndex((x, i) => x.gappy && i !== winner);
+  const reason = missing ? "missing data" : winner === null ? "tie at the top"
+    : gappyLoser >= 0 ? `data gap of ${info[gappyLoser].gapMin} min in leg ${gappyLoser + 1} (its peak may have been missed)` : null;
+  return { peaks, winner, reason };
+}
+
 /** /stats: what a user transaction on a market was, from the signer's mUSDC change. */
 export function classifyTx(d: number, blockTimeSec: number, tradingEndMs: number): "bet" | "sale" | "claim" | "none" {
   if (d < -1e-6) return "bet";

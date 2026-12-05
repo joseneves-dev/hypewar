@@ -69,6 +69,26 @@ export function goLiveProbability(tLeftSec: number, liveBeforeDeadline: boolean)
   return Math.min(0.98, Math.max(0.02, 1 - Math.exp(-tLeftSec / (16 * 3600))));
 }
 
+/**
+ * "Who peaks highest" across N channels, built from the calibrated head-to-head model: p(i beats j) for every
+ * pair (readings matched by minute), then P(i is highest) ∝ ∏ p(i beats j), normalised. For two channels this
+ * is exactly the head-to-head price.
+ */
+export function groupProbabilities(series: { t: number; v: number }[][], endMs: number, nowMs = Date.now()): number[] {
+  const n = series.length;
+  if (n < 2) return series.map(() => 1);
+  const byMin = series.map((s) => new Map(s.map((p) => [Math.round(p.t / 60_000), p.v])));
+  const pair = (i: number, j: number) => {
+    const pts: ModelPoint[] = [];
+    for (const [k, a] of byMin[i]) { const b = byMin[j].get(k); if (b !== undefined) pts.push({ t: k * 60_000, a, b }); }
+    const p = pts.length ? fairProbability(pts, "peak_viewers", endMs, nowMs)?.p : undefined;
+    return Math.min(0.995, Math.max(0.005, p ?? 0.5));
+  };
+  const score = series.map((_, i) => series.reduce((s, __, j) => (j === i ? s : s * pair(i, j)), 1));
+  const total = score.reduce((s, x) => s + x, 0);
+  return score.map((x) => x / total);
+}
+
 /** Prior volatility (per √s) when there isn't enough data: ~4%/√min of the audience for viewers (best log-loss
  *  for opening odds in a backtest of 2,041 one-hour and 750 two-hour head-to-heads built from our readings). */
 function priorSigma(metric: ModelMetric, scale: number): number {

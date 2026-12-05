@@ -9,8 +9,8 @@ import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
-import { fairProbability, type ModelPoint, goLiveProbability } from "./model.js";
-import { END_GRACE_MS, TRADING_SHARE, decideOutcome, lineOf, tradingEndOf } from "./outcome.js";
+import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
+import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, lineOf, tradingEndOf } from "./outcome.js";
 export { lineOf, tradingEndOf };
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
@@ -20,7 +20,7 @@ const DISPUTE_MINUTES = Number(process.env.DISPUTE_MINUTES ?? 60);
 export interface SideInfo { login: string; id: string; displayName: string; image: string }
 interface MarketRow {
   id: string; market_pda: string; kind: string; metric: Metric; side_a: SideInfo; side_b: SideInfo | null;
-  rule: { type: string; threshold?: number }; start_ts: Date; end_ts: Date; status: string;
+  rule: { type: string; threshold?: number; group_pda?: string; leg?: number; legs?: string[] }; start_ts: Date; end_ts: Date; status: string;
 }
 
 /** Only one worker across all API instances: a Postgres advisory lock guards each tick (and admin overrides). */
@@ -66,7 +66,20 @@ export async function seedPriceBps(metric: Metric, loginA: string, loginB: strin
 }
 
 /** Live model odds for a battle from its snapshots (null before the first reading). */
-export async function modelFor(m: { id: string; metric: Metric; end_ts: Date; kind?: string; rule?: { threshold?: number } | null }) {
+export async function modelFor(m: { id: string; metric: Metric; end_ts: Date; kind?: string; rule?: { threshold?: number; group_pda?: string; leg?: number } | null }) {
+  if (m.kind === "group_leg" && m.rule?.group_pda) {
+    const { rows } = await pool.query<{ id: string; leg: number; value: string; taken_at: Date }>(
+      `SELECT m.id, (m.rule->>'leg')::int AS leg, s.value, s.taken_at FROM markets m JOIN snapshots s ON s.market_id = m.id
+       WHERE m.kind = 'group_leg' AND m.rule->>'group_pda' = $1 AND s.side = 'a' AND s.taken_at <= $2 ORDER BY s.taken_at`,
+      [m.rule.group_pda, new Date(m.end_ts.getTime() + END_GRACE_MS)]);
+    const n = Math.max(...rows.map((r) => r.leg), m.rule.leg ?? 0) + 1;
+    const series = Array.from({ length: n }, (_, i) => rows.filter((r) => r.leg === i).map((r) => ({ t: r.taken_at.getTime(), v: Number(r.value) })));
+    const ps = groupProbabilities(series, m.end_ts.getTime(), Date.now());
+    const peak = (i: number) => Math.max(0, ...series[i].map((p) => p.v));
+    const me = m.rule.leg ?? 0;
+    const others = series.map((_, i) => i).filter((i) => i !== me);
+    return { p: ps[me], lead: peak(me) - Math.max(0, ...others.map(peak)), expectedLead: 0, sigma: 0, tLeftSec: Math.max(0, (m.end_ts.getTime() - Date.now()) / 1000), points: rows.length };
+  }
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
     [m.id, new Date(m.end_ts.getTime() + 120_000)]);
@@ -178,6 +191,166 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
     console.warn(`[battles] ${id}: ${warning}`);
   }
   return { id, pda, title, end, kind: goLive ? "go_live" : ou ? "over_under" : "live_battle", line: opts.line ?? null, ...(warning ? { warning } : {}) };
+}
+
+/**
+ * "Who peaks highest": a pm-AMM group market, one binary leg per channel ("Will X hit the highest peak?").
+ * pm-AMM opens every leg at 1/N (enforced on attach), so pick channels with similar audiences; the model price
+ * shown next to each leg (groupProbabilities) is the time-aware fair value the crowd trades toward.
+ */
+export function validateGroup(o: { logins?: unknown; minutes?: unknown; liquidity?: unknown }) {
+  const logins = Array.isArray(o.logins) ? o.logins.map((x) => String(x).toLowerCase().trim()) : [];
+  if (logins.length < 3 || logins.length > 6 || new Set(logins).size !== logins.length || !logins.every((l) => LOGIN.test(l)))
+    throw new Error("logins: 3–6 different Twitch logins");
+  const minutes = Number(o.minutes);
+  if (!Number.isFinite(minutes) || minutes < MIN_MINUTES || minutes > MAX_MINUTES) throw new Error(`minutes must be ${MIN_MINUTES}–${MAX_MINUTES}`);
+  const liquidity = o.liquidity === undefined ? 15 : Number(o.liquidity);
+  if (!Number.isFinite(liquidity) || liquidity < 5 || liquidity > 50) throw new Error("liquidity (per leg) must be 5–50 mUSDC");
+  return { logins, minutes, liquidity };
+}
+
+export async function createGroup(input: { logins: string[]; minutes: number; liquidity: number }) {
+  const o = validateGroup(input);
+  const users = (await getUsers(o.logins)).body.data;
+  const us = o.logins.map((l) => users.find((u) => u.login === l));
+  const missing = o.logins.find((_, i) => !us[i]);
+  if (missing) throw new Error(`Twitch channel not found: ${missing}`);
+  const { client } = await resolverClient();
+  const battleSecs = Math.round(o.minutes * 60);
+  const start = new Date();
+  const res = await client.flows.createGroup({
+    name: `HW top peak ${o.logins.length}`,
+    legNames: us.map((u) => u!.display_name.slice(0, 32)),
+    durationSecs: Math.max(300, Math.round(battleSecs * TRADING_SHARE)),
+    budgetPerLegUsdc: o.liquidity,
+  });
+  const end = new Date(start.getTime() + battleSecs * 1000);
+  const names = us.map((u) => u!.display_name);
+  const ids: string[] = [];
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    for (let i = 0; i < us.length; i++) {
+      const u = us[i]!;
+      const pda = client.marketPda(res.legMarketIds[i]).toBase58();
+      const r = await db.query<{ id: string }>(
+        `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status)
+         VALUES ($1, 'group_leg', $2, 'twitch', 'peak_viewers', $3, NULL, $4, $5, $6, false, 'open') RETURNING id`,
+        [pda, `${u.display_name} peaks highest`, { login: u.login, id: u.id, displayName: u.display_name, image: u.profile_image_url },
+          { type: "group", group_pda: res.groupPda, leg: i, legs: o.logins, names }, start, end]);
+      ids.push(r.rows[0].id);
+    }
+    await db.query("COMMIT");
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw new Error(`group ${res.groupPda} is on-chain but was not saved: ${(e as Error).message}`);
+  } finally {
+    db.release();
+  }
+  for (const id of ids) await snapshotMarket(id, { memo: "start" }).catch((e) => console.warn(`[battles] ${id}: start snapshot failed: ${(e as Error).message}`));
+  return { groupPda: res.groupPda, ids, end };
+}
+
+async function groupLegs(groupPda: string) {
+  const { rows } = await pool.query<MarketRow>(
+    "SELECT * FROM markets WHERE kind = 'group_leg' AND rule->>'group_pda' = $1 ORDER BY (rule->>'leg')::int", [groupPda]);
+  return rows;
+}
+
+/** End of a group: end snapshot for every leg, then one decision for all legs (winner YES, others NO). */
+async function proposeGroup(groupPda: string, now: Date) {
+  const legs = await groupLegs(groupPda);
+  const open = legs.filter((l) => l.status === "open");
+  if (!open.length) return;
+  const late = now.getTime() > legs[0].end_ts.getTime() + END_GRACE_MS;
+  let end: { hash: string; memoSig: string | null } = { hash: "unavailable", memoSig: null };
+  for (const l of open) {
+    try { end = await snapshotMarket(l.id, { memo: "end" }); } catch (e) {
+      if (!late) throw e;
+      console.warn(`[battles] group leg ${l.id} end snapshot failed after grace: ${(e as Error).message}`);
+    }
+  }
+  const { rows } = await pool.query<{ market_id: string; side: "a" | "b"; value: string; taken_at: Date }>(
+    "SELECT market_id, side, value, taken_at FROM snapshots WHERE market_id = ANY($1::bigint[]) ORDER BY taken_at", [legs.map((l) => l.id)]);
+  const d = decideGroup(legs[0], legs.map((l) => rows.filter((r) => String(r.market_id) === String(l.id))), maxGapFor(legs[0]));
+  const reason = late ? "end snapshot taken late (API was down at end time)" : d.reason;
+  const disputeUntil = new Date(Math.max(Date.now() + DISPUTE_MINUTES * 60_000, tradingEndOf(legs[0]) + 5_000));
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    for (let i = 0; i < legs.length; i++) {
+      await db.query(
+        `INSERT INTO resolutions (market_id, value_a_start, value_a_end, value_b_start, value_b_end, outcome, evidence_sha256, memo_sig, dispute_until, override_reason)
+         VALUES ($1,$2,$3,NULL,NULL,$4,$5,$6,$7,$8) ON CONFLICT (market_id) DO NOTHING`,
+        [legs[i].id, null, d.peaks[i], d.winner === i ? "yes" : "no", end.hash, end.memoSig, disputeUntil, reason]);
+      await db.query("UPDATE markets SET status = $2 WHERE id = $1 AND status = 'open'", [legs[i].id, reason ? "review" : "proposed"]);
+    }
+    await db.query("COMMIT");
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw e;
+  } finally {
+    db.release();
+  }
+  console.log(`[battles] group ${groupPda} ${reason ? `needs review (${reason}): POST /groups/${groupPda}/winner {"leg":n}` : `proposed leg ${d.winner}`} peaks=${d.peaks.join(",")}`);
+}
+
+/** Resolve the group on pm-AMM (header + every leg) — idempotent: finishes a half-done resolve, or records it. */
+async function resolveGroupOnChain(groupPda: string) {
+  const legs = await groupLegs(groupPda);
+  const { rows: res } = await pool.query<{ market_id: string; outcome: string }>("SELECT market_id, outcome FROM resolutions WHERE market_id = ANY($1::bigint[])", [legs.map((l) => l.id)]);
+  const winners = legs.flatMap((l, i) => (res.find((r) => String(r.market_id) === String(l.id))?.outcome === "yes" ? [i] : []));
+  if (winners.length !== 1) { console.warn(`[battles] group ${groupPda}: ${winners.length} legs marked as winner — needs POST /groups/${groupPda}/winner`); return; }
+  const { client } = await resolverClient();
+  const group = new PublicKey(groupPda);
+  const pdas = legs.map((l) => new PublicKey(l.market_pda));
+  const onchain = await withTimeout(client.fetchGroup(group), 20_000, "fetch group");
+  let winning = winners[0];
+  if (!onchain?.resolved) {
+    await withTimeout(client.flows.resolveGroup({ group, legMarkets: pdas, winningLeg: winning }), 120_000, "resolve group");
+  } else {
+    winning = onchain.winningLeg;
+    // Header landed earlier but a leg chunk may not have: resolve the stragglers.
+    for (let i = 0; i < pdas.length; i++) {
+      const mk = await withTimeout(client.fetchMarket(pdas[i]), 20_000, "fetch leg");
+      if (mk && !mk.resolved) await client.sendIxs([await client.ix.resolveGroupLeg({ group, market: pdas[i], legIndex: i })]);
+    }
+  }
+  for (let i = 0; i < legs.length; i++) {
+    const sig = await findResolveSig(pdas[i]).catch(() => null);
+    await pool.query(
+      `UPDATE resolutions SET outcome = $2, resolve_sig = COALESCE($3, resolve_sig), finalized_at = now(),
+         override_reason = CASE WHEN outcome <> $2 THEN COALESCE(override_reason, 'on-chain result differs from proposal') ELSE override_reason END
+       WHERE market_id = $1`, [legs[i].id, i === winning ? "yes" : "no", sig]);
+    await pool.query("UPDATE markets SET status = 'resolved' WHERE id = $1", [legs[i].id]);
+  }
+  console.log(`[battles] group ${groupPda} resolved on-chain: leg ${winning} (${legs[winning]?.side_a.login})`);
+}
+
+/** Admin: pick the winning leg of a group in review (tie / gap), or override during the dispute window. */
+export async function setGroupWinner(groupPda: string, leg: number, reason: string) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    await db.query("SET LOCAL lock_timeout = '15s'");
+    await db.query("SELECT pg_advisory_xact_lock($1)", [LOCK_ID]);
+    const { rows } = await db.query<{ id: string; leg: number; status: string }>(
+      "SELECT id, (rule->>'leg')::int AS leg, status FROM markets WHERE kind = 'group_leg' AND rule->>'group_pda' = $1", [groupPda]);
+    if (!rows.length) throw new Error("group not found");
+    if (!rows.some((r) => r.leg === leg)) throw new Error("leg out of range");
+    if (!rows.every((r) => r.status === "review" || r.status === "proposed")) throw new Error("group is not awaiting a result");
+    for (const r of rows) {
+      await db.query("UPDATE resolutions SET outcome = $2, override_reason = $3, dispute_until = now() WHERE market_id = $1 AND finalized_at IS NULL",
+        [r.id, r.leg === leg ? "yes" : "no", reason]);
+      await db.query("UPDATE markets SET status = 'proposed' WHERE id = $1", [r.id]);
+    }
+    await db.query("COMMIT");
+  } catch (e) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    db.release();
+  }
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
@@ -346,9 +519,9 @@ export async function setOutcome(marketId: string, outcome: "yes" | "no", reason
     await db.query("SELECT pg_advisory_xact_lock($1)", [LOCK_ID]);
     const r = await db.query(
       `UPDATE resolutions r SET outcome = $2, override_reason = $3, dispute_until = now()
-       FROM markets m WHERE m.id = r.market_id AND r.market_id = $1 AND r.finalized_at IS NULL AND m.status IN ('review','proposed')`,
+       FROM markets m WHERE m.id = r.market_id AND r.market_id = $1 AND r.finalized_at IS NULL AND m.status IN ('review','proposed') AND m.kind <> 'group_leg'`,
       [marketId, outcome, reason]);
-    if (!r.rowCount) throw new Error("battle is not awaiting a result (not in review/dispute, or already settled)");
+    if (!r.rowCount) throw new Error("battle is not awaiting a result (not in review/dispute, already settled, or a group leg — use POST /groups/:pda/winner)");
     await db.query("UPDATE markets SET status = 'proposed' WHERE id = $1", [marketId]);
     await db.query("COMMIT");
   } catch (e) {
@@ -394,7 +567,24 @@ export async function tick() {
   const { rows: lastRows } = await pool.query<{ market_id: string; last: Date }>(
     "SELECT market_id, max(taken_at) AS last FROM snapshots WHERE market_id = ANY($1::bigint[]) GROUP BY market_id", [rows.map((r) => r.id)]);
   const lastSnap = new Map(lastRows.map((r) => [String(r.market_id), r.last.getTime()]));
+  const groupsDone = new Set<string>(); // one decision / resolve per group per tick
   for (const m of rows) {
+    const g = m.kind === "group_leg" ? m.rule.group_pda : undefined;
+    if (g && m.status !== "open" || g && now >= m.end_ts) {
+      if (groupsDone.has(g!)) continue;
+      groupsDone.add(g!);
+      try {
+        if (m.status === "review") { console.warn(`[battles] group ${g} needs an admin decision: POST /groups/${g}/winner {"leg":n}`); continue; }
+        if (m.status === "open") await proposeGroup(g!, now);
+        else if (m.status === "proposed") {
+          const { rows: rr } = await pool.query<{ dispute_until: Date }>("SELECT dispute_until FROM resolutions WHERE market_id = $1", [m.id]);
+          if (rr[0] && now >= rr[0].dispute_until) await resolveGroupOnChain(g!);
+        }
+      } catch (e) {
+        console.warn(`[battles] group tick failed for ${g}: ${(e as Error).message}`);
+      }
+      continue;
+    }
     if (m.status === "review") {
       console.warn(`[battles] battle ${m.id} needs an admin decision: POST /battles/${m.id}/outcome {"outcome":"yes"|"no"}`);
       continue;

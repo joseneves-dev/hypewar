@@ -1,7 +1,7 @@
 /* Hypewar domain types — shared by screens and (later) the API client. */
 
 export type Platform = 'twitch' | 'youtube' | 'instagram' | 'tiktok';
-export type MarketKind = 'battle' | 'live_battle' | 'over_under' | 'milestone' | 'go_live';
+export type MarketKind = 'battle' | 'live_battle' | 'over_under' | 'milestone' | 'go_live' | 'group_leg';
 export type MarketStatus = 'upcoming' | 'live' | 'disputing' | 'review' | 'settled' | 'refunded';
 export type Side = 'a' | 'b';
 
@@ -41,6 +41,7 @@ export interface Market {
   a: Creator; // YES side
   b?: Creator; // NO side (battles only)
   threshold?: number; // over/under, milestone
+  group?: { pda: string; leg: number; logins: string[]; names: string[] }; // "who peaks highest" leg
   liveSince?: number; // go-live: start of the stream seen before the deadline (ms)
   startTs: number;
   endTs: number;
