@@ -39,6 +39,8 @@ const RATE_PER_MIN = Number(process.env.RATE_PER_MIN ?? 240);
 const hits = new Map<string, { n: number; reset: number }>();
 setInterval(() => { const now = Date.now(); for (const [k, v] of hits) if (v.reset < now) hits.delete(k); }, 60_000).unref();
 const ORIGINS = (process.env.CORS_ORIGINS ?? "http://localhost:3000").split(",").map((o) => o.trim()).filter(Boolean);
+// CORS first, so 429s also carry CORS headers (the browser shows "slow down", not a CORS error).
+app.use("*", cors({ origin: (o) => (ORIGINS.includes(o) ? o : null), allowHeaders: ["content-type", "x-admin-token"] }));
 app.use("*", async (c, next) => {
   if (c.req.path === "/health") return next(); // platform healthcheck
   const ip = clientIp(c) ?? "unknown";
@@ -51,7 +53,6 @@ app.use("*", async (c, next) => {
   }
   return next();
 });
-app.use("*", cors({ origin: (o) => (ORIGINS.includes(o) ? o : null), allowHeaders: ["content-type", "x-admin-token"] }));
 
 // Never leak internals (SQL, RPC, upstream bodies) to clients.
 app.onError((e, c) => {
@@ -131,19 +132,33 @@ app.get("/prices", async (c) => {
   return c.json(await pricesFor(addrs));
 });
 
-/** Live Twitch channels right now — to pick battle opponents. */
-let liveCache: { key: string; at: number; data: unknown } | null = null;
+/** Live Twitch channels right now — to pick battle opponents.
+ *  Protects the Twitch quota the worker depends on: always fetches the top 100 per language (so `first` never
+ *  causes a new upstream call), caches each language 60 s, and allows at most LIVE_UPSTREAM_PER_MIN upstream
+ *  calls a minute in total (otherwise serves the stale copy or 503). */
+type LiveRow = { login: string; name: string; viewers: number; game: string; since: string };
+const liveCache = new Map<string, { at: number; data: LiveRow[] }>();
+const LIVE_UPSTREAM_PER_MIN = 6;
+let liveCalls: number[] = [];
 app.get("/twitch/live", async (c) => {
   const first = Math.min(100, Math.max(1, Math.floor(Number(c.req.query("first") ?? 20)) || 20));
   const lang = c.req.query("language");
   const language = lang && /^[a-z]{2}$/.test(lang) ? lang : undefined;
-  const key = first + ":" + (language ?? "");
-  // Cached 60 s so this public endpoint can't burn the Twitch rate limit the worker depends on.
-  if (liveCache && liveCache.key === key && Date.now() - liveCache.at < 60_000) return c.json(liveCache.data);
-  const r = await getTopStreams(first, language);
+  const key = language ?? "";
+  const cached = liveCache.get(key);
+  if (cached && Date.now() - cached.at < 60_000) return c.json(cached.data.slice(0, first));
+  liveCalls = liveCalls.filter((t) => Date.now() - t < 60_000);
+  if (liveCalls.length >= LIVE_UPSTREAM_PER_MIN) {
+    if (cached) return c.json(cached.data.slice(0, first));
+    c.header("retry-after", "30");
+    return c.json({ error: "busy — retry shortly" }, 503);
+  }
+  liveCalls.push(Date.now());
+  const r = await getTopStreams(100, language);
   const data = r.body.data.map((s) => ({ login: s.user_login, name: s.user_name, viewers: s.viewer_count, game: s.game_name, since: s.started_at }));
-  liveCache = { key, at: Date.now(), data };
-  return c.json(data);
+  if (liveCache.size >= 30 && !liveCache.has(key)) liveCache.delete(liveCache.keys().next().value!);
+  liveCache.set(key, { at: Date.now(), data });
+  return c.json(data.slice(0, first));
 });
 
 /** Admin: create a real battle. Header `x-admin-token` must match ADMIN_TOKEN. */

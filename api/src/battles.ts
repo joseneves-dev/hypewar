@@ -7,7 +7,7 @@ import path from "node:path";
 import { PublicKey, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
-import { connection, resolverClient } from "./solana.js";
+import { connection, resolverClient, withTimeout } from "./solana.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
 import { fairProbability, type ModelPoint } from "./model.js";
 
@@ -33,7 +33,8 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export async function postMemo(text: string): Promise<string> {
   const { kp } = await resolverClient();
   const tx = new Transaction().add(createMemoInstruction(text, [kp.publicKey]));
-  return sendAndConfirmTransaction(connection, tx, [kp], { commitment: "confirmed" });
+  // Capped so a hung RPC can't stall the worker (a late-landing memo is harmless: callers treat failure as "no memo").
+  return withTimeout(sendAndConfirmTransaction(connection, tx, [kp], { commitment: "confirmed" }), 45_000, "memo");
 }
 
 /**
@@ -142,8 +143,16 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
       start, end],
   );
   const id = rows[0].id;
-  await snapshotMarket(id, { memo: "start" });
-  return { id, pda, title, end, kind: ou ? "over_under" : "live_battle", line: opts.line ?? null };
+  // The market is live now: a failed start snapshot must not look like a failed creation (a retry would open a
+  // duplicate market and lock liquidity twice). The worker keeps snapshotting it every minute anyway.
+  let warning: string | undefined;
+  try {
+    await snapshotMarket(id, { memo: "start" });
+  } catch (e) {
+    warning = `battle created, but the start snapshot failed (${(e as Error).message}) — the worker takes the next one`;
+    console.warn(`[battles] ${id}: ${warning}`);
+  }
+  return { id, pda, title, end, kind: ou ? "over_under" : "live_battle", line: opts.line ?? null, ...(warning ? { warning } : {}) };
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
@@ -267,7 +276,9 @@ async function propose(m: MarketRow, end: { hash: string; memoSig: string | null
 async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
   const { client } = await resolverClient();
   const pda = new PublicKey(m.market_pda);
-  const onchain = await client.fetchMarket(pda);
+  // Timeouts keep one slow RPC from stalling the other markets; a resolve that lands late is picked up by
+  // the on-chain re-check on the next tick (idempotent).
+  const onchain = await withTimeout(client.fetchMarket(pda), 20_000, "fetch market");
   let sig: string | null = null;
   if (onchain?.resolved) {
     const side = onchain.winningSide === 1 ? "yes" : "no";
@@ -276,7 +287,7 @@ async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
       await pool.query("UPDATE resolutions SET outcome = $2, override_reason = COALESCE(override_reason, 'on-chain result differs from proposal') WHERE market_id = $1", [m.id, side]);
     }
   } else {
-    sig = await client.send.resolveMarket(pda, outcome);
+    sig = await withTimeout(client.send.resolveMarket(pda, outcome), 60_000, "resolve");
   }
   await pool.query("UPDATE resolutions SET resolve_sig = COALESCE($2, resolve_sig), finalized_at = now() WHERE market_id = $1", [m.id, sig]);
   await pool.query("UPDATE markets SET status = 'resolved' WHERE id = $1", [m.id]);
@@ -350,6 +361,8 @@ const TICK_TIMEOUT_MS = 5 * 60_000;
 async function lockedTick() {
   const db = await pool.connect();
   let broken: Error | undefined;
+  const onErr = (e: Error) => { broken = e; console.warn(`[battles] lock connection error: ${e.message}`); };
+  db.on("error", onErr); // a dropped connection mid-tick must not crash the process
   try {
     const { rows } = await db.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_ID]);
     if (!rows[0].ok) return;
@@ -361,6 +374,7 @@ async function lockedTick() {
       await db.query("SELECT pg_advisory_unlock($1)", [LOCK_ID]).catch((e) => { broken = e; });
     }
   } finally {
+    db.off("error", onErr);
     db.release(broken); // destroy a connection that may still hold the lock
   }
 }

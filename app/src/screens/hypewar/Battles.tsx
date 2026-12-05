@@ -38,8 +38,12 @@ export function Battles() {
   // Cards show the live on-chain odds (one batched API call), not the demo numbers.
   const ALL = useChainPrices(merged);
 
+  // Hero: always a real battle when there is one (live → upcoming → the latest settled, with its evidence),
+  // so a first visit never dead-ends on a non-tradable demo. Demo only if no real battle exists at all.
+  const real = ALL.filter((m) => m.real);
   const featured =
-    realBattles.find((m) => m.status === 'live') ??
+    real.find((m) => m.status === 'live' && m.b) ?? real.find((m) => m.status === 'live') ??
+    real.find((m) => m.status === 'upcoming') ?? real[0] ??
     ALL.find((m) => m.status === 'live' && m.kind === 'live_battle') ?? ALL[0];
   const live = ALL.filter((m) => m.status === 'live');
   const livePot = live.reduce((s, m) => s + m.volume, 0);
@@ -289,9 +293,9 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         )}
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
-        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={`Back ${c.displayName}`}>
+        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Back ${c.displayName}` : `See ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">Back<span className="hw-pick__name"> {c.displayName}</span></span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Back<span className="hw-pick__name"> {c.displayName}</span></> : 'See result & evidence'}</span>
         </Link>
       </div>
     );
@@ -308,19 +312,21 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
         <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={`Bet ${label}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">Bet<span className="hw-pick__name"> {outcomeLabel(m, side, true)}</span></span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Bet<span className="hw-pick__name"> {outcomeLabel(m, side, true)}</span></> : 'See result & evidence'}</span>
         </Link>
       </div>
     );
   };
   const nowA = scoreOf(m, 'a');
+  const isLive = m.status === 'live';
+  const winnerName = m.winner ? (m.b ? (m.winner === 'a' ? m.a : m.b).displayName : outcomeLabel(m, m.winner)) : '';
 
   return (
     <section className="hw-hero ax-col--8" style={style} aria-labelledby="hw-hero-title">
       <div className="hw-hero__bg" aria-hidden="true"><i /></div>
       <div className="hw-hero__top">
         <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
-          <LiveDot label="Live now" />
+          {isLive ? <LiveDot label="Live now" /> : <span className="hw-chip hw-chip--glass">{m.status === 'upcoming' ? 'Starts soon' : m.winner ? `Settled · ${winnerName} won` : 'Settling'}</span>}
           <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> {m.b ? 'Featured battle' : 'Featured over / under'}</span>
           {m.real ? <span className="hw-chip hw-chip--glass">Real · Twitch data</span> : <span className="hw-chip hw-chip--glass" style={{ color: 'var(--ax-warning-500)' }}>Demo · fictional</span>}
           <HotBadge m={m} />

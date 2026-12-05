@@ -9,7 +9,7 @@ results are settled from the **official Twitch API**, with every raw reading kep
 its hash posted on Solana.
 
 Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Dec 2026) — main track and
-the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · Demo video: *(link)*
+the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · API: https://hypewar-production.up.railway.app · Demo video: *(coming with the submission)*
 
 ## Try it in 2 minutes
 1. Set your wallet (Phantom / Solflare) to **Devnet**. MetaMask's Solana support has no Devnet yet, so use
@@ -68,7 +68,8 @@ Liquidity shrinks with `√(time left)`, limiting losses to informed traders lat
   because the result is often clear from public data by then.
 - **Centralised resolver:** one key proposes and resolves; mitigated by public raw evidence, on-chain
   hashes, the dispute window and an audit trail. Roadmap: bonded optimistic resolution / multiple resolvers.
-- **Oracle risk:** peak viewers can be inflated with view-bots; sampled once per minute.
+- **Oracle risk:** peak viewers can be inflated with view-bots; sampled once per minute. A channel that stays
+  offline for the whole battle scores 0 peak viewers (its opponent, or Under, wins) rather than going to review.
 - **Consent:** real battles on public streamers are labelled "not affiliated". The creator opt-in flow
   (bio code checked via the Twitch API) and self-serve battle creation are shown as **previews**.
 - Devnet test tokens only — no real money.
@@ -106,6 +107,7 @@ Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  P
 | `GET /prices?addrs=a,b` | on-chain prices for many markets (cached 30 s) |
 | `GET /twitch/live` | live Twitch channels (cached 60 s) |
 | `POST /faucet` | devnet test funds (limited per wallet / IP / day) |
+| `GET /markets/:id/snapshots` | every raw reading of one battle (side, value, time, evidence path, sha256) |
 | `GET /evidence/*` | raw Twitch responses |
 | `POST /battles` *(admin)* | create a battle `{a, b, metric: peak_viewers\|follower_gain, minutes, liquidity}` or an over/under `{a, line, metric, minutes}` |
 | `POST /battles/:id/outcome` *(admin)* | decide a battle in review `{outcome: yes\|no, reason}` |
@@ -120,13 +122,19 @@ cd api && npm install && npm run wallet:new && cd ..   # resolver wallet (gitign
 #   then fund it with devnet SOL: https://faucet.solana.com
 docker compose watch          # db 127.0.0.1:5434, api 127.0.0.1:8787, app :3000 (hot reload)
 ```
-Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB|line> [peak_viewers|follower_gain] [minutes]` (a number instead of loginB = over/under),
+Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_viewers|follower_gain] [minutes] [liquidity]`,
+`npm run battle:create -- <loginA> --line <n> [peak_viewers|follower_gain] [minutes] [liquidity]` (over/under),
 `npm run markets:seed` (devnet markets for the demo battles), `npm run pmamm:smoke`.
 
 ## Deploy
 - **API (Railway):** root `api/`, Dockerfile (prod stage), 1 replica, healthcheck `/health`, volume at
   `/app/evidence`, Postgres plugin (`DATABASE_URL`), variables from `.env.example` with
-  `RESOLVER_KEYPAIR`, `TRUST_PROXY=railway`, `CORS_ORIGINS=https://hypewar.fun`.
-- **App (Vercel):** root `app/`, `NEXT_PUBLIC_API_URL=https://api.hypewar.fun`, `NEXT_PUBLIC_SOLANA_RPC_URL`.
+  `RESOLVER_KEYPAIR`, `TRUST_PROXY=railway`, `CORS_ORIGINS=https://hypewar.fun,https://www.hypewar.fun`.
+  Live at https://hypewar-production.up.railway.app.
+- **App (Vercel):** root `app/`, `NEXT_PUBLIC_API_URL=https://hypewar-production.up.railway.app`, `NEXT_PUBLIC_SOLANA_RPC_URL`.
 
 Product vision and goals: [`docs/VISION.md`](docs/VISION.md). The original planning docs in [`docs/`](docs/) are historical — the build evolved from them.
+
+## License
+Hypewar's own code is MIT ([`LICENSE`](LICENSE)). The pm-AMM program and SDK keep their own licences; the Vireo
+design system is used under the author's licence.

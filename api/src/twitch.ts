@@ -12,6 +12,7 @@ async function appToken(): Promise<string> {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: config.twitchClientId, client_secret: config.twitchClientSecret, grant_type: "client_credentials" }),
+    signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`Twitch token ${res.status}: ${await res.text()}`);
   const j = (await res.json()) as { access_token: string; expires_in: number };
@@ -24,10 +25,12 @@ export async function helix<T>(path: string, params: Record<string, string | str
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) for (const x of Array.isArray(v) ? v : [v]) qs.append(k, x);
   const url = `${HELIX}${path}?${qs}`;
-  let res = await fetch(url, { headers: { "Client-Id": config.twitchClientId, Authorization: `Bearer ${await appToken()}` } });
+  // 10 s cap per request: a hung Twitch call must not stall every other battle's snapshots.
+  const get = async () => fetch(url, { headers: { "Client-Id": config.twitchClientId, Authorization: `Bearer ${await appToken()}` }, signal: AbortSignal.timeout(10_000) });
+  let res = await get();
   if (res.status === 401) {
     token = null; // expired/revoked: retry once with a fresh token
-    res = await fetch(url, { headers: { "Client-Id": config.twitchClientId, Authorization: `Bearer ${await appToken()}` } });
+    res = await get();
   }
   const raw = await res.text();
   if (!res.ok) throw new Error(`Helix ${path} ${res.status}: ${raw.slice(0, 200)}`);
