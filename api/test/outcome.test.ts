@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { END_GRACE_MS, classifyTx, decideGroup, decideOutcome, isPmAmmResolve, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
+import { END_GRACE_MS, classifyTx, decideGroup, decideOutcome, endReadingLate, isPmAmmResolve, needsLpPull, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
 
 const T0 = Date.UTC(2026, 11, 5, 20, 0);
 const min = (n: number) => new Date(T0 + n * 60_000);
@@ -197,4 +197,29 @@ test("resolve proof: only the pm-AMM program's own ResolveMarket/ResolveGroupLeg
     "Program Fake111111111111111111111111111111111111 invoke [1]", "Program log: Instruction: ResolveMarket"], PM), false);
   assert.equal(isPmAmmResolve([`Program ${PM} invoke [1]`, "Program log: Instruction: ResolveGroup"], PM), false); // group header, not a leg
   assert.equal(isPmAmmResolve(null, PM), false);
+});
+
+test("end reading: go-live is only late after its grace period of extra readings, other battles from the deadline", () => {
+  const end = new Date("2026-12-05T23:00:00Z");
+  const at = (s: number) => end.getTime() + s * 1000;
+  // go-live: reads until +120 s, then the end reading — the first tick after that (≤ ~60 s + tick time) is on time
+  assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(126)), false); // the 23:02:06 case that went to review
+  assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(239)), false);
+  assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(241)), true); // API really was down
+  // head-to-head / over-under: due at the deadline
+  assert.equal(endReadingLate({ kind: "live_battle", end_ts: end }, at(119)), false);
+  assert.equal(endReadingLate({ kind: "over_under", end_ts: end }, at(121)), true);
+});
+
+test("liquidity is pulled only from markets decided while their on-chain trading is still open", () => {
+  const start = new Date("2026-12-05T12:00:00Z");
+  const end = new Date("2026-12-06T12:00:00Z"); // 24 h window → on-chain trading ends at 09:36 next day (90 %)
+  const at = (iso: string) => new Date(iso).getTime();
+  const m = (status: string, kind = "over_under") => ({ kind, status, start_ts: start, end_ts: end });
+  assert.equal(needsLpPull(m("proposed"), at("2026-12-05T18:00:00Z")), true); // line crossed early
+  assert.equal(needsLpPull(m("review"), at("2026-12-05T18:00:00Z")), true);
+  assert.equal(needsLpPull(m("open"), at("2026-12-05T18:00:00Z")), false); // still undecided
+  assert.equal(needsLpPull(m("proposed"), at("2026-12-06T09:35:30Z")), false); // trading ends within a minute
+  assert.equal(needsLpPull(m("proposed"), at("2026-12-06T12:01:00Z")), false); // normal end: settlement recovers it
+  assert.equal(needsLpPull(m("proposed", "group_leg"), at("2026-12-05T18:00:00Z")), false);
 });

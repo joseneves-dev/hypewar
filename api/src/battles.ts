@@ -12,7 +12,8 @@ import { config } from "./config.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
 import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
-import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, isPmAmmResolve, lineOf, tradingEndOf } from "./outcome.js";
+import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isPmAmmResolve, lineOf, needsLpPull, tradingEndOf } from "./outcome.js";
+import { withdrawAllLp } from "./lp.js";
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
@@ -125,6 +126,17 @@ export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; me
   return { a, b, line, metric: metric as Metric, minutes, liquidity };
 }
 
+/** Battles are between established streamers. A tiny channel is almost always a wrong name (the 5 Dec batch had
+ *  "kameto", 909 followers, instead of the streamer "kamet0") and makes a battle nobody follows. Env MIN_FOLLOWERS. */
+const MIN_FOLLOWERS = Number(process.env.MIN_FOLLOWERS ?? 10_000);
+async function requireEstablished(users: { id: string; login: string }[]) {
+  const totals = await Promise.all(users.map((u) => getFollowerTotal(u.id).then((r) => r.body.total)));
+  const small = users.map((u, i) => ({ login: u.login, n: totals[i] })).filter((x) => x.n < MIN_FOLLOWERS);
+  if (small.length) {
+    throw new Error(`too few followers (minimum ${MIN_FOLLOWERS.toLocaleString("en-US")}): ${small.map((x) => `${x.login} has ${x.n.toLocaleString("en-US")}`).join(", ")} — wrong channel name?`);
+  }
+}
+
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
 export async function createBattle(input: { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
   const opts = { ...validateBattle(input), startPriceBps: input.startPriceBps };
@@ -133,6 +145,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   const ua = find(opts.a);
   const ub = opts.b ? find(opts.b) : null;
   if (!ua || (opts.b && !ub)) throw new Error(`Twitch channel not found: ${!ua ? opts.a : opts.b}`);
+  await requireEstablished(ub ? [ua, ub] : [ua]);
   const goLive = opts.metric === "goes_live";
   if (goLive) {
     const live = (await getStreams([ua.login])).body.data[0];
@@ -214,6 +227,7 @@ export async function createGroup(input: { logins: string[]; minutes: number; li
   const us = o.logins.map((l) => users.find((u) => u.login === l));
   const missing = o.logins.find((_, i) => !us[i]);
   if (missing) throw new Error(`Twitch channel not found: ${missing}`);
+  await requireEstablished(us as { id: string; login: string }[]);
   const { client } = await resolverClient();
   const battleSecs = Math.round(o.minutes * 60);
   const start = new Date();
@@ -615,7 +629,7 @@ async function tick() {
         const snap = await snapshotMarket(m.id, { endIf: crossesLine(m) });
         if (snap.memo === "end") await propose(m, snap, false);
       } else if (m.status === "open") {
-        const late = now.getTime() > m.end_ts.getTime() + END_GRACE_MS;
+        const late = endReadingLate(m, now.getTime());
         let end: { hash: string; memoSig: string | null };
         try {
           end = await snapshotMarket(m.id, { memo: "end" });
@@ -644,6 +658,17 @@ async function tick() {
   for (const m of noSig) {
     const sig = await findResolveSig(new PublicKey(m.market_pda), tradingEndOf(m) - 120_000).catch(() => null);
     if (sig) await pool.query("UPDATE resolutions SET resolve_sig = $2 WHERE market_id = $1 AND resolve_sig IS NULL", [m.id, sig]);
+  }
+  // Decided before the on-chain trading end: take the house's liquidity out now (a few per tick; retried on failure).
+  const { rows: decided } = await pool.query<MarketRow>(
+    `SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id
+     WHERE m.status IN ('proposed','review') AND r.lp_pulled_at IS NULL AND m.market_pda IS NOT NULL AND m.end_ts > now() ORDER BY m.end_ts`);
+  for (const m of decided.filter((d) => needsLpPull(d, Date.now())).slice(0, 3)) {
+    try {
+      const sig = await withdrawAllLp(new PublicKey(m.market_pda!));
+      await pool.query("UPDATE resolutions SET lp_pulled_at = now() WHERE market_id = $1", [m.id]);
+      console.log(`[battles] ${m.id} decided before trading ended — liquidity pulled: ${sig ?? "none left"}`);
+    } catch (e) { console.warn(`[battles] liquidity pull failed for ${m.id}: ${(e as Error).message}`); }
   }
   // Settled markets whose liquidity hasn't been pulled back yet (a few per tick).
   const { rows: settled } = await pool.query<MarketRow>(

@@ -120,6 +120,25 @@ export function isPmAmmResolve(logs: readonly string[] | null | undefined, progr
   return logs.some((l, i) => i > 0 && /^Program log: Instruction: Resolve(Market|GroupLeg)$/.test(l) && logs[i - 1].startsWith(invoke));
 }
 
+/**
+ * Whether a market's end reading counts as late (sends the battle to review). Go-live markets keep reading through
+ * the grace period after the deadline (a stream that started just before it may not be on Helix yet), so their end
+ * reading is only due once that period is over — measuring from the deadline made every "didn't go live" late.
+ */
+export function endReadingLate(m: { kind?: string; end_ts: Date }, nowMs: number): boolean {
+  const due = m.end_ts.getTime() + (m.kind === "go_live" ? END_GRACE_MS : 0);
+  return nowMs > due + END_GRACE_MS;
+}
+
+/**
+ * A market whose result is already known while its on-chain trading is still open (line crossed early, streamer went
+ * live): the house's liquidity must come out, or anyone calling pm-AMM directly could buy the known winner at the
+ * pool's old price. A minute of margin: a withdrawal racing the on-chain end would only fail and be retried.
+ */
+export function needsLpPull(m: { kind: string; status: string; start_ts: Date; end_ts: Date }, nowMs: number): boolean {
+  return m.kind !== "group_leg" && (m.status === "proposed" || m.status === "review") && tradingEndOf(m) > nowMs + 60_000;
+}
+
 /** /stats: what a user transaction on a market was, from the signer's mUSDC change. */
 export function classifyTx(d: number, blockTimeSec: number, tradingEndMs: number): "bet" | "sale" | "claim" | "none" {
   if (d < -1e-6) return "bet";
