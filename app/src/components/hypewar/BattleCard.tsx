@@ -12,7 +12,8 @@ import { IconTrophy, IconUsers } from '../../hypewar/icons';
 import { Countdown, CreatorAvatar, CreatorName, DemoBadge, HotBadge, KindBadge, Momentum, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
 import { resultText } from './ArenaKit';
 
-export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: number | null; variant?: 'default' | 'compact' }) {
+/** link=false: a picture of a card (the Create-a-battle preview), not a link to a battle page. */
+export function BattleCard({ m, now, variant = 'default', link = true }: { m: Market; now: number | null; variant?: 'default' | 'compact'; link?: boolean }) {
   const settled = m.status === 'settled';
   const live = m.status === 'live';
   const last = m.series[m.series.length - 1];
@@ -24,8 +25,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
   const cls = ['hw-bcard', live && 'hw-bcard--live', heat === 2 && 'hw-bcard--fire', small && 'hw-bcard--compact'].filter(Boolean).join(' ');
   const tint = { '--hw-a': m.a.color, '--hw-b': (m.b ?? m.a).color } as CSSProperties;
 
-  return (
-    <Link href={`/battles/${m.id}`} className={cls} style={tint} aria-label={`${m.title}. ${m.question}`}>
+  const body = (
       <div className="hw-bcard__inner">
         {/* banner: tinted by both creators */}
         <div className="hw-bcard__banner">
@@ -113,6 +113,8 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
           </div>
         </div>
       </div>
-    </Link>
   );
+  return link
+    ? <Link href={`/battles/${m.id}`} className={cls} style={tint} aria-label={`${m.title}. ${m.question}`}>{body}</Link>
+    : <div className={cls} style={tint}>{body}</div>;
 }

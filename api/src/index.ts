@@ -13,6 +13,9 @@ import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setO
 import { getTopStreams } from "./twitch.js";
 import { knownMarkets, pricesFor } from "./prices.js";
 import { getStats } from "./stats.js";
+import { PublicKey } from "@solana/web3.js";
+import { tradingEndOf } from "./outcome.js";
+import { withdrawAllLp } from "./lp.js";
 
 const app = new Hono();
 
@@ -101,7 +104,7 @@ app.get("/battles", async (c) => {
       CASE WHEN m.kind = 'go_live' THEN (SELECT min(s.value::numeric) FROM snapshots s WHERE s.market_id = m.id AND s.side = 'a'
         AND s.value::numeric > 0 AND s.value::numeric <= extract(epoch FROM m.end_ts)) END AS live_since
     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
-    WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' ORDER BY m.created_at DESC LIMIT 300`);
+    WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' AND m.hidden_at IS NULL ORDER BY m.created_at DESC LIMIT 300`);
   // Live model odds for battles still running (cheap: a few hundred rows each).
   for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts, kind: r.kind, rule: r.rule }).catch(() => null);
   battlesCache = { at: Date.now(), data: rows };
@@ -115,7 +118,7 @@ app.get("/battles/:id", async (c) => {
   const { rows } = await pool.query(
     `SELECT m.*, r.outcome, r.dispute_until, r.memo_sig AS end_memo_sig, r.resolve_sig, r.finalized_at, r.override_reason
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.id::text = $1 OR m.market_pda = $1`, [id]);
-  if (!rows[0]) return c.json({ error: "not found" }, 404);
+  if (!rows[0] || rows[0].hidden_at) return c.json({ error: "not found" }, 404);
   const { rows: snaps } = await pool.query(
     "SELECT side, value, taken_at, raw_path, sha256, memo_sig FROM snapshots WHERE market_id = $1 ORDER BY taken_at", [rows[0].id]);
   if (snaps.length > 1200) {
@@ -137,7 +140,8 @@ app.get("/battles/:id", async (c) => {
 app.get("/markets/:id/snapshots", async (c) => {
   if (!/^\d+$/.test(c.req.param("id"))) return c.json({ error: "not found" }, 404);
   const { rows } = await pool.query(
-    "SELECT side, value, taken_at, raw_path, sha256 FROM snapshots WHERE market_id = $1 ORDER BY taken_at",
+    `SELECT s.side, s.value, s.taken_at, s.raw_path, s.sha256 FROM snapshots s JOIN markets m ON m.id = s.market_id
+     WHERE s.market_id = $1 AND m.hidden_at IS NULL ORDER BY s.taken_at`,
     [c.req.param("id")],
   );
   return c.json(rows);
@@ -214,6 +218,30 @@ app.post("/battles", async (c) => {
 });
 
 /** Admin: decide a battle in 'review' (tie / missing data) or override during the dispute window. */
+/** Admin: take a battle off the site (wrong channel, or a streamer asked to be removed) — {"hidden": false} puts it
+ *  back. Hiding also pulls the house's liquidity, so nobody can keep trading it on-chain; it still settles as usual. */
+app.post("/battles/:id/hide", async (c) => {
+  if (!isAdmin(c.req.header("x-admin-token"))) return c.json({ error: "forbidden" }, 403);
+  const id = c.req.param("id");
+  if (!/^\d+$/.test(id)) return c.json({ error: "invalid battle id" }, 400);
+  const body = await c.req.json<{ hidden?: boolean; reason?: string }>().catch(() => ({}) as { hidden?: boolean; reason?: string });
+  const hide = body.hidden !== false;
+  const { rows } = await pool.query<{ market_pda: string | null; kind: string; status: string; start_ts: Date; end_ts: Date }>(
+    `UPDATE markets SET hidden_at = ${hide ? "now()" : "NULL"}, hidden_reason = $2 WHERE id = $1 RETURNING market_pda, kind, status, start_ts, end_ts`,
+    [id, hide ? (body.reason ?? "hidden by admin").slice(0, 200) : null]);
+  if (!rows[0]) return c.json({ error: "not found" }, 404);
+  battlesCache = null;
+  if (!hide) return c.json({ ok: true, hidden: false });
+  const m = rows[0];
+  // Group legs share one pool per leg but settle together — leave their liquidity alone.
+  if (!m.market_pda || m.kind === "group_leg" || tradingEndOf(m) <= Date.now() + 60_000) return c.json({ ok: true, hidden: true, liquidity: "left (trading over or group leg)" });
+  try {
+    return c.json({ ok: true, hidden: true, liquidity: (await withdrawAllLp(new PublicKey(m.market_pda))) ?? "none left" });
+  } catch (e) {
+    return c.json({ ok: true, hidden: true, liquidity: `pull failed, retry: ${(e as Error).message.slice(0, 200)}` });
+  }
+});
+
 app.post("/battles/:id/outcome", async (c) => {
   if (!isAdmin(c.req.header("x-admin-token"))) return c.json({ error: "forbidden" }, 403);
   const body = await c.req.json<{ outcome?: string; reason?: string }>().catch(() => ({}) as { outcome?: string; reason?: string });

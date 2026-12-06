@@ -290,7 +290,7 @@ export function CreateBattle() {
           <span className="hx-preview-cap"><span className="hx-preview-cap__dot" aria-hidden="true" /> Live preview — what your fans will see</span>
           <Scoreboard m={preview} now={now} headingLevel={2} />
           <span className="hx-preview-cap">In the battle feed</span>
-          <div className="hx-preview-card" inert><BattleCard m={preview} now={now} /></div>
+          <div className="hx-preview-card" inert><BattleCard m={preview} now={now} link={false} /></div>
         </aside>
       </div>
 

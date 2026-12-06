@@ -107,7 +107,7 @@ async function compute(): Promise<Stats> {
   const resolver = (await resolverClient()).kp.publicKey.toBase58();
   const { rows } = await pool.query<{ id: string; kind: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null }>(
     `SELECT m.id, m.kind, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at
-     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' ORDER BY m.id`);
+     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' AND m.hidden_at IS NULL ORDER BY m.id`);
   const pdas = rows.map((m) => m.market_pda);
   const { rows: st } = await pool.query<{ market_pda: string; newest_sig: string | null; state_hash: string | null; swept_at: Date | null }>(
     "SELECT market_pda, newest_sig, state_hash, swept_at FROM stats_market WHERE market_pda = ANY($1)", [pdas]);

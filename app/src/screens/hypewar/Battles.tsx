@@ -18,7 +18,7 @@ import { useChainStats } from '../../hypewar/useChainStats';
 import { explorerTx } from '../../hypewar/chain';
 import {
   IconArrowRight, IconBolt, IconCoins, IconEye, IconFlame, IconHourglass, IconRocket,
-  IconShield, IconSparkles, IconSwords, IconUsers,
+  IconShield, IconSwords, IconUsers,
 } from '../../hypewar/icons';
 import type { Market, Side } from '../../hypewar/types';
 
@@ -35,6 +35,8 @@ const DAY = 86_400_000;
 /** Length bucket from the battle's own window: up to 36 h = a day, up to 10 days = a week, longer = a month. */
 const durOf = (m: Market): Exclude<Dur, 'any'> => { const len = m.endTs - m.startTs; return len <= 1.5 * DAY ? 'day' : len <= 10 * DAY ? 'week' : 'month'; };
 const isFinished = (m: Market) => ['settled', 'refunded', 'disputing', 'review'].includes(m.status);
+/** A live battle with a clear favourite (80 %+): listed after the close ones, never the featured battle. */
+const lopsided = (m: Market) => Number(m.status === 'live' && Math.min(m.priceA, 1 - m.priceA) < 0.2);
 
 export function Battles() {
   const now = useNow();
@@ -65,6 +67,7 @@ export function Battles() {
   // so a first visit never dead-ends on a non-tradable demo. Demo only if no real battle exists at all.
   const real = ALL.filter((m) => m.real);
   const featured =
+    [...real].filter((m) => m.status === 'live' && m.b && isPeak(m) && !lopsided(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
     [...real].filter((m) => m.status === 'live' && m.b && isPeak(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
     real.find((m) => m.status === 'live' && m.b) ?? real.find((m) => m.status === 'live') ??
     real.find((m) => m.status === 'upcoming') ?? real[0];
@@ -73,7 +76,7 @@ export function Battles() {
   const chainStats = useChainStats(); // counted from Solana, same as /stats
 
   const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
-  const byRelevance = (a: Market, b: Market) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || a.endTs - b.endTs;
+  const byRelevance = (a: Market, b: Market) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || lopsided(a) - lopsided(b) || a.endTs - b.endTs;
   // The arena lists every event — head-to-head and over/under — filtered by type, length, status and search.
   const needle = q.trim().toLowerCase();
   const base = useMemo(() => ALL.filter((m) =>
@@ -115,11 +118,10 @@ export function Battles() {
       {/* ── Intro band ── */}
       <header className="hw-intro">
         <div className="hw-intro__copy">
-          <p className="hw-eyebrow"><IconSparkles size={14} /> Season 0 · creator battles on Solana</p>
           <h1 className="hw-intro__title">
             Who will <span className="hw-gradtext">outhype</span> who?
           </h1>
-          <p className="hw-intro__lede">Pick a creator, back the hype, cash the receipts. Every battle settles on public numbers with on-chain evidence.</p>
+          <p className="hw-intro__lede">Pick the streamer you think wins: more viewers tonight, or more followers this week.</p>
           <div className="hw-intro__actions">
             <a className="ax-btn ax-btn--primary hw-btn-pop" href="#arena">
               <IconSwords className="ax-btn__icon" />
@@ -131,7 +133,7 @@ export function Battles() {
         <dl className="hw-intro__stats">
           <div className="hw-stat">
             <dt><IconFlame size={14} /> Real battles live</dt>
-            <dd className="ax-num">{realLive}</dd>
+            <dd className="ax-num">{realBattles.loaded ? realLive : '—'}</dd>
           </div>
           <div className="hw-stat">
             <dt><IconCoins size={14} /> Bet on-chain</dt>
@@ -163,7 +165,7 @@ export function Battles() {
             <span className="hw-chip"><IconShield size={14} /> Verifiable</span>
           </div>
           <div className="ax-card__body" style={{ paddingTop: 0 }}>
-            {real.length === 0 ? <p className="hw-meta">No real battles yet.</p> : (
+            {real.length === 0 ? <p className="hw-meta">{realBattles.loaded ? 'No battles yet.' : 'Loading battles…'}</p> : (
               <ol className="ax-ranklist hw-ranklist">
                 {receipts.map((m) => {
                   const resolved = m.evidence?.find((e) => e.label.startsWith('Resolved'));
@@ -288,11 +290,11 @@ export function Battles() {
               </li>
               <li>
                 <span className="hw-steps__n">2</span>
-                <span><b>Back your creator.</b> Buy a side with test mUSDC: free from the faucet, no cash value, can’t be bought or withdrawn. The odds move with every bet, early fans get the best multiplier.</span>
+                <span><b>Back your streamer.</b> Bet free test tokens (no cash value, they can’t be bought or cashed out). The odds move with every bet, so early fans get the best payout.</span>
               </li>
               <li>
                 <span className="hw-steps__n">3</span>
-                <span><b>Cash the receipts.</b> Every snapshot is public and hashed, start and end are posted on-chain; anyone can check the result before payout.</span>
+                <span><b>Collect your winnings.</b> The result comes straight from Twitch, and every reading is public, so anyone can check it before winners are paid.</span>
               </li>
             </ol>
             <Link href="/verify" className="hw-link"><IconShield size={14} /> See how results are verified <IconArrowRight size={14} /></Link>

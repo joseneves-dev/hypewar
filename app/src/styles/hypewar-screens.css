@@ -1506,3 +1506,9 @@
 }
 .hx-race .ax-card__header { flex-wrap: wrap; gap: var(--ax-space-2); }
 @media (max-width: 640px) { .hx-race__lead { font-size: var(--ax-text-xs); padding: 3px 10px; } }
+
+/* battle page: back link + "Challenge a friend" share row */
+.hx-page__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--ax-space-3); flex-wrap: wrap; }
+.hx-share { display: flex; align-items: center; gap: var(--ax-space-2); flex-wrap: wrap; }
+.hx-share__cap { font-size: var(--ax-text-sm); color: var(--ax-text-muted); }
+.hx-share__url { width: min(320px, 70vw); font-size: var(--ax-text-xs); }

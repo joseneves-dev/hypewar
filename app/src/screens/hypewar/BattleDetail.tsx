@@ -11,6 +11,7 @@ import { useNow } from '../../hypewar/useNow';
 import { useChainMarket } from '../../hypewar/useChainMarket';
 import { useRealBattle } from '../../hypewar/realBattles';
 import { ModelOdds } from '../../components/hypewar/ModelOdds';
+import { ShareBattle } from '../../components/hypewar/ShareBattle';
 import type { Market, Side, Trade } from '../../hypewar/types';
 
 export function BattleDetail({ id }: { id: string }) {
@@ -48,7 +49,10 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
 
   return (
     <div className="hx-page">
-      <Link href="/" className="hx-back"><IconArrowLeft size={16} /> All battles</Link>
+      <div className="hx-page__bar">
+        <Link href="/" className="hx-back"><IconArrowLeft size={16} /> All battles</Link>
+        {m.real && <ShareBattle m={m} />}
+      </div>
       <Scoreboard m={m} now={now} />
 
       <div className="hx-arena-grid">
