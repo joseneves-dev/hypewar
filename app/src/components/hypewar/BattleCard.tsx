@@ -9,7 +9,7 @@ import type { CSSProperties } from 'react';
 import type { Market } from '../../hypewar/types';
 import { compact, isPeak, multiplier, pct, scoreOf, musdc } from '../../hypewar/format';
 import { IconTrophy, IconUsers } from '../../hypewar/icons';
-import { Countdown, CreatorAvatar, CreatorName, HotBadge, KindBadge, Momentum, NotAffiliated, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
+import { Countdown, CreatorAvatar, CreatorName, DemoBadge, HotBadge, KindBadge, Momentum, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
 import { resultText } from './ArenaKit';
 
 export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: number | null; variant?: 'default' | 'compact' }) {
@@ -107,7 +107,7 @@ export function BattleCard({ m, now, variant = 'default' }: { m: Market; now: nu
                   <span className="ax-num">{multiplier(Math.min(m.priceA, 1 - m.priceA)).toFixed(2)}x</span>
                 </span>
               )}
-              {!small && (!m.real || !m.affiliated) && <NotAffiliated real={m.real} />}
+              {!small && !m.real && <DemoBadge />}
               <PlatformBadge platform={m.platform} />
             </span>
           </div>

@@ -172,7 +172,7 @@ export function Battles() {
                       <span style={{ minWidth: 0 }}>
                         <Link href={`/battles/${m.id}`} className="ax-ranklist__label ax-text-truncate" style={{ display: 'block' }}>{m.title}</Link>
                         <span className="ax-ranklist__meta">
-                          {m.status === 'settled' && m.winner ? `${resultText(m, m.winner)} · settled on Solana` : m.status === 'live' ? `Live · ends ${new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
+                          {m.status === 'settled' && m.winner ? resultText(m, m.winner) : m.status === 'live' ? `Live · ends ${new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
                         </span>
                       </span>
                       <span className="ax-ranklist__value">
@@ -187,7 +187,7 @@ export function Battles() {
           <div className="hw-promo">
             <span className="hw-promo__icon" aria-hidden="true"><IconBolt size={18} /></span>
             <span className="hw-promo__text">
-              <b>Don't trust, verify.</b> Every reading is a public Twitch API response with its SHA-256; the start and end readings are anchored in an SPL Memo on Solana; payouts are pm-AMM transactions.
+              <b>Don't trust, verify.</b> Every number comes straight from Twitch and is saved for anyone to see. The start and end are stamped on Solana, so they can't be changed later, and every payout is public.
             </span>
           </div>
           <div className="ax-card__footer hw-board__foot">

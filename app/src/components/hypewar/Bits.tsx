@@ -305,13 +305,9 @@ export function RaceSpark({ m, height = 64 }: { m: Market; height?: number }) {
   );
 }
 
-/** Real battles: live Twitch data on public streamers who haven't opted in. Demo battles: fictional, display only. */
-export function NotAffiliated({ real = false }: { real?: boolean }) {
-  return real ? (
-    <span className="ax-badge ax-badge--soft ax-badge--accent ax-badge--pill" title="Live data from the official Twitch API. These streamers have not opted in to Hypewar.">
-      Real · Twitch data · not affiliated
-    </span>
-  ) : (
+/** Demo battles only: fictional creators and data, display only (real battles carry no badge). */
+export function DemoBadge() {
+  return (
     <span className="ax-badge ax-badge--soft ax-badge--warning ax-badge--pill" title="Fictional creators and data — shown for illustration, not tradable.">
       Demo · fictional · not tradable
     </span>

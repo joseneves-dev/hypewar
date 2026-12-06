@@ -12,8 +12,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const s = await getBattleSummary(id);
   const title = s ? s.title : 'Live Twitch battle';
   const description = s
-    ? `${s.question} Pick a side with free test money — odds by pm-AMM, settled on Solana from official Twitch data.`
-    : 'A real streamer battle settled on Solana from official Twitch data.';
+    ? `${s.question} Pick a side.`
+    : 'A real Twitch streamer battle on Hypewar.';
   return {
     title,
     description,

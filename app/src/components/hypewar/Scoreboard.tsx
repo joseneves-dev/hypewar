@@ -12,7 +12,7 @@ import { useRealBattles } from '../../hypewar/realBattles';
 import type { Market, Side } from '../../hypewar/types';
 import { KIND_LABEL, PLATFORM, compact, multiplier, pct, isPeak, scoreOf } from '../../hypewar/format';
 import { IconFlame, IconTrophy } from '../../hypewar/icons';
-import { CreatorAvatar, CreatorName, NotAffiliated, PlatformBadge } from './Bits';
+import { CreatorAvatar, CreatorName, DemoBadge, PlatformBadge } from './Bits';
 import {
   GlowAvatar, IconTrendDown, IconTrendUp, LivePill, clockCells, momentum, outcomeLabel, projection, sideColor,
   useCountUp, useLiveTicker,
@@ -44,7 +44,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
           {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status}</span>}
           <span className="hx-tag">{KIND_LABEL[m.kind]}</span>
           <PlatformBadge platform={m.platform} />
-          {(!m.real || !m.affiliated) && <NotAffiliated real={m.real} />}
+          {!m.real && <DemoBadge />}
         </span>
         <span className="hx-arena__metric">{m.metric}</span>
       </header>
