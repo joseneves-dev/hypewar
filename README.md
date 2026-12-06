@@ -9,7 +9,7 @@ results are settled from the **official Twitch API**, with every raw reading kep
 its hash posted on Solana.
 
 Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Dec 2026) — main track and
-the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · API: https://hypewar-production.up.railway.app · Demo video: *(coming with the submission)*
+the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · X: [@hypewarfun](https://x.com/hypewarfun) · API: https://hypewar-production.up.railway.app · Demo video: *(coming with the submission)*
 
 ## Try it in 2 minutes
 1. Open the app → **Play now**: a test wallet is created in your browser and funded automatically
@@ -17,6 +17,16 @@ the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · API: https
    wallet menu → Get test funds. MetaMask's Solana support has no Devnet yet.)*
 2. Open a live battle, pick a side, bet $5 — the ticket links the transaction on Solana Explorer.
 3. When the battle ends: end snapshot → dispute window → resolved on-chain → **My bets → Claim**.
+
+## One settled battle, end to end
+**Ludwig vs Gotaga**, higher peak live viewers, 4 Dec 21:45–23:45 UTC ([battle page](https://www.hypewar.fun/battles/tw-2)).
+Gotaga peaked at 26,570 and Ludwig at 25,986, so Gotaga's side won. A real bet on it was paid out.
+
+| Step | Proof |
+|---|---|
+| Start reading, hash on Solana | [Memo tx](https://explorer.solana.com/tx/LnNd4PZfoR11vofd2LxpwUmJgapBrTtGRJrscDB3TVvcRSLgi4khuJHobPz4NHqeAJZuGPVnmY6HxmS7vvhxYn7?cluster=devnet) · [raw Twitch response](https://hypewar-production.up.railway.app/evidence/2/1796420710591.json) |
+| End reading, hash on Solana | [Memo tx](https://explorer.solana.com/tx/2tmTHqoAfodSg93iUGhbU98Fb9SFGLTwhVhCkh9RqYmtSPTwWC5zBP3SeL9HktvHcN4rYGP1cY3eWK5Fm6v3ycyp?cluster=devnet) · [raw Twitch response](https://hypewar-production.up.railway.app/evidence/2/1796427944022.json) |
+| Resolved on pm-AMM | [resolve tx](https://explorer.solana.com/tx/4nLy43vSPBaMaZ7REHox9LgnMcXxDr5CJf8L86CykoSSaTqw68KnEQXLCq4G6mMscZX9TUwNwfMbBXvTbjuH7sY8?cluster=devnet) · [market account](https://explorer.solana.com/address/9UaMHRzsFNaTVfvKv6fNwCGNGq8vsay9WonpnjA6Bkir?cluster=devnet) |
 
 ## What's in it
 - **Real battles** between live Twitch channels: snapshots every minute (Twitch Helix), raw JSON evidence
@@ -67,6 +77,8 @@ counterparty: the LP earns fees and the losing side's stakes, and loses when bet
 Liquidity shrinks with `√(time left)`, limiting losses to informed traders late in the window.
 After settlement the worker takes the LP's money back (pm-AMM refuses `withdrawLiquidity` once resolved, so it
 calls `claimLpResiduals` + `claimWinnings`), and `/stats` shows deposited / returned / net per battle from chain.
+If a battle is decided before its on-chain end (an over/under line crossed, a streamer gone live), the worker
+withdraws the LP's liquidity at once, so nobody can buy the known winner; bettors' collateral stays in the vault.
 The **Why pm-AMM** section on `/stats` charts the liquidity decay against a constant-liquidity AMM.
 
 **Settlement.**
@@ -80,18 +92,35 @@ The **Why pm-AMM** section on `/stats` charts the liquidity decay against a cons
 
 **Honest limits (devnet hackathon build)**
 - **No refunds:** pm-AMM markets are binary, so a reviewed tie still has to be decided YES or NO.
-- **Peak over/under is decided when the line is crossed:** the worker records YES and posts the end Memo on
-  that snapshot and the app closes betting, but pm-AMM can only resolve (and has no pause) after the market's
-  on-chain end, so a trader calling the program directly could still trade until then.
+- **Decided early, resolved later:** pm-AMM can only resolve (and has no pause) after the market's on-chain end,
+  so an over/under whose line is crossed stays unresolved until then. The house's liquidity is pulled the moment
+  the result is known, so there is nothing left to trade against.
 - **Betting closes at 90%:** the on-chain market (and the app) stop taking bets after 90% of the battle,
   because the result is often clear from public data by then.
 - **Centralised resolver:** one key proposes and resolves; mitigated by public raw evidence, on-chain
   hashes, the dispute window and an audit trail. Roadmap: bonded optimistic resolution / multiple resolvers.
 - **Oracle risk:** peak viewers can be inflated with view-bots; sampled once per minute. A channel that stays
   offline for the whole battle scores 0 peak viewers (its opponent, or Under, wins) rather than going to review.
-- **Consent:** real battles on public streamers are labelled "not affiliated". The creator opt-in flow
-  (bio code checked via the Twitch API) and self-serve battle creation are shown as **previews**.
+- **Consent:** streamers don't opt in yet. The site and `/terms` say Hypewar isn't affiliated with Twitch or the
+  streamers, and any battle can be taken off the site on request (`POST /battles/:id/hide`). New battles need
+  10,000+ followers, which catches wrong channel names. The creator opt-in flow is shown as a **preview**.
 - Devnet test tokens only — no real money.
+
+## How it compares
+- **Twitch Predictions:** inside one channel, with channel points, and the streamer picks the result.
+  Hypewar battles are across two channels and settle from Twitch's own numbers, with public proof.
+- **Kalshi / Polymarket:** list a few streamer markets chosen by the venue (go-live, subscriber counts, events).
+  Hypewar creates head-to-heads automatically, including mid-size streamers, priced by pm-AMM.
+- **CRSHMARKET:** bets on things that happen inside a stream. Hypewar settles on public metrics anyone can check.
+
+## Path to real money
+1. **Stop being the house:** move from a house-funded pool to a pot that bettors fund, where winners split it
+   and the platform takes a fixed fee, so live viewers can't drain the liquidity.
+2. **Streamers opt in:** they challenge each other and share the fee, which brings their audiences and settles consent.
+3. **Harder-to-game metric:** average viewers over a fixed window against each channel's own 30-day average,
+   with raids voiding the battle.
+4. **Trust and access:** bonded resolution or several resolvers, an audit of the money program, email/card
+   sign-up, and real money only where licensed.
 
 ## Built during the hackathon vs reused
 - **Built (Dec 2026):** everything in `api/` (Twitch snapshotter, evidence + Memo pipeline, resolver
@@ -131,6 +160,7 @@ Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  P
 | `GET /evidence/*` | raw Twitch responses |
 | `POST /battles` *(admin)* | create a battle `{a, b, metric: peak_viewers\|follower_gain, minutes, liquidity}` or an over/under `{a, line, metric, minutes}` |
 | `POST /battles/:id/outcome` *(admin)* | decide a battle in review `{outcome: yes\|no, reason}` |
+| `POST /battles/:id/hide` *(admin)* | take a battle off the site and pull its liquidity `{reason}`; `{hidden: false}` puts it back |
 
 Admin calls need the header `x-admin-token: $ADMIN_TOKEN`, e.g.
 `curl -X POST $API/battles -H "x-admin-token: $ADMIN_TOKEN" -H "content-type: application/json" -d '{"a":"chan1","b":"chan2","metric":"peak_viewers","minutes":60}'`
