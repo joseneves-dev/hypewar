@@ -7,7 +7,7 @@
  */
 import Link from 'next/link';
 
-export const BETA_KEY = 'hw:beta-v1';
+const BETA_KEY = 'hw:beta-v1';
 
 export function BetaBanner() {
   const dismiss = () => {

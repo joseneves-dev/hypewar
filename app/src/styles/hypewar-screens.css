@@ -1014,8 +1014,7 @@
   .hx-live__dot::after,
   .hx-glowav.is-live .hx-glowav__ring,
   .hx-cta::after,
-  .hx-ticket, .hx-ticket__check, .hx-toast, .hx-feed__item.is-mine,
-  .hx-pop, .hx-shine::after, .hx-float { animation: none !important; }
+  .hx-ticket, .hx-ticket__check, .hx-toast, .hx-feed__item.is-mine { animation: none !important; }
   .hx-pick__btn, .hx-cta, .hx-track__fill, .hx-tug__a, .hx-tug__b, .hx-momo__puck { transition: none !important; }
 }
 

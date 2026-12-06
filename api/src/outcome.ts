@@ -5,7 +5,7 @@ export const END_GRACE_MS = 120_000;
 /** Share of the battle during which the on-chain market accepts trades. */
 export const TRADING_SHARE = 0.9;
 
-export interface OutcomeMarket {
+interface OutcomeMarket {
   kind?: string; metric: string; rule?: { threshold?: number } | null; start_ts: Date; end_ts: Date;
 }
 export interface Reading { side: "a" | "b"; value: string | number; taken_at: Date }
@@ -137,6 +137,14 @@ export function endReadingLate(m: { kind?: string; end_ts: Date }, nowMs: number
  */
 export function needsLpPull(m: { kind: string; status: string; start_ts: Date; end_ts: Date }, nowMs: number): boolean {
   return m.kind !== "group_leg" && (m.status === "proposed" || m.status === "review") && tradingEndOf(m) > nowMs + 60_000;
+}
+
+/**
+ * LP recovery: whether a failed claim step means there is nothing to claim (the program refused it). Anything else —
+ * an RPC error, an expired blockhash, a resolver without SOL for fees — is transient and must be retried next tick.
+ */
+export function isNothingToClaim(msg: string): boolean {
+  return /custom program error|AccountNotInitialized|could not find/i.test(msg);
 }
 
 /** /stats: what a user transaction on a market was, from the signer's mUSDC change. */

@@ -2,8 +2,13 @@ node_modules/
 .next/
 .env
 .env.local
+.env.*
+!.env.example
+.secrets/
 api/.secrets/
+/evidence/
 api/evidence/
+.vercel
 *.log
 .DS_Store
 *.tsbuildinfo

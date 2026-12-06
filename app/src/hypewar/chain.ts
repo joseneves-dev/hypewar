@@ -15,7 +15,7 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787
 export const PROGRAM_ID = new PublicKey('GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y');
 export const USDC_MINT = new PublicKey('3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ'); // devnet mock USDC, 6 dp
 
-/** Demo battle id -> real pm-AMM market address on devnet (written by api/src/scripts/seed-markets.ts). */
+/** Early demo battle id -> its pm-AMM market address on devnet (a fixed list from the first seeding). */
 export const ONCHAIN: Record<string, string> = onchain as Record<string, string>;
 
 let readClient: PmAmmClient | null = null;

@@ -94,8 +94,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const fee = usdc * SWAP_FEE;
   const now = useNow(5_000);
   const finalStretch = m.status === 'live' && now !== null && !isBettingOpen(m, now);
-  const demo = !m.real; // fictional battles are display-only
-  const open = m.status === 'live' && !finalStretch && !demo;
+  const open = m.status === 'live' && !finalStretch;
   const col = sideColor(m, side);
   const closeToast = useCallback(() => setToast(false), []);
   const short = real && connected && balance !== null && usdc > balance;
@@ -141,9 +140,10 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
         setPhase('idle');
         return;
       }
-      // The user agreed to the quote on screen: if the price has moved more than 3% against them since,
-      // show the new quote (the slip re-renders from the fresh reserves) and ask for a second click.
-      const shownRaw = quote?.sharesRaw ?? 0;
+      // The user agreed to the shares on screen (the on-chain quote, or the estimate at the listed price before the
+      // first chain read): if the price has moved more than 3% against them since, show the new quote (the slip
+      // re-renders from the fresh reserves) and ask for a second click.
+      const shownRaw = quote && quote.sharesRaw > 0 ? quote.sharesRaw : Math.floor(shares * 1e6);
       if (shownRaw > 0 && q.sharesRaw < shownRaw * 0.97) {
         setError(`Price moved: you’d now get ${(q.sharesRaw / 1e6).toFixed(2)} shares (was ${(shownRaw / 1e6).toFixed(2)}). Check the new payout and confirm again.`);
         setPhase('idle');
@@ -206,7 +206,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <span className="hx-slip__eyebrow">Bet slip</span>
           <h2 className="hx-slip__title">{phase === 'done' ? 'You’re in!' : 'Who you got?'}</h2>
         </span>
-        <span className="hx-chip-mono" title={real ? `Real pm-AMM market ${chain?.address}` : 'Demo battle — simulated ticket'}>{real && !demo ? 'pm-AMM · devnet · live' : 'demo · display only'}</span>
+        <span className="hx-chip-mono" title={real ? `Real pm-AMM market ${chain?.address}` : 'Demo battle — simulated ticket'}>{real ? 'pm-AMM · devnet · live' : 'demo · display only'}</span>
       </div>
 
       {phase === 'done' && ticket ? (
@@ -296,7 +296,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
 
           <button type="submit" className={`hx-cta${phase === 'signing' ? ' is-busy' : ''}`} disabled={!open || usdc <= 0 || phase !== 'idle'} aria-busy={phase === 'signing'}>
             {!open ? (
-              <><IconLock size={18} /> {demo ? 'Demo battle — not tradable' : m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — betting closed' : 'Betting closed'}</>
+              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — betting closed' : 'Betting closed'}</>
             ) : phase === 'signing' ? (
               <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> {wallet && isGuest(wallet.adapter.name) ? 'Placing your bet on Solana…' : 'Confirm in your wallet…'}</>
             ) : real && !connected ? (

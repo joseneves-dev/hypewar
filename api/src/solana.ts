@@ -34,9 +34,12 @@ export async function resolverClient(): Promise<{ client: PmAmmClient; kp: Keypa
   return { client: PmAmmClient.fromProvider(provider, config.pmAmmProgramId, config.collateralMint), kp };
 }
 
-/** Rejects if `p` doesn't settle within `ms` (so one hung call can't block the faucet or worker). */
+/** Rejects if `p` doesn't settle within `ms` (so one hung call can't block the faucet or worker). The timer is
+ *  cleared once the race settles, so a finished call doesn't keep a CLI script alive until it fires. */
 export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`${what} timed out`)), ms))]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error(`${what} timed out`)), ms); });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Devnet only: 1,000 mUSDC from the pm-AMM faucet (1 claim/wallet/hour). */

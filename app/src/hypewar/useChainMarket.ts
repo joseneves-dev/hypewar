@@ -7,7 +7,7 @@ import type { Market } from './types';
 import { startPoll } from './poll';
 
 /**
- * Live pm-AMM state for a demo battle that has a real devnet market.
+ * Live pm-AMM state for a battle's devnet market (its market PDA, or the ONCHAIN address of an early demo id).
  * Polls every `ms` while the tab is visible (default 10 s — the public devnet RPC rate-limits; null = until one read works).
  * Returns the market with priceA replaced by the on-chain price when available.
  */

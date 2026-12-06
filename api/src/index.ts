@@ -118,7 +118,7 @@ app.get("/battles/:id", async (c) => {
   const { rows } = await pool.query(
     `SELECT m.*, r.outcome, r.dispute_until, r.memo_sig AS end_memo_sig, r.resolve_sig, r.finalized_at, r.override_reason
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.id::text = $1 OR m.market_pda = $1`, [id]);
-  if (!rows[0] || rows[0].hidden_at) return c.json({ error: "not found" }, 404);
+  if (!rows[0] || rows[0].hidden_at || rows[0].status === "draft") return c.json({ error: "not found" }, 404);
   const { rows: snaps } = await pool.query(
     "SELECT side, value, taken_at, raw_path, sha256, memo_sig FROM snapshots WHERE market_id = $1 ORDER BY taken_at", [rows[0].id]);
   if (snaps.length > 1200) {
@@ -154,7 +154,7 @@ app.get("/stats", async (c) => {
   return c.json(s);
 });
 
-/** On-chain YES prices for up to 60 pm-AMM markets: GET /prices?addrs=a,b,c (cached 30 s). */
+/** On-chain YES prices for up to 60 pm-AMM markets: GET /prices?addrs=a,b,c (cached 60 s). */
 app.get("/prices", async (c) => {
   const allowed = await knownMarkets();
   // Only markets we know (real battles + demo): random addresses would each cost an RPC call.
@@ -217,7 +217,6 @@ app.post("/battles", async (c) => {
   }
 });
 
-/** Admin: decide a battle in 'review' (tie / missing data) or override during the dispute window. */
 /** Admin: take a battle off the site (wrong channel, or a streamer asked to be removed) — {"hidden": false} puts it
  *  back. Hiding also pulls the house's liquidity, so nobody can keep trading it on-chain; it still settles as usual. */
 app.post("/battles/:id/hide", async (c) => {
@@ -242,6 +241,7 @@ app.post("/battles/:id/hide", async (c) => {
   }
 });
 
+/** Admin: decide a battle in 'review' (tie / missing data) or override during the dispute window. */
 app.post("/battles/:id/outcome", async (c) => {
   if (!isAdmin(c.req.header("x-admin-token"))) return c.json({ error: "forbidden" }, 403);
   const body = await c.req.json<{ outcome?: string; reason?: string }>().catch(() => ({}) as { outcome?: string; reason?: string });

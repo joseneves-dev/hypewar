@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { API_URL } from './chain';
 
-export interface ApiStats { totals: { volume: number; wallets: number }; markets: { id: string; volume: number; wallets: number }[] }
+interface ApiStats { totals: { volume: number; wallets: number }; markets: { id: string; volume: number; wallets: number }[] }
 
 /** GET /stats, shared by every caller on the page for 60 s (the API recomputes it every 5 min).
  *  null = unavailable (warming up / down); not kept, so the next call retries. */

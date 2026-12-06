@@ -8,17 +8,22 @@ import { deriveLpPosition } from "@pm-amm/sdk";
 import { config } from "./config.js";
 import { resolverClient, withTimeout } from "./solana.js";
 
-/** Our LP shares on a market (0 if we have none left). */
-export async function lpShares(market: PublicKey): Promise<{ shares: bigint; raw: unknown }> {
+/** Our LP position on a market (null if we never had one); capped so a hung RPC can't stall the worker. */
+async function lpPosition(market: PublicKey) {
   const { client, kp } = await resolverClient();
-  const pos = await client.accounts.lpPosition.fetchNullable(deriveLpPosition(config.pmAmmProgramId, market, kp.publicKey));
-  return { shares: pos ? BigInt(pos.shares.toString()) : 0n, raw: pos?.shares };
+  const pos = await withTimeout(client.accounts.lpPosition.fetchNullable(deriveLpPosition(config.pmAmmProgramId, market, kp.publicKey)), 20_000, "lp position");
+  return { client, pos };
+}
+
+/** Our LP shares on a market (0 if we have none left). */
+export async function lpShares(market: PublicKey): Promise<{ shares: bigint }> {
+  const { pos } = await lpPosition(market);
+  return { shares: pos ? BigInt(pos.shares.toString()) : 0n };
 }
 
 /** Withdraw all our liquidity. Returns the transaction signature, or null if there was nothing to withdraw. */
 export async function withdrawAllLp(market: PublicKey): Promise<string | null> {
-  const { client, kp } = await resolverClient();
-  const pos = await client.accounts.lpPosition.fetchNullable(deriveLpPosition(config.pmAmmProgramId, market, kp.publicKey));
+  const { client, pos } = await lpPosition(market);
   if (!pos || BigInt(pos.shares.toString()) === 0n) return null;
   return withTimeout(client.send.withdrawLiquidity(market, pos.shares), 60_000, "withdraw liquidity");
 }

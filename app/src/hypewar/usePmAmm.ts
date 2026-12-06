@@ -17,12 +17,14 @@ export function usePmAmm(): PmAmmClient | null {
   }, [connection, wallet]);
 }
 
+const SLIPPAGE = 0.03;
+
 /**
  * Quote for buying `side` with `usdc` (human units): expected outcome tokens and a
- * minimum-out with `slippage` tolerance, both in raw 6-dp units. The SDK math is
+ * minimum-out with 3% (SLIPPAGE) tolerance, both in raw 6-dp units. The SDK math is
  * fee-unaware, so the 2% fee is taken off the input first.
  */
-export function quoteBuy(a: MarketAccount, side: Side, usdc: number, slippage = 0.03) {
+export function quoteBuy(a: MarketAccount, side: Side, usdc: number) {
   const amountIn = Math.round(usdc * 1e6);
   // The swap accrues first: reserves scale from L_eff(lastAccrualTs) to L_eff(now).
   const lLast = lEffAt(a, Number(a.lastAccrualTs.toString()));
@@ -30,5 +32,5 @@ export function quoteBuy(a: MarketAccount, side: Side, usdc: number, slippage = 
   const k = lLast > 0 ? lNow / lLast : 1;
   const q = estimateSwapOutput(i80f48ToNumber(a.reserveYes) * k, i80f48ToNumber(a.reserveNo) * k, lNow, amountIn * 0.98, side === 'a' ? 'yes' : 'no');
   const out = Number.isFinite(q.output) && q.output > 0 ? q.output : 0;
-  return { amountIn, sharesRaw: out, minOut: Math.floor(out * (1 - slippage)), priceImpact: q.priceImpact };
+  return { amountIn, sharesRaw: out, minOut: Math.floor(out * (1 - SLIPPAGE)), priceImpact: q.priceImpact };
 }

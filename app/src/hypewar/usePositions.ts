@@ -76,14 +76,15 @@ async function knownMarkets(): Promise<Record<string, string>> {
 export function usePositions() {
   const { connection } = useConnection();
   const { publicKey } = useWallet();
-  const [positions, setPositions] = useState<ChainPosition[] | null>(null);
+  // Positions belong to the wallet they were read for: switching A → B directly must not show A's while B's read runs.
+  const [read, setRead] = useState<{ wallet: string; positions: ChainPosition[] } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useRef(0); // only the latest load may set state (a slow load for a previous wallet must not win)
 
   const load = useCallback(async () => {
     const me = ++run.current;
-    if (!publicKey) { setPositions(null); setError(null); return; }
+    if (!publicKey) { setRead(null); setError(null); return; }
     setLoading(true);
     try {
       const wallet = publicKey.toBase58();
@@ -126,7 +127,7 @@ export function usePositions() {
         cost: (m, sd) => getCost(wallet, m, sd), paid: (m, sd) => getPaid(wallet, m, sd),
       }, readers);
       if (me !== run.current) return;
-      setPositions(out);
+      setRead({ wallet, positions: out });
       setError(null);
     } catch (e) {
       if (me === run.current) setError((e as Error).message);
@@ -142,5 +143,7 @@ export function usePositions() {
     return () => window.removeEventListener('hw:positions', on);
   }, [load]);
 
+  const wallet = publicKey?.toBase58() ?? null;
+  const positions = read && read.wallet === wallet ? read.positions : null;
   return { positions, loading, error, reload: () => load(), connected: Boolean(publicKey) };
 }

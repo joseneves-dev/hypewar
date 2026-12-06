@@ -7,7 +7,8 @@ import { config } from "./config.js";
 import { connection } from "./solana.js";
 import { pool } from "./db.js";
 
-/** Demo markets (written by scripts/seed-markets.ts) — the only non-DB markets we price. */
+/** Demo markets (devnet markets seeded for the early demo battles, same list as app/src/hypewar/onchain.json) —
+ *  the only non-DB markets we price. */
 const DEMO = new Set<string>(Object.values(JSON.parse(readFileSync(new URL("./demo-markets.json", import.meta.url), "utf8")) as Record<string, string>));
 let known: { at: number; set: Set<string> } | null = null;
 /** Market addresses this API will look up: real battles in the DB + demo markets (refreshed every 30 s). */

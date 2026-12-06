@@ -64,7 +64,7 @@ export function Battles() {
   const ALL = useChainPrices(merged);
 
   // Hero: always a real battle when there is one (live → upcoming → the latest settled, with its evidence),
-  // so a first visit never dead-ends on a non-tradable demo. Demo only if no real battle exists at all.
+  // so a first visit never dead-ends.
   const real = ALL.filter((m) => m.real);
   const featured =
     [...real].filter((m) => m.status === 'live' && m.b && isPeak(m) && !lopsided(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
@@ -76,7 +76,7 @@ export function Battles() {
   const chainStats = useChainStats(); // counted from Solana, same as /stats
 
   const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
-  const byRelevance = (a: Market, b: Market) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || order[a.status] - order[b.status] || lopsided(a) - lopsided(b) || a.endTs - b.endTs;
+  const byRelevance = (a: Market, b: Market) => order[a.status] - order[b.status] || lopsided(a) - lopsided(b) || a.endTs - b.endTs;
   // The arena lists every event — head-to-head and over/under — filtered by type, length, status and search.
   const needle = q.trim().toLowerCase();
   const base = useMemo(() => ALL.filter((m) =>
@@ -94,7 +94,7 @@ export function Battles() {
   useEffect(() => setShown(PAGE), [kind, dur, sort, needle, filter]);
 
   const rails: Record<Rail, Market[]> = useMemo(() => ({
-    trending: [...live].sort((a, b) => Number(Boolean(b.real)) - Number(Boolean(a.real)) || heatOf(b) - heatOf(a) || b.traders - a.traders).slice(0, 10),
+    trending: [...live].sort((a, b) => heatOf(b) - heatOf(a) || b.traders - a.traders).slice(0, 10),
     ending: [...live].sort((a, b) => a.endTs - b.endTs).slice(0, 10),
     pots: ALL.filter((m) => m.volume > 0 && m.status === 'live').sort((a, b) => b.volume - a.volume).slice(0, 10),
   }), [live, ALL]);
@@ -359,7 +359,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
           {isLive ? <LiveDot label="Live now" /> : <span className="hw-chip hw-chip--glass">{m.status === 'upcoming' ? 'Starts soon' : m.winner ? `Settled · ${resultText(m, m.winner)}` : 'Settling'}</span>}
           <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> {m.b ? 'Featured battle' : `Featured ${KIND_LABEL[m.kind].toLowerCase()}`}</span>
-          {m.real ? <span className="hw-chip hw-chip--glass">Real · Twitch data</span> : <span className="hw-chip hw-chip--glass" style={{ color: 'var(--ax-warning-500)' }}>Demo · fictional</span>}
+          <span className="hw-chip hw-chip--glass">Real · Twitch data</span>
           <HotBadge m={m} />
         </span>
         {watching > 0 && <span className="hw-chip hw-chip--glass"><IconEye size={14} /><span className="ax-num">{compact(watching)}</span> watching</span>}
@@ -409,11 +409,6 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
     </section>
   );
 }
-
-
-
-export default Battles;
-
 
 /** Keeps the arena filter in sync with ?filter= (the top nav "Live" link). */
 function FilterFromUrl({ onFilter }: { onFilter: (f: Filter) => void }) {

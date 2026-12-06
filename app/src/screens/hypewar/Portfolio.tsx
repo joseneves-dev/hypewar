@@ -38,12 +38,15 @@ export function Portfolio() {
   const { publicKey } = useWallet();
   const { setVisible } = useWalletModal();
   const real = connected; // wallet connected → real devnet positions; otherwise nothing to show
+  // Claim state belongs to one wallet: switching or disconnecting starts fresh (and closes the claim toast).
+  const walletKey = publicKey?.toBase58() ?? null;
+  useEffect(() => { setClaimed(false); setJustClaimed(0); setToast(false); }, [walletKey]);
 
   const rows: Row[] = real
     ? (positions ?? []).flatMap((cp) => {
         const base = findMarket(cp.marketId);
         if (!base) return [];
-        const endTs = base.real ? base.endTs : cp.endTs; // real battles: battle end (the chain market closes at 90%)
+        const endTs = base.endTs; // the battle end, not the chain market's (it closes at 90%)
         const m: Market = { ...base, endTs, status: cp.resolved ? 'settled' : Date.now() < endTs ? 'live' : base.status === 'review' ? 'review' : 'disputing', priceA: cp.priceSide === null ? base.priceA : cp.side === 'a' ? cp.priceSide : 1 - cp.priceSide, marketPda: cp.address };
         const settled = cp.resolved;
         const won = Boolean(cp.won);
@@ -59,7 +62,6 @@ export function Portfolio() {
 
   const claim = async () => {
     setClaimError(null);
-    if (!real) { setClaimed(true); setToast(true); return; }
     if (!pmamm) return setVisible(true);
     setClaiming(true);
     try {
@@ -200,7 +202,7 @@ export function Portfolio() {
         )}
       </div>
 
-      {toast && <HwToast title={real ? `${musdc(justClaimed)} claimed` : 'Demo claim'} message={real ? 'Winnings are in your wallet. Devnet mUSDC — bragging rights are real though.' : 'These are demo tickets — nothing was sent. Connect a wallet to claim real winnings.'} onClose={closeToast} icon={<IconTrophy size={18} />} />}
+      {toast && <HwToast title={`${musdc(justClaimed)} claimed`} message="Winnings are in your wallet. Devnet mUSDC — bragging rights are real though." onClose={closeToast} icon={<IconTrophy size={18} />} />}
     </div>
   );
 }
@@ -259,5 +261,3 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
     </article>
   );
 }
-
-export default Portfolio;

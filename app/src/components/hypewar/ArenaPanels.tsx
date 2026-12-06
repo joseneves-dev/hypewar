@@ -46,7 +46,7 @@ export function RaceChart({ m }: { m: Market }) {
     <section className="ax-card ax-card--bleed hx-race" role="region" aria-label="Race chart">
       <div className="ax-card__header">
         <div className="ax-card__titles">
-          <span className="ax-card__eyebrow">{!m.real ? 'Simulated demo data' : m.status === 'live' ? `Live from the ${sourceName(m)}` : `Final data from the ${sourceName(m)}`}</span>
+          <span className="ax-card__eyebrow">{m.status === 'live' ? `Live from the ${sourceName(m)}` : `Final data from the ${sourceName(m)}`}</span>
           <h2 className="ax-card__title">The race</h2>
         </div>
         {last && (
@@ -194,7 +194,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
         <span className="hx-trust__seal" aria-hidden="true"><IconShield size={30} /></span>
         <span>
           <span className="hx-trust__eyebrow">Provably fair</span>
-          <h2 className="hx-trust__title">{m.real ? <>Settled by the official {PLATFORM[m.platform].label} API</> : <>How a real battle would settle</>}</h2>
+          <h2 className="hx-trust__title">Settled by the official {PLATFORM[m.platform].label} API</h2>
           <span className="hx-trust__sub">One resolver, every input public and hashed on Solana.</span>
         </span>
       </div>
@@ -224,7 +224,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           <dt>Source</dt><dd>{sourceName(m)} (official)</dd>
           <dt>Tie / missing data</dt><dd>Goes to review — an admin decides and the reason is shown</dd><dt>Last 10%</dt><dd>No new bets (the on-chain market closes at 90%)</dd>
           <dt>Dispute window</dt><dd>After the end snapshot, before payout</dd>
-          <dt>Creators</dt><dd>{!m.real ? 'Fictional demo — not tradable' : m.affiliated ? 'Opted in — verified via bio code' : 'Not affiliated — real public Twitch numbers'}</dd>
+          <dt>Creators</dt><dd>Not affiliated — real public Twitch numbers</dd>
         </dl>
       )}
     </section>

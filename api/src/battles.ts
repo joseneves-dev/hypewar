@@ -12,14 +12,14 @@ import { config } from "./config.js";
 import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
 import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
-import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isPmAmmResolve, lineOf, needsLpPull, tradingEndOf } from "./outcome.js";
+import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, needsLpPull, tradingEndOf } from "./outcome.js";
 import { withdrawAllLp } from "./lp.js";
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
 export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
 const DISPUTE_MINUTES = Number(process.env.DISPUTE_MINUTES ?? 60);
 
-export interface SideInfo { login: string; id: string; displayName: string; image: string }
+interface SideInfo { login: string; id: string; displayName: string; image: string }
 interface MarketRow {
   id: string; market_pda: string; kind: string; metric: Metric; side_a: SideInfo; side_b: SideInfo | null;
   rule: { type: string; threshold?: number; group_pda?: string; leg?: number; legs?: string[] }; start_ts: Date; end_ts: Date; status: string;
@@ -42,7 +42,7 @@ async function postMemo(text: string): Promise<string> {
  * Opening YES price from the live numbers, so a market doesn't open at a free 50/50.
  * Uses the same time-aware model as the live "Model odds", clamped to 20–80% so every market opens
  * with real doubt.
- * - peak battles: current viewers of both channels, σ widened 2.5x (one reading is thin evidence).
+ * - peak battles: current viewers of both channels (one reading: the model's prior σ, calibrated on opening odds).
  * - peak over/under: chance the peak reaches the line from current viewers (no widening: a wider σ
  *   would make crossing MORE likely, not less certain).
  * - follower gain (battle or over/under): 50% — at the start both gains are 0 and we don't know the
@@ -84,7 +84,7 @@ export async function modelFor(m: { id: string; metric: Metric; end_ts: Date; ki
   }
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
-    [m.id, new Date(m.end_ts.getTime() + 120_000)]);
+    [m.id, new Date(m.end_ts.getTime() + END_GRACE_MS)]);
   const byT = new Map<number, ModelPoint>();
   for (const r of rows) {
     const t = r.taken_at.getTime();
@@ -138,8 +138,8 @@ async function requireEstablished(users: { id: string; login: string }[]) {
 }
 
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
-export async function createBattle(input: { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number; startPriceBps?: number }) {
-  const opts = { ...validateBattle(input), startPriceBps: input.startPriceBps };
+export async function createBattle(input: { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number }) {
+  const opts = validateBattle(input);
   const users = (await getUsers(opts.b ? [opts.a, opts.b] : [opts.a])).body.data;
   const find = (l: string) => users.find((u) => u.login === l.toLowerCase());
   const ua = find(opts.a);
@@ -161,7 +161,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
 
   const { client } = await resolverClient();
   const label = opts.metric === "peak_viewers" ? "peak" : opts.metric === "goes_live" ? "live" : "followers";
-  const startPriceBps = opts.startPriceBps ?? (goLive ? Math.round(Math.min(0.8, Math.max(0.2, goLiveProbability(Math.round(opts.minutes * 60), false))) * 10_000) : await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line));
+  const startPriceBps = goLive ? Math.round(Math.min(0.8, Math.max(0.2, goLiveProbability(Math.round(opts.minutes * 60), false))) * 10_000) : await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line);
   const battleSecs = Math.round(opts.minutes * 60);
   const start = new Date();
   // A 429 while the SDK reads accounts (before anything is sent) is safe to retry; anything later is not
@@ -419,7 +419,9 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
   let memoSig: string | null = null;
   const memo = opts.memo ?? (opts.endIf?.(values) ? "end" : undefined);
   if (memo) {
-    memoSig = await postMemo(`hypewar:${memo}:${m.market_pda}:a=${values.a}:${values.b !== undefined ? `b=${values.b}` : `line=${line}`}:sha256=${hash}`).catch((e) => {
+    // b= for battles, line= for over/unders, neither for go-live and group legs.
+    const other = values.b !== undefined ? `:b=${values.b}` : line !== undefined ? `:line=${line}` : "";
+    memoSig = await postMemo(`hypewar:${memo}:${m.market_pda}:a=${values.a}${other}:sha256=${hash}`).catch((e) => {
       console.warn(`[battles] memo failed for ${m.id}: ${(e as Error).message}`);
       return null;
     });
@@ -433,7 +435,7 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
       "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$3,$4,$5,$6)",
       [m.id, values.a, t, rawPath, hash, memoSig]);
   }
-  return { values, hash, rawPath, memoSig, memo };
+  return { values, hash, memoSig, memo };
 }
 
 
@@ -577,7 +579,7 @@ async function recoverLp(m: MarketRow) {
     } catch (e) {
       const msg = String((e as Error).message);
       // A program refusal means there is nothing to claim on that step; anything else (RPC, timeout) retries next tick.
-      if (!/custom program error|Simulation failed|AccountNotInitialized|could not find|insufficient/i.test(msg)) throw e;
+      if (!isNothingToClaim(msg)) throw e;
       nothing++;
     }
   }
@@ -601,7 +603,8 @@ async function tick() {
       try {
         if (m.status === "review") { console.warn(`[battles] group ${g} needs an admin decision: POST /groups/${g}/winner {"leg":n}`); continue; }
         if (m.status === "open") await proposeGroup(g!, now);
-        else if (m.status === "proposed") {
+        // pm-AMM refuses a resolve before the on-chain end (an early admin decision can get here sooner): wait quietly.
+        else if (m.status === "proposed" && now.getTime() >= tradingEndOf(m) + 5_000) {
           const { rows: rr } = await pool.query<{ dispute_until: Date }>("SELECT dispute_until FROM resolutions WHERE market_id = $1", [m.id]);
           if (rr[0] && now >= rr[0].dispute_until) await resolveGroupOnChain(g!);
         }
@@ -640,6 +643,8 @@ async function tick() {
         }
         await propose(m, end, late);
       } else if (m.status === "proposed") {
+        // pm-AMM refuses a resolve before the on-chain end (an early admin decision can get here sooner): wait quietly.
+        if (now.getTime() < tradingEndOf(m) + 5_000) continue;
         const { rows: rr } = await pool.query<{ outcome: "yes" | "no"; dispute_until: Date }>("SELECT outcome, dispute_until FROM resolutions WHERE market_id = $1", [m.id]);
         const r = rr[0];
         if (!r || now < r.dispute_until) continue;
@@ -649,20 +654,22 @@ async function tick() {
       console.warn(`[battles] tick failed for ${m.id}: ${(e as Error).message}`);
     }
   }
-  // Resolved group legs whose resolve signature wasn't visible yet when they were recorded (a few per tick).
-  // Only for a day after settlement, so a leg whose resolve can't be found doesn't cost RPC reads every tick forever.
+  // Resolved markets whose resolve signature wasn't visible yet when they were recorded (group legs, or a market
+  // whose own resolve timed out but landed), a few per tick. Only for a day after settlement, so a market whose
+  // resolve can't be found doesn't cost RPC reads every tick forever.
   const { rows: noSig } = await pool.query<{ id: string; market_pda: string; start_ts: Date; end_ts: Date }>(
     `SELECT m.id, m.market_pda, m.start_ts, m.end_ts FROM markets m JOIN resolutions r ON r.market_id = m.id
-     WHERE m.status = 'resolved' AND m.kind = 'group_leg' AND r.resolve_sig IS NULL AND r.finalized_at > now() - interval '1 day'
+     WHERE m.status = 'resolved' AND r.resolve_sig IS NULL AND r.finalized_at > now() - interval '1 day'
      ORDER BY m.end_ts DESC LIMIT 3`);
   for (const m of noSig) {
     const sig = await findResolveSig(new PublicKey(m.market_pda), tradingEndOf(m) - 120_000).catch(() => null);
     if (sig) await pool.query("UPDATE resolutions SET resolve_sig = $2 WHERE market_id = $1 AND resolve_sig IS NULL", [m.id, sig]);
   }
   // Decided before the on-chain trading end: take the house's liquidity out now (a few per tick; retried on failure).
+  // Random order: a market that keeps failing can't hold a slot forever.
   const { rows: decided } = await pool.query<MarketRow>(
     `SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id
-     WHERE m.status IN ('proposed','review') AND r.lp_pulled_at IS NULL AND m.market_pda IS NOT NULL AND m.end_ts > now() ORDER BY m.end_ts`);
+     WHERE m.status IN ('proposed','review') AND r.lp_pulled_at IS NULL AND m.market_pda IS NOT NULL AND m.end_ts > now() ORDER BY random()`);
   for (const m of decided.filter((d) => needsLpPull(d, Date.now())).slice(0, 3)) {
     try {
       const sig = await withdrawAllLp(new PublicKey(m.market_pda!));
@@ -670,9 +677,10 @@ async function tick() {
       console.log(`[battles] ${m.id} decided before trading ended — liquidity pulled: ${sig ?? "none left"}`);
     } catch (e) { console.warn(`[battles] liquidity pull failed for ${m.id}: ${(e as Error).message}`); }
   }
-  // Settled markets whose liquidity hasn't been pulled back yet (a few per tick).
+  // Settled markets whose liquidity hasn't been pulled back yet (a few per tick, in random order so a market that
+  // keeps failing can't hold a slot forever).
   const { rows: settled } = await pool.query<MarketRow>(
-    "SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id WHERE m.status = 'resolved' AND r.lp_recovered_at IS NULL AND m.market_pda IS NOT NULL ORDER BY m.end_ts LIMIT 3");
+    "SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id WHERE m.status = 'resolved' AND r.lp_recovered_at IS NULL AND m.market_pda IS NOT NULL ORDER BY random() LIMIT 3");
   for (const m of settled) {
     try { await recoverLp(m); } catch (e) { console.warn(`[battles] LP recovery failed for ${m.id}: ${(e as Error).message}`); }
   }

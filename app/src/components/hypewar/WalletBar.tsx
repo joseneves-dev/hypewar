@@ -120,5 +120,3 @@ export function WalletBar() {
     </div>
   );
 }
-
-export default WalletBar;

@@ -2,9 +2,9 @@
 
 # Creator Battles — 5-day hackathon plan (prediction markets on social metrics)
 
-**Chosen plan** (3 Dec 2026): 3 of 3 review agents voted for this over `PLAN.md` (attention perps) — judge 35 vs 23/50, feasibility ~60% vs ~25% chance to ship, product/investor 25 vs 16/50.
+**Chosen plan** (3 Dec 2026).
 
-**Three changes applied after the vote:**
+**Three changes applied after review:**
 1. ~~Recruiting real creators~~ — **dropped (no time; hackathon project only).** The opt-in flow is built and demoed with **your own Twitch/YouTube account**; demo markets use public numbers of public streamers, labelled "demo, not affiliated". Traction for the pm-AMM bounty will be low — main track is the focus.
 2. **No custom Anchor program** — metadata/registry/evidence off-chain (Postgres + public JSON), evidence hash posted on-chain with a Memo transaction next to the pm-AMM resolve. Creator fee = 0 for now (designed, not built).
 3. Non-opt-in markets only for the demo, on public numbers, clearly labelled — production would list opted-in creators only.
@@ -141,14 +141,14 @@ Public evidence: each raw API response saved as JSON, served at `/evidence/<mark
 
 | Part | Choice | Why |
 |---|---|---|
-| Language | **TypeScript everywhere**, Node 24, npm | you already use TS + Node (arb-scraper, oraclecanary indexer) |
+| Language | **TypeScript everywhere**, Node 24, npm | one language for the API, the worker and the app |
 | Chain client | `@pm-amm/sdk` 0.2.0 + `@solana/web3.js` ^1.98.4 (v1) + `@anchor-lang/core` ^1.0.1 + `@solana/spl-token` ^0.4.14 + `@solana/spl-memo` | exactly the SDK's peer deps; web3.js v1 only (not `@solana/kit`), one copy |
-| Frontend | **Vireo template, Next.js edition** (`C:\projetos\vireo\Templates\Next`: Next.js 15.3 App Router + React 19 + Tailwind 4 + **ApexCharts**, `--ax-*` design tokens, AppLayout/Sidebar/Header/CommandPalette) + `@solana/wallet-adapter-react` (Solflare, Phantom) + pm-AMM burner wallet + `@tanstack/react-query` | licensed template, same framework as pm-AMM's reference app (React) → copy their wallet/Buffer setup into Vireo |
-| API service `api/` (REST + snapshotter + resolver) | **TypeScript**, Node 24 + `tsx`, **Hono** for the REST API, **Postgres 16** (`pg`), plain `fetch` for Twitch/YouTube, `setInterval` loops | one process; same pattern as your oraclecanary indexer; Postgres because you already use it (`pg` in arb-scraper/oraclecanary) and it runs in Docker anyway |
+| Frontend | **Vireo template, Next.js edition** (Next.js 15.3 App Router + React 19 + Tailwind 4 + **ApexCharts**, `--ax-*` design tokens, AppLayout/Sidebar/Header/CommandPalette) + `@solana/wallet-adapter-react` (Solflare, Phantom) + pm-AMM burner wallet + `@tanstack/react-query` | licensed template, same framework as pm-AMM's reference app (React) → copy their wallet/Buffer setup into Vireo |
+| API service `api/` (REST + snapshotter + resolver) | **TypeScript**, Node 24 + `tsx`, **Hono** for the REST API, **Postgres 16** (`pg`), plain `fetch` for Twitch/YouTube, `setInterval` loops | one process; Postgres because it is familiar and runs in Docker anyway |
 | Dev environment | **Docker Compose**: `db` (postgres:16), `api` (node:24, `tsx watch`, source mounted), `app` (node:24, `next dev`, source mounted), named volumes for `node_modules` and Postgres data, `.env` file | same setup on any machine; one `docker compose up`; production reuses the api Dockerfile |
 | Data | Twitch Helix (app access token: `Get Streams`, `Get Users`, `Get Channel Followers`), YouTube Data API v3 (`channels.list`, `videos.list`) | official, free |
 | RPC | Helius devnet (free Developer plan for a month via the hackathon) | public devnet RPC rate-limits |
-| Hosting | App → **Vercel**. API → small VPS or Railway/Fly with a Dockerfile (oraclecanary has one to copy) | must stay up during judging |
+| Hosting | App → **Vercel**. API → small VPS or Railway/Fly with a Dockerfile | must stay up during judging |
 | Repo layout | `app/` (Next.js), `api/` (REST API, snapshotter, resolver), `shared/` (market types, constants) | |
 
 Not needed: Anchor CLI, Rust, own program, own mint.

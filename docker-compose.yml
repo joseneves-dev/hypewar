@@ -52,7 +52,7 @@ services:
       API_URL_INTERNAL: http://api:8787 # server-side fetches (link previews): localhost here is the app container
       NEXT_PUBLIC_SOLANA_RPC_URL: ${SOLANA_RPC_URL:-https://api.devnet.solana.com}
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - api
     develop:

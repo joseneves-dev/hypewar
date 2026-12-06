@@ -27,14 +27,6 @@
   --ax-chart-4: var(--ax-viz-pink);
   --ax-chart-5: var(--ax-viz-amber);
   --ax-chart-6: var(--ax-viz-emerald);
-
-  /* financial / diverging (spec 01 §11.2) */
-  --ax-chart-up:   var(--ax-success-500);  /* light #2E9E5B */
-  --ax-chart-down: var(--ax-danger-500);   /* light #D24535 */
-
-  /* delta chip semantics used in KPI cards (preview --emerald/--red) */
-  --ax-delta-up:   var(--ax-viz-emerald);
-  --ax-delta-down: var(--ax-viz-red);
 }
 
 [data-ax-theme="dark"] {
@@ -46,6 +38,4 @@
   --ax-viz-emerald: #34D399;
   --ax-viz-red:     #FB7185;
   /* chart-1 still = var(--ax-accent) (now the dark lightened accent) */
-  --ax-chart-up:   var(--ax-success-500);  /* dark #46B36F */
-  --ax-chart-down: var(--ax-danger-500);   /* dark #E26A5B */
 }

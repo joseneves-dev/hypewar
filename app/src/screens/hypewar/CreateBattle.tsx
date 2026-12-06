@@ -5,7 +5,6 @@ import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } fr
 import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { Scoreboard } from '../../components/hypewar/Scoreboard';
-import { MARKETS } from '../../hypewar/mock';
 import { useNow } from '../../hypewar/useNow';
 import { musdc } from '../../hypewar/format';
 import { IconBolt, IconClock, IconCoins, IconInfo, IconSwords, IconTwitch, IconUsers, IconYouTube } from '../../hypewar/icons';
@@ -40,10 +39,14 @@ const DURATIONS = [
 ];
 const SEEDS = [50, 100, 250, 500];
 
-/* verified creators from the demo roster — suggested opponents */
-const ROSTER: Creator[] = Array.from(
-  new Map(MARKETS.flatMap((m) => [m.a, ...(m.b ? [m.b] : [])]).filter((c) => c.verified).map((c) => [c.handle, c])).values(),
-);
+/* fictional verified creators — suggested opponents in the preview */
+const ROSTER: Creator[] = [
+  { handle: 'novaplays', displayName: 'NovaPlays', platform: 'twitch', verified: true, followers: 412_000, color: 'var(--ax-viz-violet)' },
+  { handle: 'kairo_live', displayName: 'Kairo', platform: 'twitch', verified: true, followers: 388_500, color: 'var(--ax-viz-cyan)' },
+  { handle: 'rookierush', displayName: 'RookieRush', platform: 'twitch', verified: true, followers: 96_300, color: 'var(--ax-viz-emerald)' },
+  { handle: 'junoeats', displayName: 'Juno Eats', platform: 'youtube', verified: true, followers: 640_000, color: 'var(--ax-viz-amber)' },
+  { handle: 'zedzoom', displayName: 'ZedZoom', platform: 'twitch', verified: true, followers: 731_000, color: 'var(--ax-viz-cyan)' },
+];
 
 const STEPS = [
   { label: 'The format', hint: 'Type & metric', icon: <IconSwords size={18} /> },
@@ -298,5 +301,3 @@ export function CreateBattle() {
     </div>
   );
 }
-
-export default CreateBattle;

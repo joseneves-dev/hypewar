@@ -57,9 +57,8 @@
 
   /* Verdigris default ramp (so :root w/o [data-ax-accent] resolves
      the --ax-accent-* stops the role aliases above reference) */
-  --ax-accent-50:#E8F4F0; --ax-accent-100:#C9E6DD; --ax-accent-200:#9AD2C3;
-  --ax-accent-300:#63B8A3; --ax-accent-400:#39A185; --ax-accent-500:#1E856C;
-  --ax-accent-600:#197059; --ax-accent-700:#155C49; --ax-accent-800:#10463A; --ax-accent-900:#0B3029;
+  --ax-accent-50:#E8F4F0; --ax-accent-500:#1E856C;
+  --ax-accent-600:#197059; --ax-accent-700:#155C49;
 
   /* ── ambient glow blob colors (light = pale/soft, see recipes §6) ── */
   --ax-glow-1: rgba(255, 176, 120, 0.16);   /* warm-amber, paler than dark */

@@ -99,5 +99,3 @@ export function HypeShell({ children }: { children: ReactNode }) {
     </>
   );
 }
-
-export default HypeShell;

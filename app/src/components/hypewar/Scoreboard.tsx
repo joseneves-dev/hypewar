@@ -15,7 +15,7 @@ import { IconFlame, IconTrophy } from '../../hypewar/icons';
 import { CreatorAvatar, CreatorName, DemoBadge, PlatformBadge } from './Bits';
 import {
   GlowAvatar, IconTrendDown, IconTrendUp, LivePill, clockCells, momentum, outcomeLabel, projection, sideColor,
-  useCountUp, useLiveTicker,
+  useCountUp,
 } from './ArenaKit';
 
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -96,21 +96,19 @@ function Fighter({ m, side }: { m: Market; side: Side }) {
   // Peak battles show each side's peak (what decides the result), others the latest reading.
   const raw = scoreOf(m, side) ?? 0;
   const base = first ? (side === 'a' ? first.a : (first.b ?? 0)) : 0;
-  const liveVal = useLiveTicker(raw, m.status === 'live' && !m.real, side === 'a' ? 3 : 7); // real battles show the real number
-  const shown = useCountUp(liveVal);
+  const shown = useCountUp(raw);
   const other = scoreOf(m, side === 'a' ? 'b' : 'a') ?? 0;
   const leading = !!last && raw > other;
   const won = m.winner === side;
   const lost = m.winner !== undefined && !won;
   const change = raw - base;
-  const pctMetric = m.metricUnit === '%';
 
   return (
     <div className={`hx-fighter hx-fighter--${side}${lost ? ' is-lost' : ''}${won ? ' is-won' : ''}`} style={{ '--c': c.color } as CSSProperties}>
       <GlowAvatar c={c} size={104} live={m.status === 'live'} dim={lost} crown={won} />
       <CreatorName c={c} align="center" />
       <span className="hx-fighter__num ax-num" aria-label={`${c.displayName}: ${fmt(raw)} ${m.metricUnit}`}>
-        {last ? (pctMetric ? shown.toFixed(0) : fmt(shown)) : '—'}
+        {last ? fmt(shown) : '—'}
       </span>
       <span className="hx-fighter__unit">{isPeak(m) ? `peak ${m.metricUnit}` : m.real && m.metricUnit === 'followers' ? 'followers gained' : m.metricUnit}</span>
       <span className="hx-fighter__chips">
@@ -178,14 +176,13 @@ function GoLiveStatus({ m }: { m: Market }) {
 
 function VsLine({ m, last }: { m: Market; last: number }) {
   const line = m.threshold ?? 0;
-  const liveVal = useLiveTicker(last, m.status === 'live' && !m.real, 5);
-  const shown = useCountUp(liveVal);
+  const shown = useCountUp(last);
   const proj = projection(m);
-  const prog = line ? liveVal / line : 0;
+  const prog = line ? last / line : 0;
   const projP = proj && line ? proj / line : null;
   const scale = Math.max(1.15, prog * 1.06, (projP ?? 0) * 1.08); // track spans 0 .. scale x line
   const at = (v: number) => `${(v / scale) * 100}%`;
-  const need = Math.max(0, line - liveVal);
+  const need = Math.max(0, line - last);
   const won = m.winner;
 
   return (
@@ -198,7 +195,7 @@ function VsLine({ m, last }: { m: Market; last: number }) {
         <div className="hx-solo__nums">
           <span className="hx-solo__now">
             <span className="hx-solo__cap">Right now</span>
-            <span className="hx-fighter__num ax-num" aria-label={`${fmt(liveVal)} ${m.metricUnit}`}>{fmt(shown)}</span>
+            <span className="hx-fighter__num ax-num" aria-label={`${fmt(last)} ${m.metricUnit}`}>{fmt(shown)}</span>
           </span>
           <span className="hx-solo__line">
             <span className="hx-solo__cap">The line</span>
@@ -212,13 +209,13 @@ function VsLine({ m, last }: { m: Market; last: number }) {
         </div>
         <p className="hx-solo__say">
           {m.status !== 'live' && m.status !== 'upcoming' ? (
-            <>Final {isPeak(m) ? 'peak' : 'value'}: <b className="ax-num">{fmt(liveVal)}</b> vs line {fmt(line)} — {liveVal > line ? 'Over' : liveVal < line ? 'Under' : 'exactly on the line'}{won ? <> · <b>{won === 'a' ? 'Over' : 'Under'} won</b></> : ' · settling'}.</>
+            <>Final {isPeak(m) ? 'peak' : 'value'}: <b className="ax-num">{fmt(last)}</b> vs line {fmt(line)} — {last > line ? 'Over' : last < line ? 'Under' : 'exactly on the line'}{won ? <> · <b>{won === 'a' ? 'Over' : 'Under'} won</b></> : ' · settling'}.</>
           ) : need > 0 ? (
             <>Needs <b className="ax-num">+{fmt(need)}</b> more {m.metricUnit}.{proj ? <> On this pace: <b className="ax-num">{compact(proj)}</b> at close {proj >= line ? '— clears the line.' : '— falls short.'}</> : null}</>
           ) : (
             isPeak(m)
-              ? <>Peak cleared the line by <b className="ax-num">{fmt(liveVal - line)}</b> — Over is locked in.</>
-              : <>Over the line by <b className="ax-num">{fmt(liveVal - line)}</b>. Can it hold?</>
+              ? <>Peak cleared the line by <b className="ax-num">{fmt(last - line)}</b> — Over is locked in.</>
+              : <>Over the line by <b className="ax-num">{fmt(last - line)}</b>. Can it hold?</>
           )}
         </p>
       </div>

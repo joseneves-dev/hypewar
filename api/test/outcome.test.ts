@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { END_GRACE_MS, classifyTx, decideGroup, decideOutcome, endReadingLate, isPmAmmResolve, needsLpPull, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
+import { END_GRACE_MS, classifyTx, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, needsLpPull, lineOf, tradingEndOf, type Reading } from "../src/outcome.ts";
 
 const T0 = Date.UTC(2026, 11, 5, 20, 0);
 const min = (n: number) => new Date(T0 + n * 60_000);
@@ -222,4 +222,14 @@ test("liquidity is pulled only from markets decided while their on-chain trading
   assert.equal(needsLpPull(m("proposed"), at("2026-12-06T09:35:30Z")), false); // trading ends within a minute
   assert.equal(needsLpPull(m("proposed"), at("2026-12-06T12:01:00Z")), false); // normal end: settlement recovers it
   assert.equal(needsLpPull(m("proposed", "group_leg"), at("2026-12-05T18:00:00Z")), false);
+});
+
+test("LP recovery: only a program refusal means nothing to claim; transient failures are retried", () => {
+  // The program said no (e.g. NoResidualsToClaim): nothing to claim on that step.
+  assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Error processing Instruction 1: custom program error: 0x1781. \nLogs: [...]"), true);
+  assert.equal(isNothingToClaim("AnchorError caused by account: lp_position. Error Code: AccountNotInitialized."), true);
+  // An expired blockhash on a lagging RPC and a resolver without SOL for fees are transient: retry next tick.
+  assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Blockhash not found. \n"), false);
+  assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Attempt to debit an account but found no record of a prior credit. \n"), false);
+  assert.equal(isNothingToClaim("claim residuals timed out"), false);
 });

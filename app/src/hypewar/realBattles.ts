@@ -117,7 +117,7 @@ let cache: Market[] = [];
 const RETRY_MS = 30_000;
 /** Extra reads of a settled battle whose pot or resolve link is still missing (≈ 5 min at 15 s). */
 const SETTLED_READS = 20;
-/** Any market by id: real battle (from the last API fetch) or demo battle. */
+/** Any real battle by id (from the last API fetch). */
 export const findMarket = (id: string): Market | undefined => cache.find((m) => m.id === id);
 
 /** Pot and fans per battle, counted from Solana by GET /stats (one shared fetch, see fetchStats). */

@@ -47,19 +47,17 @@ export function CreatorAvatar({
   size = 48,
   ring = 'creator',
   glow = false,
-  className,
 }: {
   c: Creator;
   size?: number;
   ring?: 'creator' | 'platform';
   glow?: boolean;
-  className?: string;
 }) {
   const initials = c.displayName.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   const ringColor = ring === 'platform' ? PLATFORM[c.platform].color : `color-mix(in oklab, ${c.color} 55%, transparent)`;
   const dim = `var(--hw-av-size, ${size}px)`;
   return (
-    <span className={`hw-avatar${glow ? ' hw-avatar--glow' : ''}${className ? ` ${className}` : ''}`} style={{ '--hw-c': c.color, '--hw-ring': ringColor, '--hw-av-base': `${size}px` } as CSSProperties}>
+    <span className={`hw-avatar${glow ? ' hw-avatar--glow' : ''}`} style={{ '--hw-c': c.color, '--hw-ring': ringColor, '--hw-av-base': `${size}px` } as CSSProperties}>
       <span
         aria-hidden="true"
         className="hw-avatar__face"
@@ -221,12 +219,12 @@ export function Momentum({ m, compact = false }: { m: Market; compact?: boolean 
   );
 }
 
-export function Countdown({ m, now, style }: { m: Market; now: number | null; style?: CSSProperties }) {
+export function Countdown({ m, now }: { m: Market; now: number | null }) {
   const target = m.status === 'upcoming' ? m.startTs : m.endTs;
   const left = now === null ? '—' : timeLeft(target, now);
   const urgent = now !== null && m.status === 'live' && target - now < 15 * 60_000;
   return (
-    <span className={`ax-num hw-countdown${urgent ? ' hw-countdown--urgent' : ''}`} style={style}>
+    <span className={`ax-num hw-countdown${urgent ? ' hw-countdown--urgent' : ''}`}>
       <IconClock size={13} />
       {m.status === 'upcoming' ? `Starts in ${left}` : m.status === 'live' ? left : 'Closed'}
     </span>

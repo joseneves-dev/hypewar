@@ -2,7 +2,7 @@
  * Vireo React — ApexCharts token bridge (logic port of src/js/plugins/charts.js).
  *
  * Pure helpers shared by <ApexChart>: read the live --ax-* palette, build the
- * Aurora base option object, deep-merge, and resolve a color token to a literal.
+ * Aurora base option object and deep-merge.
  * Keeping this framework-free means the Next edition can reuse it untouched.
  */
 import type { ApexOptions } from 'apexcharts';
@@ -11,7 +11,6 @@ const cssVar = (n: string) => getComputedStyle(document.documentElement).getProp
 
 interface Tokens {
   series: string[];
-  accent: string;
   gridColor: string;
   axisText: string;
   labelText: string;
@@ -37,7 +36,6 @@ export function readTokens(): Tokens {
     series: series.length
       ? series
       : ['#38BDF8', '#A78BFA', '#F472B6', '#FBBF24', '#34D399', '#FB7185'],
-    accent: cssVar('--ax-accent') || '#1E856C',
     gridColor: cssVar('--ax-border') || 'rgba(255,255,255,.07)',
     axisText: cssVar('--ax-text-subtle') || '#646E80',
     labelText: cssVar('--ax-text-muted') || '#98A2B3',
@@ -47,16 +45,6 @@ export function readTokens(): Tokens {
     rtl: document.documentElement.getAttribute('dir') === 'rtl',
     reduceMotion: prefersReducedMotion(),
   };
-}
-
-/** token name (`--ax-viz-cyan`) | `var(--ax-viz-cyan)` | literal → concrete color. */
-export function resolveColor(c?: string | null): string | null {
-  if (!c) return null;
-  c = String(c).trim();
-  const m = c.match(/^var\((--[^)]+)\)$/);
-  if (m) return cssVar(m[1]) || null;
-  if (c.startsWith('--')) return cssVar(c) || null;
-  return c;
 }
 
 function abbr(v: unknown): string {
@@ -71,45 +59,41 @@ function abbr(v: unknown): string {
 export interface BaseOpts {
   type: string;
   height?: number;
-  sparkline?: boolean;
-  accent?: boolean;
   legend?: string;
-  stacked?: boolean;
-  tooltip?: boolean;
 }
 
 /** Base ApexCharts options built from tokens (Aurora palette/grid/axis/tooltip). */
 export function apexBase(t: Tokens, o: BaseOpts): ApexOptions {
-  const { type, height = 320, sparkline = false, accent = false, legend = 'bottom', stacked = false, tooltip = true } = o;
+  const { type, height = 320, legend = 'bottom' } = o;
   const isLine = type === 'area' || type === 'line';
   return {
     chart: {
       type: type as ApexChart['type'],
       height,
-      stacked,
+      stacked: false,
       fontFamily: t.fontSans,
       foreColor: t.labelText,
       toolbar: { show: false },
       background: 'transparent',
       redrawOnParentResize: true,
-      sparkline: { enabled: sparkline },
+      sparkline: { enabled: false },
       animations: { enabled: !t.reduceMotion, speed: 280 },
     },
-    colors: accent ? [t.accent, ...t.series.slice(1)] : t.series,
+    colors: t.series,
     grid: {
-      show: !sparkline,
+      show: true,
       borderColor: t.gridColor,
       strokeDashArray: 0,
       xaxis: { lines: { show: false } },
-      yaxis: { lines: { show: !sparkline } },
-      padding: sparkline ? { left: 0, right: 0, top: 0, bottom: 0 } : { left: 8, right: 8 },
+      yaxis: { lines: { show: true } },
+      padding: { left: 8, right: 8 },
     },
     dataLabels: { enabled: false },
     stroke: { width: isLine ? 2 : 0, curve: 'smooth', lineCap: 'round' },
     fill: { type: 'solid', opacity: type === 'area' ? 0.12 : 1 },
     plotOptions: { bar: { borderRadius: 4, columnWidth: '55%' } },
     legend: {
-      show: legend !== 'none' && !sparkline,
+      show: legend !== 'none',
       position: (legend === 'none' ? 'bottom' : legend) as 'bottom',
       horizontalAlign: 'left',
       fontFamily: t.fontSans,
@@ -119,7 +103,7 @@ export function apexBase(t: Tokens, o: BaseOpts): ApexOptions {
       itemMargin: { horizontal: 10 },
     },
     xaxis: {
-      axisBorder: { show: !sparkline, color: t.gridColor },
+      axisBorder: { show: true, color: t.gridColor },
       axisTicks: { show: false },
       labels: { style: { colors: t.axisText, fontFamily: t.fontMono, fontSize: '12px' } },
     },
@@ -129,7 +113,7 @@ export function apexBase(t: Tokens, o: BaseOpts): ApexOptions {
         formatter: (v: number) => abbr(v),
       },
     },
-    tooltip: { enabled: tooltip, theme: t.dark ? 'dark' : 'light', style: { fontFamily: t.fontSans } },
+    tooltip: { enabled: true, theme: t.dark ? 'dark' : 'light', style: { fontFamily: t.fontSans } },
     markers: { size: 0, hover: { size: 5 } },
   };
 }

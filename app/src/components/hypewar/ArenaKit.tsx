@@ -113,20 +113,6 @@ export function useCountUp(target: number, duration = 1100, from = 0.82): number
   return val;
 }
 
-/** Demo "live" ticker: nudges a value every few seconds while the market is live (client only). */
-export function useLiveTicker(base: number, active: boolean, seed = 1, everyMs = 3500): number {
-  const [v, setV] = useState(base);
-  useEffect(() => { setV(base); }, [base]);
-  useEffect(() => {
-    if (!active) return;
-    let s = seed >>> 0;
-    const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-    const t = setInterval(() => setV((x) => Math.max(0, Math.round(x + base * (r() * 0.006 - 0.0015)))), everyMs + seed * 137);
-    return () => clearInterval(t);
-  }, [active, base, seed, everyMs]);
-  return v;
-}
-
 /* ───────────────────────── derived market stats ───────────────────────── */
 
 export const sideColor = (m: Market, s: Side) => (m.b ? (s === 'a' ? m.a.color : m.b.color) : s === 'a' ? 'var(--ax-success-500)' : 'var(--ax-danger-500)');
@@ -240,23 +226,23 @@ function CrownGlyph({ size }: { size: number }) {
 }
 
 /** Fan avatar for wallets — deterministic gradient squircle with two letters. */
-export function FanAvatar({ wallet, size = 36 }: { wallet: string; size?: number }) {
+export function FanAvatar({ wallet }: { wallet: string }) {
   let h = 0;
   for (let i = 0; i < wallet.length; i++) h = (h * 31 + wallet.charCodeAt(i)) >>> 0;
   const hue = h % 360;
   return (
-    <span className="hx-fan" aria-hidden="true" style={{ '--h': hue, '--s': `${size}px` } as CSSProperties}>
+    <span className="hx-fan" aria-hidden="true" style={{ '--h': hue, '--s': '36px' } as CSSProperties}>
       {wallet.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase()}
     </span>
   );
 }
 
 /** Pulsing LIVE pill. */
-export function LivePill({ label = 'Live' }: { label?: string }) {
+export function LivePill() {
   return (
     <span className="hx-live">
       <span className="hx-live__dot" aria-hidden="true" />
-      {label}
+      Live
     </span>
   );
 }
@@ -288,7 +274,7 @@ export function Burst({ colors, count = 28, seed = 7 }: { colors: string[]; coun
 }
 
 /** Toast in Vireo's .ax-toast skin, bottom-centre, auto-dismisses. */
-export function HwToast({ title, message, onClose, tone = 'success', icon }: { title: string; message?: ReactNode; onClose: () => void; tone?: 'success' | 'accent' | 'info'; icon?: ReactNode }) {
+export function HwToast({ title, message, onClose, icon }: { title: string; message?: ReactNode; onClose: () => void; icon?: ReactNode }) {
   useEffect(() => {
     const t = setTimeout(onClose, 5000);
     return () => clearTimeout(t);
@@ -298,7 +284,7 @@ export function HwToast({ title, message, onClose, tone = 'success', icon }: { t
   if (!mounted) return null;
   return createPortal(
     <div className="hx-toast-region" aria-live="polite">
-      <div className={`ax-toast ax-toast--${tone} hx-toast`} role="status">
+      <div className="ax-toast ax-toast--success hx-toast" role="status">
         <span className="ax-toast__icon">{icon ?? <IconCheck size={18} />}</span>
         <div className="ax-toast__content">
           <p className="ax-toast__title">{title}</p>

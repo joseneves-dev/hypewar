@@ -1,4 +1,9 @@
-<p align="center"><img src="app/public/brand/hypewar-lockup.svg" alt="Hypewar" height="56"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/public/brand/hypewar-lockup.svg">
+    <img src="app/public/brand/hypewar-lockup-light.svg" alt="Hypewar" height="56">
+  </picture>
+</p>
 
 # Hypewar — creator battles on Solana
 
@@ -153,7 +158,7 @@ Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  P
 | `GET /health` | API + database status |
 | `GET /battles`, `GET /battles/:id` | real battles, snapshots, model odds, resolution |
 | `GET /stats` | traction read from Solana: battles, user bets, unique wallets, volume, claims, LP deposited/returned/net (cached 5 min; page at `/stats`) |
-| `GET /prices?addrs=a,b` | on-chain prices for many markets (cached 30 s) |
+| `GET /prices?addrs=a,b` | on-chain prices for many markets (cached 60 s) |
 | `GET /twitch/live` | live Twitch channels (cached 60 s) |
 | `POST /faucet` | devnet test funds (limited per wallet / IP / day) |
 | `GET /markets/:id/snapshots` | every raw reading of one battle (side, value, time, evidence path, sha256) |
@@ -161,6 +166,8 @@ Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  P
 | `POST /battles` *(admin)* | create a battle `{a, b, metric: peak_viewers\|follower_gain, minutes, liquidity}` or an over/under `{a, line, metric, minutes}` |
 | `POST /battles/:id/outcome` *(admin)* | decide a battle in review `{outcome: yes\|no, reason}` |
 | `POST /battles/:id/hide` *(admin)* | take a battle off the site and pull its liquidity `{reason}`; `{hidden: false}` puts it back |
+| `POST /groups` *(admin)* | create a "who peaks highest" group `{logins: [3–6 channels], minutes, liquidity}` |
+| `POST /groups/:pda/winner` *(admin)* | decide a group in review `{leg, reason}` |
 
 Admin calls need the header `x-admin-token: $ADMIN_TOKEN`, e.g.
 `curl -X POST $API/battles -H "x-admin-token: $ADMIN_TOKEN" -H "content-type: application/json" -d '{"a":"chan1","b":"chan2","metric":"peak_viewers","minutes":60}'`
@@ -172,11 +179,11 @@ cd api && npm install && npm run wallet:new && cd ..   # resolver wallet (gitign
 #   then fund it with devnet SOL: https://faucet.solana.com
 docker compose watch          # db 127.0.0.1:5434, api 127.0.0.1:8787, app :3000 (hot reload)
 ```
-Tests: `cd api && npm test` — settlement rules (peak / follower gain / over-under, ties, the 2-minute cutoff, data gaps, early line crossing), the odds model (bounds, symmetry, decay, follower gains vs totals, app/API copies identical) and how /stats classifies transactions. They run on every push (GitHub Actions).
+Tests: `cd api && npm test` — settlement rules (peak / follower gain / over-under, ties, the 2-minute cutoff, data gaps, early line crossing), the odds model (bounds, symmetry, decay, follower gains vs totals, app/API copies identical) and how /stats classifies transactions. App tests: `cd app && npm test`. Both run on every push (GitHub Actions).
 
 Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_viewers|follower_gain] [minutes] [liquidity]`,
 `npm run battle:create -- <loginA> --line <n> [peak_viewers|follower_gain] [minutes] [liquidity]` (over/under),
-`npm run markets:seed` (devnet markets for the demo battles), `npm run pmamm:smoke`.
+`npm run pmamm:smoke`.
 
 ## Deploy
 - **API (Railway):** root `api/`, Dockerfile (prod stage), 1 replica, healthcheck `/health`, volume at
@@ -185,7 +192,7 @@ Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_view
   Live at https://hypewar-production.up.railway.app.
 - **App (Vercel):** root `app/`, `NEXT_PUBLIC_API_URL=https://hypewar-production.up.railway.app`, `NEXT_PUBLIC_SOLANA_RPC_URL`.
 
-Product vision and goals: [`docs/VISION.md`](docs/VISION.md). The original planning docs in [`docs/`](docs/) are historical — the build evolved from them.
+Product vision and goals: [`docs/VISION.md`](docs/VISION.md). The original plan, [`docs/PLAN.md`](docs/PLAN.md), is historical — the build evolved from it.
 
 ## License
 **All rights reserved** — see [`LICENSE`](LICENSE). The code is public so it can be read and judged; it may not be

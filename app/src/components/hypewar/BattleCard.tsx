@@ -69,7 +69,7 @@ export function BattleCard({ m, now, variant = 'default', link = true }: { m: Ma
                   </span>
                 ) : <>
                 <span className="hw-bcard__target">
-                  {m.kind === 'milestone' ? 'Target' : 'Line'} <b className="ax-num">{compact(m.threshold ?? 0)}</b>
+                  Line <b className="ax-num">{compact(m.threshold ?? 0)}</b>
                   {last && <span className="hw-bcard__now"> · {live ? (isPeak(m) ? 'peak' : 'now') : m.status === 'settled' ? 'final' : isPeak(m) ? 'peak' : 'so far'} <b className="ax-num">{compact(scoreA)}</b></span>}
                 </span>
                 {last && m.threshold ? (

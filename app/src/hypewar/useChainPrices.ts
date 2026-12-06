@@ -8,7 +8,7 @@ import { startPoll } from './poll';
 const addressOf = (m: Market) => ONCHAIN[m.id] ?? (m.real ? m.marketPda : undefined);
 
 /** Returns the markets with priceA replaced by the on-chain price where one exists. */
-export function useChainPrices(markets: Market[], ms = 30_000): Market[] {
+export function useChainPrices(markets: Market[]): Market[] {
   const key = markets.map(addressOf).filter(Boolean).sort().join(',');
   const [prices, setPrices] = useState<Record<string, { p: number | null }>>({});
   useEffect(() => {
@@ -21,9 +21,9 @@ export function useChainPrices(markets: Market[], ms = 30_000): Market[] {
       Promise.all(chunks.map((c) => fetch(`${API_URL}/prices?addrs=${c}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))))
         .then((parts) => alive && setPrices(Object.assign({}, ...parts)));
     };
-    const stop = startPoll(load, ms); // paused while the tab is hidden
+    const stop = startPoll(load, 30_000); // paused while the tab is hidden
     return () => { alive = false; stop(); };
-  }, [key, ms]);
+  }, [key]);
   return useMemo(() => markets.map((m) => {
     const a = addressOf(m);
     const p = a ? prices[a]?.p : null;

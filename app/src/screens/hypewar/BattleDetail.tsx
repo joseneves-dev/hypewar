@@ -62,7 +62,7 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
         </div>
         <aside className="hx-arena-grid__side" aria-label="Bet and settlement">
           <div className="hx-o-slip"><BetSlip m={m} onPlaced={onPlaced} initialSide={initialSide} chain={chain} /></div>
-          <ModelOdds m={m} now={now} />
+          <ModelOdds m={m} />
           <div className="hx-o-hype"><HypeMeter m={m} /></div>
           <div className="hx-o-trust"><TrustPanel m={m} now={now} /></div>
         </aside>
@@ -70,5 +70,3 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
     </div>
   );
 }
-
-export default BattleDetail;

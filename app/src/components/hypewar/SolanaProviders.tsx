@@ -20,5 +20,3 @@ export function SolanaProviders({ children }: { children: ReactNode }) {
     </ConnectionProvider>
   );
 }
-
-export default SolanaProviders;

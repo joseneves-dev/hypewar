@@ -29,29 +29,6 @@
   --ax-font-mono:    "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-/* ════════════════ CUSTOMIZER FONT OVERRIDE ════════════════
-   The customizer can set the UI face to ANY Google family, so there is
-   deliberately no per-family rule here: ~1,800 families cannot be enumerated as
-   static CSS. Instead the picked family is written as an INLINE --ax-font-sans
-   on <html> (js/core/fonts.js → applyFont, and the blocking script in
-   partials/head.html for the pre-paint pass) — the same mechanism the custom
-   accent colour uses. Inline outranks the :root block above, which is why
-   returning to the default has to clear it rather than restate it.
-
-   `data-ax-font="custom"` is written alongside it, purely so the rule below can
-   match. The shipped default, Inter, removes the attribute AND the inline
-   property, so the designed pairing above wins untouched.
-
-   Picking a family retires the Space Grotesk display face on purpose: a buyer
-   choosing "Poppins" wants Poppins headings too, not a pairing they did not
-   ask for. Code keeps --ax-font-mono either way.
-
-   The webfont itself is fetched on demand — see js/core/fonts.js. Nothing here
-   downloads anything, so an untouched customizer costs zero bytes. */
-[data-ax-font] {
-  --ax-font-display: var(--ax-font-sans);
-}
-
 /* ════════════════ AMBIENT GLOW BACKDROP ════════════════
    Markup: a fixed full-bleed layer behind the app shell.
    <div class="ax-ambient" aria-hidden="true"><i></i></div>
@@ -97,14 +74,6 @@
   -webkit-backdrop-filter: blur(18px) saturate(1.1);
   backdrop-filter: blur(18px) saturate(1.1);
 }
-/* When a combobox inside a card is open, let its absolutely-positioned panel
-   escape the card's overflow:hidden, and lift the card above its siblings so the
-   panel isn't painted behind the next card. Lives here (unlayered) so it beats
-   the .ax-card recipe above — an @layer rule would lose to this unlayered one. */
-.ax-card:has(.ax-combobox__trigger[aria-expanded="true"]) {
-  overflow: visible;
-  z-index: var(--ax-z-sticky);
-}
 /* inset top highlight rim (preview .card::after) */
 .ax-card::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit;
@@ -133,52 +102,11 @@
    but loses its background — white text on untouched glass.
 */
 
-/* Quiet accent tint — lifts one card out of a row without shouting. */
-.ax-card--filled {
-  background: var(--ax-accent-wash);
-  border-color: rgba(var(--ax-accent-rgb), 0.28);
-}
-
-/* Full accent gradient with inverted ink, for the one card that should be
-   read first. Built from --ax-accent, never a fixed hue. */
-.ax-card--gradient {
-  color: var(--ax-on-accent);
-  background: var(--ax-gradient-accent);
-  border-color: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.ax-card--gradient .ax-card__title,
-.ax-card--gradient .ax-card__eyebrow,
-.ax-card--gradient .ax-card__subtitle,
-.ax-card--gradient .ax-num {
-  color: inherit;
-}
-.ax-card--gradient .ax-card__eyebrow,
-.ax-card--gradient .ax-card__subtitle {
-  opacity: 0.82;
-}
-.ax-card--gradient .ax-card__footer {
-  border-top-color: rgba(255, 255, 255, 0.22);
-}
-
 /* Chart flush to the card edge. The body drops its padding so a full-bleed
    area/column chart meets the card boundary instead of floating in a well;
    text inside a bleed body needs its own padded wrapper. */
 .ax-card--bleed > .ax-card__body {
   padding: 0;
-}
-
-/* Recessed and matte — supporting cards that should not compete with the
-   glass ones beside them. */
-.ax-card--flat {
-  background: var(--ax-surface-subtle);
-  box-shadow: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.ax-card--flat::after {
-  box-shadow: none;
 }
 
 /* ════════════════ ACCENT GRADIENT (primary actions, brand mark) ════════════════
@@ -191,38 +119,6 @@
      My Card / balance plate — CONSTANT, does not follow accent */
   --ax-gradient-plate: linear-gradient(135deg, #4F7CF7 0%, #8B5CF6 48%, #EC4899 100%);
 }
-
-/* ════════════════ PRIMARY BUTTON (Aurora pill) ════════════════
-   Reference recipe so components don't re-invent.
-*/
-.ax-btn-primary {
-  display: inline-flex; align-items: center; gap: var(--ax-space-2);
-  font-weight: var(--ax-weight-semibold); font-size: var(--ax-text-sm);
-  color: var(--ax-on-accent); border: 0; cursor: pointer;
-  padding: 11px 17px; border-radius: var(--ax-radius-pill);
-  background: var(--ax-gradient-accent);
-  box-shadow: var(--ax-glow-accent);
-  transition: filter var(--ax-motion-instant) var(--ax-ease-standard);
-}
-.ax-btn-primary:hover { filter: brightness(1.06); }
-.ax-btn-primary:active { filter: brightness(0.97); }
-
-/* ════════════════ NAV ACTIVE STATE (Aurora glow bar) ════════════════
-   Active nav item: accent-wash gradient fill + inset ring + leading
-   glow bar (preview .nav a.on). Selected per spec 01 §13.
-*/
-.ax-nav__item.is-active {
-  color: var(--ax-text-strong);
-  background: linear-gradient(90deg, rgba(var(--ax-accent-rgb),0.16), rgba(var(--ax-accent-rgb),0.04));
-  box-shadow: inset 0 0 0 1px rgba(var(--ax-accent-rgb),0.18);
-}
-.ax-nav__item.is-active::before {
-  content: ""; position: absolute; inset-inline-start: -14px; top: 50%;
-  transform: translateY(-50%); width: 3px; height: 20px;
-  border-radius: 0 3px 3px 0; background: var(--ax-accent);
-  box-shadow: 0 0 12px var(--ax-accent);
-}
-.ax-nav__item.is-active svg { color: var(--ax-accent); opacity: 1; }
 
 /* ════════════════ FOCUS RING (spec 01 §8.4 / §13) ════════════════ */
 /* Generic offset outline for tabbables WITHOUT a bespoke focus style.

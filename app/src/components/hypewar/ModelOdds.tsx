@@ -1,36 +1,23 @@
 'use client';
 /*
  * "Model odds vs Crowd odds": the time-aware fair probability from live data
- * (src/hypewar/model.ts) next to the pm-AMM price the crowd is paying.
- * Real battles get the model from the API; demo battles compute it locally.
+ * (computed by the API, see src/hypewar/model.ts) next to the pm-AMM price the crowd is paying.
  */
-import { useMemo, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import type { Market } from '../../hypewar/types';
-import { fairProbability, type ModelMetric } from '../../hypewar/model';
 import { pct } from '../../hypewar/format';
 import { outcomeLabel, sideColor } from './ArenaKit';
 import { IconInfo } from '../../hypewar/icons';
 
-const metricOf = (m: Market): ModelMetric => (/peak|viewers/i.test(m.metric) ? 'peak_viewers' : 'follower_gain');
-
-/** Model probability for side A (Over for an over/under), or null when there's no data. */
-function useModelOdds(m: Market, now: number | null): number | null {
-  return useMemo(() => {
-    const ou = m.kind === 'over_under' && m.threshold !== undefined;
-    if ((!m.b && !ou && m.kind !== 'go_live' && m.kind !== 'group_leg') || m.status !== 'live') return null;
-    if (m.real) return m.model?.p ?? null;
-    if (ou) return null; // demo lines: no live model
-    if (!m.series.length || now === null) return null;
-    const pts = m.series.map((p) => ({ t: p.t, a: p.a, b: p.b ?? 0 }));
-    // Demo series are anchored to the hour; shift them so the last reading is "now".
-    const shift = now - pts[pts.length - 1].t;
-    return fairProbability(pts.map((p) => ({ ...p, t: p.t + Math.min(0, shift) })), metricOf(m), m.endTs, now)?.p ?? null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m.id, m.real, m.model?.p, m.series.length, m.status, m.endTs, now === null ? 0 : Math.floor(now / 30_000)]);
+/** Model probability for side A (Over for an over/under) from the API, or null when there's none. */
+function modelOdds(m: Market): number | null {
+  const ou = m.kind === 'over_under' && m.threshold !== undefined;
+  if ((!m.b && !ou && m.kind !== 'go_live' && m.kind !== 'group_leg') || m.status !== 'live') return null;
+  return m.model?.p ?? null;
 }
 
-export function ModelOdds({ m, now }: { m: Market; now: number | null }) {
-  const model = useModelOdds(m, now);
+export function ModelOdds({ m }: { m: Market }) {
+  const model = modelOdds(m);
   if (model === null) return null;
   const crowd = m.priceA;
   const edge = model - crowd; // >0: model likes A more than the crowd does
@@ -70,5 +57,3 @@ export function ModelOdds({ m, now }: { m: Market; now: number | null }) {
     </section>
   );
 }
-
-export default ModelOdds;
