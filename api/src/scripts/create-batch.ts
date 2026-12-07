@@ -16,11 +16,13 @@ const TOKEN = process.env.ADMIN_TOKEN;
 if (!TOKEN) throw new Error("ADMIN_TOKEN missing");
 const plan = JSON.parse(readFileSync(process.argv[2], "utf8")) as Record<string, (string | string[])[]>;
 const DUR = {
-  // 100 mUSDC of house liquidity: with 30, one 100 bet swung a 50/50 battle to 95–99%.
+  // House liquidity: 100 for head-to-heads (with 30, one 100 bet swung a 50/50 battle to 95–99%); over/unders use
+  // OU_LIQUIDITY — their pools drift far from fair as the readings come in, and only a bet moves them.
   day: { minutes: 1440, liquidity: 100, factor: 1.25 },
   week: { minutes: 10080, liquidity: 100, factor: 1.6 },
   month: { minutes: 43200, liquidity: 100, factor: 2 },
 };
+const OU_LIQUIDITY = 30;
 /** Round up to two significant figures (18,889 × 1.25 → 24,000). */
 const nice = (x: number) => { const p = 10 ** Math.max(0, Math.floor(Math.log10(x)) - 1); return Math.ceil(x / p) * p; };
 
@@ -40,7 +42,7 @@ for (const [key, items] of Object.entries(plan)) {
       const v = (await getStreams([it as string])).body.data[0]?.viewer_count ?? 0;
       if (!v) { console.log(`skip ${it} (${dur} o/u): offline now, no line`); continue; }
       const line = nice(v * d.factor);
-      jobs.push({ label: `${it} over ${line} (${dur}, now ${v})`, body: { a: it, line, metric: "peak_viewers", minutes: d.minutes, liquidity: d.liquidity } });
+      jobs.push({ label: `${it} over ${line} (${dur}, now ${v})`, body: { a: it, line, metric: "peak_viewers", minutes: d.minutes, liquidity: OU_LIQUIDITY } });
     } else {
       const [a, b] = it as string[];
       jobs.push({ label: `${a} vs ${b} ${kind} (${dur})`, body: { a, b, metric: kind === "peak" ? "peak_viewers" : "follower_gain", minutes: d.minutes, liquidity: d.liquidity } });

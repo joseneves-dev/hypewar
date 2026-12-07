@@ -122,7 +122,9 @@ export function validateBattle(o: { a?: unknown; b?: unknown; line?: unknown; me
   if (metric === "goes_live" && (o.b || hasLine)) throw new Error("goes_live takes one channel (a) and no line");
   const minutes = Number(o.minutes ?? 60);
   if (!Number.isFinite(minutes) || minutes < MIN_MINUTES || minutes > MAX_MINUTES) throw new Error(`minutes must be ${MIN_MINUTES}–${MAX_MINUTES}`);
-  const liquidity = Number(o.liquidity ?? 100);
+  // House backing: 100 for head-to-heads (one 100 bet barely moves a 50/50); 30 for over/unders and go-live, which
+  // drift far from fair once the readings come in (the pool only moves when someone bets) — less for the house to lose.
+  const liquidity = Number(o.liquidity ?? (hasLine || metric === "goes_live" ? 30 : 100));
   if (!Number.isFinite(liquidity) || liquidity < 10 || liquidity > 2000) throw new Error("liquidity must be 10–2000 mUSDC");
   return { a, b, line, metric: metric as Metric, minutes, liquidity };
 }
