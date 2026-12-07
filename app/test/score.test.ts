@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreOf } from '../src/hypewar/format.ts';
-import type { Market } from '../src/hypewar/types.ts';
+import { scoreOf } from '../src/hypewar/format';
+import type { Market } from '../src/hypewar/types';
 
 const END = Date.UTC(2026, 11, 12, 12, 31);
 const battle = (series: Market['series'], endReadingAt?: number) =>
