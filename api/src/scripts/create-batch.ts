@@ -16,9 +16,10 @@ const TOKEN = process.env.ADMIN_TOKEN;
 if (!TOKEN) throw new Error("ADMIN_TOKEN missing");
 const plan = JSON.parse(readFileSync(process.argv[2], "utf8")) as Record<string, (string | string[])[]>;
 const DUR = {
-  day: { minutes: 1440, liquidity: 25, factor: 1.25 },
-  week: { minutes: 10080, liquidity: 30, factor: 1.6 },
-  month: { minutes: 43200, liquidity: 30, factor: 2 },
+  // 100 mUSDC of house liquidity: with 30, one 100 bet swung a 50/50 battle to 95–99%.
+  day: { minutes: 1440, liquidity: 100, factor: 1.25 },
+  week: { minutes: 10080, liquidity: 100, factor: 1.6 },
+  month: { minutes: 43200, liquidity: 100, factor: 2 },
 };
 /** Round up to two significant figures (18,889 × 1.25 → 24,000). */
 const nice = (x: number) => { const p = 10 ** Math.max(0, Math.floor(Math.log10(x)) - 1); return Math.ceil(x / p) * p; };

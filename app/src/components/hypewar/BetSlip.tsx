@@ -11,6 +11,8 @@ import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, p
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { battleUrl, xShareUrl } from '../../hypewar/share';
+import { requestTestFunds } from '../../hypewar/faucet';
+import { X_HANDLE, X_URL } from '../../hypewar/contact';
 import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
@@ -21,7 +23,8 @@ import { quoteBuy, usePmAmm } from '../../hypewar/usePmAmm';
 import { refreshBalances, useMusdcBalance } from './WalletBar';
 import { addCost, refreshPositions } from '../../hypewar/usePositions';
 
-const QUICK = [5, 10, 25, 50, 100];
+// Battles are backed with ~100 test mUSDC: a 25 bet moves 50/50 to about 57%, a 100 bet would swing it to ~75%.
+const QUICK = [5, 10, 25, 50];
 const MAX_STAKE = 10_000;
 
 /** Stake input: digits and one dot, at most 2 decimals, capped at MAX_STAKE. */
@@ -175,9 +178,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     setFunding(true);
     setError(null);
     try {
-      const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: publicKey.toBase58() }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) setError(j.error ?? 'Faucet failed — try again later.');
+      const { ok, body: j } = await requestTestFunds(publicKey.toBase58());
+      if (!ok) setError(j.error ?? 'Faucet failed — try again later.');
       else if (!j.musdc && j.notes?.length) setError(j.notes.join('. '));
       setTimeout(refreshBalances, 1500);
     } catch {
@@ -231,6 +233,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Bet again</button>
             <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</Link>
           </div>
+          <p className="hx-slip__disclaimer" style={{ textAlign: 'center', margin: 0 }}>Results get posted on X — <a className="hw-link" href={X_URL} target="_blank" rel="noreferrer">follow @{X_HANDLE}</a></p>
         </div>
       ) : (
         <form className="hx-slip__form" onSubmit={submit}>
@@ -277,7 +280,9 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <span className="hx-win__cap">Win</span>
             <b className="hx-win__val ax-num">{musdc(shares)}</b>
             <span className="hx-win__sub">
-              {usdc > 0 ? <>{profit >= 0 ? `+${musdc(profit)} profit` : `−${musdc(-profit)} loss even if it wins`} if <b>{outcomeLabel(m, side)}</b> takes it · <b className="ax-num">{(shares / usdc).toFixed(2)}x</b> your stake</> : 'Enter a stake to see your payout'}
+              {usdc <= 0 ? 'Enter a stake to see your payout'
+                : profit >= 0 ? <>+{musdc(profit)} profit if <b>{outcomeLabel(m, side)}</b> takes it · <b className="ax-num">{(shares / usdc).toFixed(2)}x</b> your stake</>
+                : <>At these odds a win pays back less than your stake ({(shares / usdc).toFixed(2)}x)</>}
             </span>
           </div>
 
@@ -314,7 +319,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           )}
           {guestFunding === 'start' && <p role="status" className="hx-slip__disclaimer">Getting your test funds (1,000 mUSDC)…</p>}
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
-          {open && real && connected && balance !== null && (balance < 1 || short) && (
+          {open && real && connected && balance !== null && (balance < 1 || short) && guestFunding !== 'start' && (
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>
               <IconWallet className="ax-btn__icon" />
               <span className="ax-btn__label">{funding ? 'Sending test funds…' : `Get test funds (1,000 mUSDC) — you have ${musdc(balance)}`}</span>

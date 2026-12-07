@@ -48,7 +48,14 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
   const [initialSide, setInitialSide] = useState<Side | undefined>(undefined);
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get('side');
-    if (v === 'a' || v === 'b') setInitialSide(v);
+    if (v === 'a' || v === 'b') {
+      setInitialSide(v);
+      // Came from a "Back X" button: bring the bet slip into view if it starts below the fold (phones).
+      requestAnimationFrame(() => {
+        const slip = document.querySelector('.hx-o-slip');
+        if (slip && slip.getBoundingClientRect().top > window.innerHeight * 0.6) slip.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      });
+    }
   }, []);
 
   return (
@@ -66,7 +73,7 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
         </div>
         <aside className="hx-arena-grid__side" aria-label="Bet and settlement">
           <div className="hx-o-slip"><BetSlip m={m} onPlaced={onPlaced} initialSide={initialSide} chain={chain} /></div>
-          <ModelOdds m={m} />
+          <div className="hx-o-model"><ModelOdds m={m} /></div>
           <div className="hx-o-hype"><HypeMeter m={m} /></div>
           <div className="hx-o-trust"><TrustPanel m={m} now={now} /></div>
         </aside>

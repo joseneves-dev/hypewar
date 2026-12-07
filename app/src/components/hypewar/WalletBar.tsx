@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
-import { API_URL, USDC_MINT } from '../../hypewar/chain';
+import { USDC_MINT } from '../../hypewar/chain';
+import { requestTestFunds } from '../../hypewar/faucet';
 import { IconBolt, IconCoins, IconWallet } from '../../hypewar/icons';
 import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
 import { exportGuestKey } from '../../hypewar/guestWallet';
@@ -58,9 +59,8 @@ export function WalletBar() {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: publicKey.toBase58() }) });
-      const j = await r.json();
-      setMsg(r.ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.02 SOL for fees' : ''}` : j.error ?? 'Faucet failed');
+      const { ok, body: j } = await requestTestFunds(publicKey.toBase58());
+      setMsg(ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.02 SOL for fees' : ''}` : j.error ?? 'Faucet failed');
       setTimeout(refreshBalances, 1500);
     } catch {
       setMsg('Faucet unreachable — is the API running?');

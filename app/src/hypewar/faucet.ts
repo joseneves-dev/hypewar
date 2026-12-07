@@ -1,0 +1,19 @@
+/* Test-funds request. The API serves one claim at a time and answers "busy" to the rest, so two visitors
+ * tapping "Play now" together would see an error: wait a few seconds and ask again instead (up to ~45 s). */
+import { API_URL } from './chain';
+
+export type FaucetReply = { ok: boolean; status: number; body: { error?: string; musdc?: boolean; sol?: boolean; notes?: string[] } };
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function requestTestFunds(wallet: string, tries = 12): Promise<FaucetReply> {
+  for (let i = 0; ; i++) {
+    const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet }) });
+    const body = await r.json().catch(() => ({}));
+    if (r.status === 429 && /busy/i.test(body.error ?? '') && i < tries - 1) {
+      await sleep(2500 + Math.random() * 1500);
+      continue;
+    }
+    return { ok: r.ok, status: r.status, body };
+  }
+}

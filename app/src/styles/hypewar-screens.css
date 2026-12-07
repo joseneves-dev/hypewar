@@ -555,14 +555,16 @@
 .hx-arena-grid__main, .hx-arena-grid__side { display: flex; flex-direction: column; gap: var(--ax-space-5); min-width: 0; }
 /* side column is taller than a viewport, so it is not sticky */
 .hx-arena-grid .ax-card { margin: 0; }
+.hx-o-model:empty { display: none; }
 @media (max-width: 1099.98px) {
   .hx-arena-grid { display: flex; flex-direction: column; }
   .hx-arena-grid__main, .hx-arena-grid__side { display: contents; }
   .hx-o-slip { order: 1; }
   .hx-o-chart { order: 2; }
-  .hx-o-hype { order: 3; }
-  .hx-o-feed { order: 4; }
-  .hx-o-trust { order: 5; }
+  .hx-o-model { order: 3; }
+  .hx-o-hype { order: 4; }
+  .hx-o-feed { order: 5; }
+  .hx-o-trust { order: 6; }
   .hx-arena-grid > * > *, .hx-arena-grid__main > *, .hx-arena-grid__side > * { width: 100%; }
 }
 @media (min-width: 700px) and (max-width: 1099.98px) {

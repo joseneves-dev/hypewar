@@ -94,8 +94,9 @@ export function Battles() {
   useEffect(() => setShown(PAGE), [kind, dur, sort, needle, filter]);
 
   const rails: Record<Rail, Market[]> = useMemo(() => ({
-    trending: [...live].sort((a, b) => heatOf(b) - heatOf(a) || b.traders - a.traders).slice(0, 10),
-    ending: [...live].sort((a, b) => a.endTs - b.endTs).slice(0, 10),
+    // Lopsided battles (one side 80 %+) go last: an empty-looking 99/1 card shouldn't lead a rail.
+    trending: [...live].sort((a, b) => lopsided(a) - lopsided(b) || heatOf(b) - heatOf(a) || b.traders - a.traders).slice(0, 10),
+    ending: [...live].sort((a, b) => lopsided(a) - lopsided(b) || a.endTs - b.endTs).slice(0, 10),
     pots: ALL.filter((m) => m.volume > 0 && m.status === 'live').sort((a, b) => b.volume - a.volume).slice(0, 10),
   }), [live, ALL]);
 
@@ -149,7 +150,7 @@ export function Battles() {
       </header>
 
       <div className="ax-dash-grid">
-        {featured ? <FeaturedHero m={featured} now={now} /> : (
+        {featured ? <FeaturedHero key={featured.id} m={featured} now={now} /> : (
           <section className="ax-card ax-col--8" aria-live="polite">
             <div className="ax-card__body"><p className="hw-meta" style={{ margin: 0 }}>{realBattles.loaded ? 'No battles right now — new ones start when the big streamers go live. Check back tonight.' : 'Loading live battles from Twitch and Solana…'}</p></div>
           </section>
@@ -327,7 +328,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
         <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Back ${c.displayName}` : `See ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Back<span className="hw-pick__name"> {c.displayName}</span></> : ctaFor(m)}</span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Back{' '}<span className="hw-pick__name">{c.displayName}</span></> : ctaFor(m)}</span>
         </Link>
       </div>
     );
@@ -344,7 +345,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
         <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Bet ${label}` : `${ctaFor(m)}: ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Bet<span className="hw-pick__name"> {outcomeLabel(m, side, true)}</span></> : ctaFor(m)}</span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Bet{' '}<span className="hw-pick__name">{outcomeLabel(m, side, true)}</span></> : ctaFor(m)}</span>
         </Link>
       </div>
     );

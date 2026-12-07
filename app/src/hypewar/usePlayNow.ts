@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
-import { API_URL, USDC_MINT } from './chain';
+import { USDC_MINT } from './chain';
+import { requestTestFunds } from './faucet';
 import { GUEST_WALLET_NAME } from './guestWallet';
 
 export function usePlayNow() {
@@ -40,7 +41,7 @@ export function GuestAutoFund() {
       const bal = await connection.getTokenAccountBalance(getAssociatedTokenAddressSync(USDC_MINT, publicKey)).then((r) => r.value.uiAmount ?? 0).catch(() => 0);
       if (bal >= 1) { localStorage.setItem(`hypewar:guest-funded:${key}`, '1'); return; }
       say('start');
-      const r = await fetch(`${API_URL}/faucet`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet: key }) }).catch(() => null);
+      const r = await requestTestFunds(key).catch(() => null);
       if (r?.ok) {
         localStorage.setItem(`hypewar:guest-funded:${key}`, '1');
         setTimeout(() => { window.dispatchEvent(new Event('hw:balance')); say('done'); }, 1500);
