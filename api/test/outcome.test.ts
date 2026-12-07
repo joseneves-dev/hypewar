@@ -56,11 +56,17 @@ test("readings after end + 2 min grace do not count", () => {
   assert.equal(decideOutcome(battle("peak_viewers"), rows, GAP).outcome, "yes");
 });
 
-test("over/under peak: strictly above the line is Over; exactly on the line goes to review", () => {
+test("over/under: strictly above the line is Over; exactly on the line is Under (the question says over), not a tie", () => {
   assert.equal(decideOutcome(ou("peak_viewers", 30_000), readings(60, () => 30_001), GAP).outcome, "yes");
   assert.equal(decideOutcome(ou("peak_viewers", 30_000), readings(60, () => 29_999), GAP).outcome, "no");
   const onLine = decideOutcome(ou("peak_viewers", 30_000), readings(60, () => 30_000), GAP);
-  assert.equal(onLine.flagged, true);
+  assert.equal(onLine.outcome, "no");
+  assert.equal(onLine.flagged, false);
+  const followersOnLine = decideOutcome(ou("follower_gain", 600), readings(60, (t) => 2_000_000 + t * 10), GAP); // +600
+  assert.equal(followersOnLine.outcome, "no");
+  assert.equal(followersOnLine.flagged, false);
+  // A head-to-head tie still goes to review (pm-AMM can only pay one side).
+  assert.equal(decideOutcome(battle("peak_viewers"), readings(60, () => 500, () => 500), GAP).flagged, true);
 });
 
 test("over/under follower gain compares the gain (not the total) with the line", () => {
@@ -199,16 +205,32 @@ test("resolve proof: only the pm-AMM program's own ResolveMarket/ResolveGroupLeg
   assert.equal(isPmAmmResolve(null, PM), false);
 });
 
-test("end reading: go-live is only late after its grace period of extra readings, other battles from the deadline", () => {
+test("end reading: on time up to the 2-min window plus 1 min of slack; go-live is due after its grace period", () => {
   const end = new Date("2026-12-05T23:00:00Z");
   const at = (s: number) => end.getTime() + s * 1000;
-  // go-live: reads until +120 s, then the end reading — the first tick after that (≤ ~60 s + tick time) is on time
+  // go-live: reads until +120 s, then the end reading
   assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(126)), false); // the 23:02:06 case that went to review
-  assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(239)), false);
-  assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(241)), true); // API really was down
+  assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(299)), false);
+  assert.equal(endReadingLate({ kind: "go_live", end_ts: end }, at(301)), true);
   // head-to-head / over-under: due at the deadline
   assert.equal(endReadingLate({ kind: "live_battle", end_ts: end }, at(119)), false);
-  assert.equal(endReadingLate({ kind: "over_under", end_ts: end }, at(121)), true);
+  assert.equal(endReadingLate({ kind: "over_under", end_ts: end }, at(130)), false); // slow tick: still counts
+  assert.equal(endReadingLate({ kind: "over_under", end_ts: end }, at(179)), false);
+  assert.equal(endReadingLate({ kind: "over_under", end_ts: end }, at(181)), true);
+});
+
+test("a tick that starts on time but reaches the battle minutes later: that end reading does not count", () => {
+  // A led all battle; B spikes after the end (a raid). The end reading is taken 6 min after the end (the 6th battle
+  // of a cluster in a slow tick): it must not decide the battle, and the worker sends it to review.
+  const rows = [...readings(60, () => 5000, () => 4000),
+    { side: "a" as const, value: 5000, taken_at: min(66) }, { side: "b" as const, value: 12000, taken_at: min(66) }];
+  const r = decideOutcome(battle("peak_viewers"), rows, GAP, min(66).getTime());
+  assert.equal(r.outcome, "yes"); // decided on the readings inside the window only
+  assert.equal(r.b, 4000);
+  assert.equal(endReadingLate(battle("peak_viewers"), min(66).getTime()), true);
+  // Groups: same cap.
+  const legs = [legRows([10, 50]), [...legRows([30, 40]), { side: "a" as const, value: 90, taken_at: new Date(grp.end_ts.getTime() + 6 * 60_000) }]];
+  assert.equal(decideGroup(grp, legs, 15 * 60_000, grp.end_ts.getTime() + 6 * 60_000).winner, 0);
 });
 
 test("liquidity is pulled only from markets decided while their on-chain trading is still open", () => {

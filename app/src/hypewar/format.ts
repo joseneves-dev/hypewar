@@ -69,11 +69,11 @@ export const isPeak = (m: Market) => /peak/i.test(m.metric);
 
 /**
  * The number that decides the battle for one side: the peak so far for peak-viewer
- * battles (readings up to 2 min after the end, same rule as the settlement), otherwise
- * the latest reading.
+ * battles (readings up to 2 min after the end, or the end reading itself if it landed a little later — same rule as
+ * the settlement), otherwise the latest reading.
  */
 export function scoreOf(m: Market, side: Side): number | null {
-  const pts = m.series.filter((p) => p.t <= m.endTs + 120_000);
+  const pts = m.series.filter((p) => p.t <= Math.max(m.endTs + 120_000, m.endReadingAt ?? 0));
   const val = (p: { a: number; b?: number }) => (side === 'a' ? p.a : p.b ?? 0);
   if (!pts.length) return null;
   return isPeak(m) ? Math.max(...pts.map(val)) : val(pts[pts.length - 1]);

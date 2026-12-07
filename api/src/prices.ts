@@ -34,9 +34,24 @@ function yesPrice(a: Account): number | null {
   return Number.isFinite(p) ? Math.min(0.99, Math.max(0.01, p)) : null;
 }
 
+/** The chain read in progress: requests arriving while it runs wait for it instead of each reading the same accounts
+ *  (they share the rate-limited public RPC with the worker's memos and resolves). */
+let refreshing: Promise<void> | null = null;
+
 export async function pricesFor(addresses: string[]): Promise<Record<string, { p: number | null; resolved: boolean }>> {
   const out: Record<string, { p: number | null; resolved: boolean }> = {};
+  if (refreshing) await refreshing.catch(() => {});
   const stale = addresses.filter((addr) => { const hit = cache.get(addr); return !hit || Date.now() - hit.at >= TTL_MS; });
+  if (stale.length) {
+    const run = refresh(stale);
+    refreshing = run;
+    try { await run; } finally { if (refreshing === run) refreshing = null; }
+  }
+  for (const addr of addresses) { const hit = cache.get(addr); out[addr] = { p: hit?.p ?? null, resolved: hit?.resolved ?? false }; }
+  return out;
+}
+
+async function refresh(stale: string[]): Promise<void> {
   // One getMultipleAccounts per 100 markets (a call per market got the API rate-limited by the devnet RPC).
   for (let i = 0; i < stale.length; i += 100) {
     const chunk = stale.slice(i, i + 100);
@@ -47,6 +62,4 @@ export async function pricesFor(addresses: string[]): Promise<Record<string, { p
       console.warn(`[prices] batch read failed: ${(e as Error).message.slice(0, 120)}`); // keep the last cached values
     }
   }
-  for (const addr of addresses) { const hit = cache.get(addr); out[addr] = { p: hit?.p ?? null, resolved: hit?.resolved ?? false }; }
-  return out;
 }

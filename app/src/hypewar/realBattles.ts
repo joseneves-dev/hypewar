@@ -65,6 +65,9 @@ function toMarket(b: ApiBattle): Market {
     series = [ou ? { t, a: val('a') } : { t, a: val('a'), b: val('b') }];
   }
   const memos = snaps.filter((s) => s.memo_sig && s.side === 'a');
+  // The end reading counts up to 3 min after the end (api outcome.ts endReadingLate), so the score must too.
+  const endSnap = b.end_memo_sig ? memos.find((s) => s.memo_sig === b.end_memo_sig) : undefined;
+  const endReadingAt = endSnap && new Date(endSnap.taken_at).getTime() <= end + 180_000 ? new Date(endSnap.taken_at).getTime() : undefined;
   const metric = goLive ? 'Goes live' : b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
   const at = new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const lineTxt = (line ?? 0).toLocaleString('en-US');
@@ -93,6 +96,7 @@ function toMarket(b: ApiBattle): Market {
     threshold: line,
     startTs: new Date(b.start_ts).getTime(),
     endTs: end,
+    endReadingAt,
     status,
     priceA: 0.5, // replaced by the on-chain price
     volume: 0,

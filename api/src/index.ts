@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -88,18 +89,33 @@ app.get("/health", async (c) => {
   return c.json({ ok: db, db, programId: config.pmAmmProgramId.toBase58() }, db ? 200 : 503);
 });
 
-/** Real battles with their latest values and resolution (newest first). */
+/** Real battles with their latest values and resolution (newest first). Cached 20 s; when it expires, the first
+ *  request rebuilds it and every request arriving meanwhile waits for that same rebuild (not one each). */
 let battlesCache: { at: number; data: unknown } | null = null;
+let battlesLoading: Promise<unknown> | null = null;
 app.get("/battles", async (c) => {
   if (battlesCache && Date.now() - battlesCache.at < 20_000) return c.json(battlesCache.data);
+  battlesLoading ??= loadBattles().finally(() => { battlesLoading = null; });
+  try {
+    return c.json(await battlesLoading);
+  } catch (e) {
+    if (!battlesCache) throw e;
+    console.warn(`[api] /battles rebuild failed, serving the last copy: ${(e as Error).message}`);
+    return c.json(battlesCache.data);
+  }
+});
+async function loadBattles() {
   const { rows } = await pool.query(`
     SELECT m.*, r.outcome, r.dispute_until, r.memo_sig AS end_memo_sig, r.resolve_sig, r.finalized_at, r.override_reason,
       (SELECT json_object_agg(side, value) FROM (SELECT DISTINCT ON (side) side, value FROM snapshots s WHERE s.market_id = m.id ORDER BY side, taken_at DESC) x) AS latest,
-      -- Per side within the scoring window (up to 2 min after the end): peak, first and last reading — so lists
-      -- can show the real score (peak so far / followers gained) without loading every snapshot.
+      -- Per side within the scoring window: peak, first and last reading — so lists can show the real score (peak so
+      -- far / followers gained) without loading every snapshot. Same window as settlement: up to 2 min after the end,
+      -- or the end reading itself if it was taken up to 3 min after (outcome.ts endReadingLate).
       (SELECT json_object_agg(side, json_build_object('max', mx, 'first', f, 'last', l)) FROM (
          SELECT side, max(value) AS mx, (array_agg(value ORDER BY taken_at))[1] AS f, (array_agg(value ORDER BY taken_at DESC))[1] AS l
-         FROM snapshots s WHERE s.market_id = m.id AND s.taken_at <= m.end_ts + interval '2 minutes' GROUP BY side) y) AS score,
+         FROM snapshots s WHERE s.market_id = m.id AND s.taken_at <= GREATEST(m.end_ts + interval '2 minutes',
+           COALESCE((SELECT e.taken_at FROM snapshots e WHERE e.market_id = m.id AND e.sha256 = r.evidence_sha256
+             AND e.taken_at <= m.end_ts + interval '3 minutes' LIMIT 1), m.end_ts)) GROUP BY side) y) AS score,
       -- Go-live: the first stream start at or before the deadline (unix s), null if none.
       CASE WHEN m.kind = 'go_live' THEN (SELECT min(s.value::numeric) FROM snapshots s WHERE s.market_id = m.id AND s.side = 'a'
         AND s.value::numeric > 0 AND s.value::numeric <= extract(epoch FROM m.end_ts)) END AS live_since
@@ -108,8 +124,8 @@ app.get("/battles", async (c) => {
   // Live model odds for battles still running (cheap: a few hundred rows each).
   for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts, kind: r.kind, rule: r.rule }).catch(() => null);
   battlesCache = { at: Date.now(), data: rows };
-  return c.json(rows);
-});
+  return rows;
+}
 
 /** Battles taken off the site: just enough for My bets to keep showing (and claiming) a ticket bought before.
  *  No channel names or pictures: a battle can be hidden because the streamer asked to be removed. */
@@ -296,7 +312,8 @@ app.post("/groups/:pda/winner", async (c) => {
   }
 });
 
-app.post("/faucet", async (c) => {
+// A wallet address is ~44 characters: refuse big bodies before reading them into memory.
+app.post("/faucet", bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }), async (c) => {
   const body = await c.req.json<{ wallet?: string }>().catch(() => ({}) as { wallet?: string });
   if (!body.wallet) return c.json({ error: "wallet is required" }, 400);
   const r = await claimFaucet(body.wallet, clientIp(c));

@@ -45,6 +45,7 @@ export interface Market {
   liveSince?: number; // go-live: start of the stream seen before the deadline (ms)
   startTs: number;
   endTs: number;
+  endReadingAt?: number; // the end reading, when it landed just past the 2-min window and still counted (settlement rule)
   status: MarketStatus;
   priceA: number; // pm-AMM YES price, 0..1
   volume: number; // USDC

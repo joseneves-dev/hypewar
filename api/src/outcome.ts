@@ -2,6 +2,9 @@
 
 /** Readings later than this after end_ts don't count (and a late end snapshot is flagged) — except the end reading itself. */
 export const END_GRACE_MS = 120_000;
+/** How far past the window the end reading itself may land and still count (a slow tick). Later than that it could
+ *  include viewers or follows after the end, so the battle goes to review instead. */
+export const END_READING_SLACK_MS = 60_000;
 /** Share of the battle during which the on-chain market accepts trades. */
 export const TRADING_SHARE = 0.9;
 
@@ -22,12 +25,13 @@ export const tradingEndOf = (m: { start_ts: Date; end_ts: Date }) => {
 
 /**
  * Outcome from the readings inside the window (up to END_GRACE_MS after the end, or up to the end reading when it was
- * taken on time but landed a little later: `endReadingAt`, so a slow tick never decides on an older reading):
+ * taken on time but landed a little later: `endReadingAt`, so a slow tick never decides on an older reading — capped at
+ * END_READING_SLACK_MS past the window; a later one is ignored here and the worker sends the battle to review):
  * peak = max per side, follower_gain = last − first. YES = side A (or Over) wins.
  * `flagged` = not safe to auto-settle (tie, missing data, or a gap that could hide the peak) → admin review.
  */
 export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: number, endReadingAt?: number) {
-  const cutoff = Math.max(m.end_ts.getTime() + END_GRACE_MS, endReadingAt ?? 0);
+  const cutoff = Math.max(m.end_ts.getTime() + END_GRACE_MS, countedEndReading(m, endReadingAt));
   const rows = allRows.filter((r) => r.taken_at.getTime() <= cutoff).sort((x, y) => x.taken_at.getTime() - y.taken_at.getTime());
   if (m.kind === "go_live") return decideGoLive(m, rows, maxGapMs);
   const series = (s: "a" | "b") => rows.filter((r) => r.side === s).map((r) => Number(r.value));
@@ -58,7 +62,8 @@ export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: nu
   }
   const gappy = gapMin * 60_000 > maxGapMs;
   // Ties, missing data and gappy peaks are NOT auto-settled (pm-AMM is binary, so "no" would silently pay B).
-  const flagged = a === null || b === null || a === b || gappy;
+  // Exactly on an over/under line is not a tie: the question is "over" the line, so it is Under (NO).
+  const flagged = a === null || b === null || (a === b && line === undefined) || gappy;
   return { a, b, outcome, flagged, first, last, gappy, gapMin: Math.round(gapMin) };
 }
 
@@ -91,7 +96,7 @@ function decideGoLive(m: OutcomeMarket, rows: Reading[], maxGapMs: number) {
  * higher peak there; a gap in the winner's readings can only hide a higher peak for the winner).
  */
 export function decideGroup(m: { start_ts: Date; end_ts: Date }, legs: Reading[][], maxGapMs: number, endReadingAt?: number) {
-  const cutoff = Math.max(m.end_ts.getTime() + END_GRACE_MS, endReadingAt ?? 0);
+  const cutoff = Math.max(m.end_ts.getTime() + END_GRACE_MS, countedEndReading(m, endReadingAt));
   const info = legs.map((rows) => {
     const r = rows.filter((x) => x.side === "a" && x.taken_at.getTime() <= cutoff).sort((x, y) => x.taken_at.getTime() - y.taken_at.getTime());
     const ts = [m.start_ts.getTime(), ...r.map((x) => x.taken_at.getTime())];
@@ -122,14 +127,18 @@ export function isPmAmmResolve(logs: readonly string[] | null | undefined, progr
 }
 
 /**
- * Whether a market's end reading counts as late (sends the battle to review). Go-live markets keep reading through
- * the grace period after the deadline (a stream that started just before it may not be on Helix yet), so their end
- * reading is only due once that period is over — measuring from the deadline made every "didn't go live" late.
+ * Whether an end reading taken at `atMs` is too late to count (the battle goes to review): more than the grace period
+ * plus END_READING_SLACK_MS after it was due. Judged by when the reading was TAKEN, not when the tick started: a tick
+ * that starts on time but reaches the market minutes later (many battles ending together) must not count it either.
+ * Go-live markets keep reading through the grace period after the deadline (a stream that started just before it may
+ * not be on Helix yet), so their end reading is only due once that period is over.
  */
-export function endReadingLate(m: { kind?: string; end_ts: Date }, nowMs: number): boolean {
-  const due = m.end_ts.getTime() + (m.kind === "go_live" ? END_GRACE_MS : 0);
-  return nowMs > due + END_GRACE_MS;
+export function endReadingLate(m: { kind?: string; end_ts: Date }, atMs: number): boolean {
+  return atMs > endDue(m) + END_GRACE_MS + END_READING_SLACK_MS;
 }
+const endDue = (m: { kind?: string; end_ts: Date }) => m.end_ts.getTime() + (m.kind === "go_live" ? END_GRACE_MS : 0);
+/** The end reading's time if it may count, else 0 (too late: only readings inside the normal window count). */
+const countedEndReading = (m: { kind?: string; end_ts: Date }, at?: number) => (at !== undefined && !endReadingLate(m, at) ? at : 0);
 
 /**
  * A market whose result is already known while its on-chain trading is still open (line crossed early, streamer went

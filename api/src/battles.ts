@@ -6,7 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PublicKey, Transaction, sendAndConfirmTransaction, ComputeBudgetProgram, type TransactionInstruction } from "@solana/web3.js";
 import { createMemoInstruction } from "@solana/spl-memo";
-import { pool } from "./db.js";
+import { inTx, pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
 import { config } from "./config.js";
 import { getFollowerTotal, getStreams, getStreamsById, getUsers } from "./twitch.js";
@@ -34,8 +34,9 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 async function postMemo(text: string): Promise<string> {
   const { kp } = await resolverClient();
   const tx = new Transaction().add(createMemoInstruction(text, [kp.publicKey]));
-  // Capped so a hung RPC can't stall the worker (a late-landing memo is harmless: callers treat failure as "no memo").
-  return withTimeout(sendAndConfirmTransaction(connection, tx, [kp], { commitment: "confirmed" }), 45_000, "memo");
+  // Capped so a hung RPC can't stall the worker — 20 s, so many battles ending together don't push the later end readings
+  // out of their window (a late-landing memo is harmless: callers treat failure as "no memo").
+  return withTimeout(sendAndConfirmTransaction(connection, tx, [kp], { commitment: "confirmed" }), 20_000, "memo");
 }
 
 /**
@@ -279,30 +280,28 @@ async function groupLegs(groupPda: string) {
 }
 
 /** End of a group: end snapshot for every leg, then one decision for all legs (winner YES, others NO). */
-async function proposeGroup(groupPda: string, now: Date) {
+async function proposeGroup(groupPda: string) {
   const legs = await groupLegs(groupPda);
   const open = legs.filter((l) => l.status === "open");
   if (!open.length) return;
-  const late = now.getTime() > legs[0].end_ts.getTime() + END_GRACE_MS;
   // Every leg's end reading at once: one after another, a leg read after several memos could fall past the grace.
   const ends = new Map<string, { hash: string; memoSig: string | null; takenAt: Date }>();
   const results = await Promise.allSettled(open.map((l) => snapshotMarket(l.id, { memo: "end" })));
   for (let i = 0; i < open.length; i++) {
     const r = results[i];
     if (r.status === "fulfilled") { ends.set(String(open[i].id), r.value); continue; }
-    if (!late) throw r.reason; // retry next tick, still inside the grace period
+    if (!endReadingLate(legs[0], Date.now())) throw r.reason; // retry next tick, still inside the window
     console.warn(`[battles] group leg ${open[i].id} end snapshot failed after grace: ${(r.reason as Error).message}`);
   }
   const { rows } = await pool.query<{ market_id: string; side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT market_id, side, value, taken_at FROM snapshots WHERE market_id = ANY($1::bigint[]) ORDER BY taken_at", [legs.map((l) => l.id)]);
-  // The on-time end readings count even if they landed just past the window (not when late: review).
-  const endAt = late ? undefined : Math.max(0, ...[...ends.values()].map((e) => e.takenAt.getTime()));
+  // The end readings count if taken on time (up to a minute past the window); a later one, or a leg without one → review.
+  const endAt = Math.max(0, ...[...ends.values()].map((e) => e.takenAt.getTime()));
+  const late = ends.size < open.length || endReadingLate(legs[0], endAt);
   const d = decideGroup(legs[0], legs.map((l) => rows.filter((r) => String(r.market_id) === String(l.id))), maxGapFor(legs[0]), endAt);
-  const reason = late ? "end snapshot taken late (API was down at end time)" : d.reason;
+  const reason = late ? LATE_REASON : d.reason;
   const disputeUntil = new Date(Math.max(Date.now() + DISPUTE_MINUTES * 60_000, tradingEndOf(legs[0]) + 5_000));
-  const db = await pool.connect();
-  try {
-    await db.query("BEGIN");
+  await inTx(async (db) => {
     for (let i = 0; i < legs.length; i++) {
       await db.query(
         `INSERT INTO resolutions (market_id, value_a_start, value_a_end, value_b_start, value_b_end, outcome, evidence_sha256, memo_sig, dispute_until, override_reason)
@@ -310,13 +309,7 @@ async function proposeGroup(groupPda: string, now: Date) {
         [legs[i].id, null, d.peaks[i], d.winner === i ? "yes" : "no", ends.get(String(legs[i].id))?.hash ?? "unavailable", ends.get(String(legs[i].id))?.memoSig ?? null, disputeUntil, reason]);
       await db.query("UPDATE markets SET status = $2 WHERE id = $1 AND status = 'open'", [legs[i].id, reason ? "review" : "proposed"]);
     }
-    await db.query("COMMIT");
-  } catch (e) {
-    await db.query("ROLLBACK");
-    throw e;
-  } finally {
-    db.release();
-  }
+  });
   console.log(`[battles] group ${groupPda} ${reason ? `needs review (${reason}): POST /groups/${groupPda}/winner {"leg":n}` : `proposed leg ${d.winner}`} peaks=${d.peaks.join(",")}`);
 }
 
@@ -355,9 +348,7 @@ async function resolveGroupOnChain(groupPda: string) {
 
 /** Admin: pick the winning leg of a group in review (tie / gap), or override during the dispute window. */
 export async function setGroupWinner(groupPda: string, leg: number, reason: string) {
-  const db = await pool.connect();
-  try {
-    await db.query("BEGIN");
+  await inTx(async (db) => {
     await db.query("SET LOCAL lock_timeout = '15s'");
     await db.query("SELECT pg_advisory_xact_lock($1)", [LOCK_ID]);
     const { rows } = await db.query<{ id: string; leg: number; status: string }>(
@@ -370,17 +361,11 @@ export async function setGroupWinner(groupPda: string, leg: number, reason: stri
         [r.id, r.leg === leg ? "yes" : "no", reason]);
       await db.query("UPDATE markets SET status = 'proposed' WHERE id = $1", [r.id]);
     }
-    await db.query("COMMIT");
-  } catch (e) {
-    await db.query("ROLLBACK").catch(() => {});
-    throw e;
-  } finally {
-    db.release();
-  }
+  });
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
-async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean } = {}) {
+async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean; onDecided?: () => Promise<void> } = {}) {
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE id = $1", [marketId]);
   const m = rows[0];
   if (!m) throw new Error(`market ${marketId} not found`);
@@ -420,7 +405,14 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
   const rawPath = `/evidence/${m.id}/${file}`;
 
   let memoSig: string | null = null;
-  const memo = opts.memo ?? (opts.endIf?.(values) ? "end" : undefined);
+  const decidedEarly = !opts.memo && Boolean(opts.endIf?.(values));
+  const memo = opts.memo ?? (decidedEarly ? "end" : undefined);
+  // Decided early: take the house's liquidity out BEFORE the result goes public in the memo — someone watching our
+  // wallet could otherwise buy the known winner at the old price. A failed pull is retried at the end of the tick.
+  let lpPulled = false;
+  if (decidedEarly && opts.onDecided) {
+    lpPulled = await opts.onDecided().then(() => true, (e) => { console.warn(`[battles] ${m.id} liquidity pull failed: ${(e as Error).message}`); return false; });
+  }
   if (memo) {
     // b= for battles, line= for over/unders, neither for go-live and group legs.
     const other = values.b !== undefined ? `:b=${values.b}` : line !== undefined ? `:line=${line}` : "";
@@ -438,7 +430,7 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
       "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$3,$4,$5,$6)",
       [m.id, values.a, t, rawPath, hash, memoSig]);
   }
-  return { values, hash, memoSig, memo, takenAt: t };
+  return { values, hash, memoSig, memo, takenAt: t, lpPulled };
 }
 
 
@@ -472,33 +464,27 @@ const crossesLine = (m: MarketRow) => {
 };
 
 /** Record the outcome and move to 'proposed' (dispute window) or 'review' (admin decides) atomically. */
-async function propose(m: MarketRow, end: { hash: string; memoSig: string | null; takenAt?: Date }, late: boolean) {
+const LATE_REASON = "end reading taken late (the API was down or slow at end time)";
+
+async function propose(m: MarketRow, end: { hash: string; memoSig: string | null; takenAt?: Date; lpPulled?: boolean }, late: boolean) {
   // A late end reading (the API was down) is not counted: it could include viewers or followers after the end → review.
   const o = await computeOutcome(m, late ? undefined : end.takenAt);
-  const reason = late ? "end snapshot taken late (API was down at end time)"
+  const reason = late ? LATE_REASON
     : !o.flagged ? null
     : o.a === null || o.b === null ? "missing data"
     : "liveBeforeOpen" in o && o.liveBeforeOpen ? "the stream started before the market opened"
     : o.gappy ? `data gap of ${o.gapMin} min in the readings (the peak may have been missed)`
-    : lineOf(m) !== undefined ? "landed exactly on the line" : "tie";
+    : "tie";
   // pm-AMM can only resolve after the market's on-chain end, so the window never ends before it.
   const disputeUntil = new Date(Math.max(Date.now() + DISPUTE_MINUTES * 60_000, tradingEndOf(m) + 5_000));
-  const db = await pool.connect();
-  try {
-    await db.query("BEGIN");
+  await inTx(async (db) => {
     await db.query(
-      `INSERT INTO resolutions (market_id, value_a_start, value_a_end, value_b_start, value_b_end, outcome, evidence_sha256, memo_sig, dispute_until, override_reason)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (market_id) DO NOTHING`,
-      [m.id, o.first("a"), o.last("a"), o.first("b"), o.last("b"), o.outcome, end.hash, end.memoSig, disputeUntil, reason],
+      `INSERT INTO resolutions (market_id, value_a_start, value_a_end, value_b_start, value_b_end, outcome, evidence_sha256, memo_sig, dispute_until, override_reason, lp_pulled_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (market_id) DO NOTHING`,
+      [m.id, o.first("a"), o.last("a"), o.first("b"), o.last("b"), o.outcome, end.hash, end.memoSig, disputeUntil, reason, end.lpPulled ? new Date() : null],
     );
     await db.query("UPDATE markets SET status = $2 WHERE id = $1 AND status = 'open'", [m.id, reason ? "review" : "proposed"]);
-    await db.query("COMMIT");
-  } catch (e) {
-    await db.query("ROLLBACK");
-    throw e;
-  } finally {
-    db.release();
-  }
+  });
   console.log(`[battles] ${m.id} ${reason ? `needs review (${reason})` : `proposed ${o.outcome}`} (a=${o.a}, b=${o.b})`);
 }
 
@@ -543,9 +529,7 @@ async function resolveOnChain(m: MarketRow, outcome: "yes" | "no") {
 /** Admin decision for a battle in 'review' (or override during the dispute window). */
 export async function setOutcome(marketId: string, outcome: "yes" | "no", reason: string) {
   if (!/^\d+$/.test(marketId)) throw new Error("invalid battle id");
-  const db = await pool.connect();
-  try {
-    await db.query("BEGIN");
+  await inTx(async (db) => {
     await db.query("SET LOCAL lock_timeout = '15s'");
     // Same key as the worker's lock: waits for a running tick, so it can't race resolveOnChain.
     await db.query("SELECT pg_advisory_xact_lock($1)", [LOCK_ID]);
@@ -555,13 +539,7 @@ export async function setOutcome(marketId: string, outcome: "yes" | "no", reason
       [marketId, outcome, reason]);
     if (!r.rowCount) throw new Error("battle is not awaiting a result (not in review/dispute, already settled, or a group leg — use POST /groups/:pda/winner)");
     await db.query("UPDATE markets SET status = 'proposed' WHERE id = $1", [marketId]);
-    await db.query("COMMIT");
-  } catch (e) {
-    await db.query("ROLLBACK").catch(() => {});
-    throw e;
-  } finally {
-    db.release();
-  }
+  });
 }
 
 /**
@@ -592,10 +570,21 @@ async function recoverLp(m: MarketRow) {
   console.log(`[battles] ${m.id} LP recovery: ${sigs.length ? sigs.join(", ") : "nothing left to claim"}${nothing ? ` (${nothing} step(s) had nothing)` : ""}`);
 }
 
+/** Decided early: withdraw the house's liquidity right away, while on-chain trading is still open (after it, nobody
+ *  can trade and settlement recovers the money as usual). */
+async function pullNow(m: MarketRow) {
+  if (tradingEndOf(m) <= Date.now() + 5_000) return;
+  await withdrawAllLp(new PublicKey(m.market_pda));
+}
+
 /** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
 async function tick() {
   const now = new Date();
-  const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
+  const { rows: all } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
+  // Battles that just ended first: their end reading must be taken within minutes, while resolves and claims of
+  // older battles (slow on-chain calls) can wait for the end of the tick.
+  const ended = (m: MarketRow) => m.status === "open" && now >= m.end_ts;
+  const rows = [...all.filter(ended), ...all.filter((m) => !ended(m))];
   const { rows: lastRows } = await pool.query<{ market_id: string; last: Date }>(
     "SELECT market_id, max(taken_at) AS last FROM snapshots WHERE market_id = ANY($1::bigint[]) GROUP BY market_id", [rows.map((r) => r.id)]);
   const lastSnap = new Map(lastRows.map((r) => [String(r.market_id), r.last.getTime()]));
@@ -607,7 +596,7 @@ async function tick() {
       groupsDone.add(g!);
       try {
         if (m.status === "review") { console.warn(`[battles] group ${g} needs an admin decision: POST /groups/${g}/winner {"leg":n}`); continue; }
-        if (m.status === "open") await proposeGroup(g!, now);
+        if (m.status === "open") await proposeGroup(g!);
         // pm-AMM refuses a resolve before the on-chain end (an early admin decision can get here sooner): wait quietly.
         else if (m.status === "proposed" && now.getTime() >= tradingEndOf(m) + 5_000) {
           const { rows: rr } = await pool.query<{ dispute_until: Date }>("SELECT dispute_until FROM resolutions WHERE market_id = $1", [m.id]);
@@ -625,28 +614,28 @@ async function tick() {
     try {
       if (m.status === "open" && now < m.end_ts) {
         if (now.getTime() - (lastSnap.get(String(m.id)) ?? 0) < snapshotEveryMs(m) - 5_000) continue; // not due yet
-        const snap = await snapshotMarket(m.id, { endIf: crossesLine(m) });
+        const snap = await snapshotMarket(m.id, { endIf: crossesLine(m), onDecided: () => pullNow(m) });
         if (snap.memo === "end") {
-          console.log(`[battles] ${m.id} crossed the line (${snap.values.a}) — decided early`);
+          console.log(`[battles] ${m.id} crossed the line (${snap.values.a}) — decided early${snap.lpPulled ? ", liquidity pulled first" : ""}`);
           await propose(m, snap, false);
         }
       } else if (m.status === "open" && m.kind === "go_live" && now.getTime() < m.end_ts.getTime() + END_GRACE_MS) {
         // Keep reading until the grace period ends: a stream that started just before the deadline may not be
         // on Helix yet. Its started_at (≤ deadline) still decides YES the moment it shows up.
         if (now.getTime() - (lastSnap.get(String(m.id)) ?? 0) < 55_000) continue;
-        const snap = await snapshotMarket(m.id, { endIf: crossesLine(m) });
+        const snap = await snapshotMarket(m.id, { endIf: crossesLine(m), onDecided: () => pullNow(m) });
         if (snap.memo === "end") await propose(m, snap, false);
       } else if (m.status === "open") {
-        const late = endReadingLate(m, now.getTime());
         let end: { hash: string; memoSig: string | null; takenAt?: Date };
         try {
           end = await snapshotMarket(m.id, { memo: "end" });
         } catch (e) {
-          if (!late) throw e; // retry next tick while still inside the grace period
+          if (!endReadingLate(m, Date.now())) throw e; // retry next tick while still inside the window
           console.warn(`[battles] ${m.id} end snapshot failed after grace: ${(e as Error).message} — sending to review`);
           end = { hash: "unavailable", memoSig: null };
         }
-        await propose(m, end, late);
+        // Late = the reading was TAKEN too long after the end (not just that this tick started late).
+        await propose(m, end, !end.takenAt || endReadingLate(m, end.takenAt.getTime()));
       } else if (m.status === "proposed") {
         // pm-AMM refuses a resolve before the on-chain end (an early admin decision can get here sooner): wait quietly.
         if (now.getTime() < tradingEndOf(m) + 5_000) continue;
@@ -670,12 +659,12 @@ async function tick() {
     const sig = await findResolveSig(new PublicKey(m.market_pda), tradingEndOf(m) - 120_000).catch(() => null);
     if (sig) await pool.query("UPDATE resolutions SET resolve_sig = $2 WHERE market_id = $1 AND resolve_sig IS NULL", [m.id, sig]);
   }
-  // Decided before the on-chain trading end: take the house's liquidity out now (a few per tick; retried on failure).
-  // Random order: a market that keeps failing can't hold a slot forever.
+  // Decided before the on-chain trading end but the pull at decision time failed (or an admin decided it): take the
+  // house's liquidity out now (retried every tick). Random order: a market that keeps failing can't hold a slot forever.
   const { rows: decided } = await pool.query<MarketRow>(
     `SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id
      WHERE m.status IN ('proposed','review') AND r.lp_pulled_at IS NULL AND m.market_pda IS NOT NULL AND m.end_ts > now() ORDER BY random()`);
-  for (const m of decided.filter((d) => needsLpPull(d, Date.now())).slice(0, 3)) {
+  for (const m of decided.filter((d) => needsLpPull(d, Date.now())).slice(0, 10)) {
     try {
       const sig = await withdrawAllLp(new PublicKey(m.market_pda!));
       await pool.query("UPDATE resolutions SET lp_pulled_at = now() WHERE market_id = $1", [m.id]);
@@ -725,10 +714,13 @@ export async function stopWorker(maxWaitMs: number) {
 export function startWorker(intervalMs = 60_000) {
   const loop = async () => {
     if (running || stopping) return;
+    const started = Date.now();
     running = true;
     try { await lockedTick(); } catch (e) { console.warn(`[battles] tick error: ${(e as Error).message}`); } finally { running = false; }
+    // The next tick one interval after this one STARTED, or right away if it overran (a fixed interval skipped a beat
+    // after a slow tick, which could push the next battle's end reading out of its window).
+    if (!stopping) setTimeout(loop, Math.max(1_000, intervalMs - (Date.now() - started)));
   };
-  setInterval(loop, intervalMs);
   loop();
   console.log(`[battles] worker every ${intervalMs / 1000}s, dispute window ${DISPUTE_MINUTES} min`);
 }

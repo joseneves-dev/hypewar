@@ -67,10 +67,16 @@ function betErrorMessage(msg: string): string {
 
 export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
   const [side, setSide] = useState<Side>(initialSide ?? (m.priceA >= 0.5 ? 'a' : 'b'));
-  // Until the fan picks a side, follow the favourite: the first render has the 50/50 placeholder, the chain price comes later.
+  // Start on the favourite: the first render has the 50/50 placeholder, so take the favourite again once the real
+  // (chain) price is in — then stop. A later price move (someone else's bet) must never switch the fan's pick, and
+  // neither may anything after the fan picks a side or touches the stake.
   const picked = useRef(Boolean(initialSide));
   useEffect(() => { if (initialSide) { picked.current = true; setSide(initialSide); } }, [initialSide]);
-  useEffect(() => { if (!picked.current) setSide(m.priceA >= 0.5 ? 'a' : 'b'); }, [m.priceA]);
+  useEffect(() => {
+    if (picked.current) return;
+    setSide(m.priceA >= 0.5 ? 'a' : 'b');
+    if (chain?.account) picked.current = true;
+  }, [m.priceA, chain?.account]);
   const [amount, setAmount] = useState('5');
   const [phase, setPhase] = useState<'idle' | 'signing' | 'done'>('idle');
   const [toast, setToast] = useState(false);
@@ -266,12 +272,12 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <div className="hx-amount">
             <label className="hx-amount__label" htmlFor="hx-amount">Stake</label>
             <div className="hx-amount__field">
-              <input id="hx-amount" inputMode="decimal" autoComplete="off" value={amount} disabled={!open} onChange={(e) => setAmount(cleanStake(e.target.value))} aria-describedby="hx-amount-help" />
+              <input id="hx-amount" inputMode="decimal" autoComplete="off" value={amount} disabled={!open} onChange={(e) => { picked.current = true; setAmount(cleanStake(e.target.value)); }} aria-describedby="hx-amount-help" />
               <span className="hx-amount__unit">mUSDC</span>
             </div>
             <div className="hx-quick" role="group" aria-label="Quick amounts">
               {QUICK.map((v) => (
-                <button key={v} type="button" disabled={!open} className={`hx-quick__btn${usdc === v ? ' is-on' : ''}`} onClick={() => setAmount(String(v))} aria-label={`${v} mUSDC`}>{v}</button>
+                <button key={v} type="button" disabled={!open} className={`hx-quick__btn${usdc === v ? ' is-on' : ''}`} onClick={() => { picked.current = true; setAmount(String(v)); }} aria-label={`${v} mUSDC`}>{v}</button>
               ))}
             </div>
           </div>
