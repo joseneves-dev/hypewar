@@ -72,7 +72,7 @@ export function WalletBar() {
   if (!connected || !publicKey) {
     return (
       <span className="ax-cluster" style={{ gap: 6, flexWrap: 'nowrap' }}>
-        <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={playNow} disabled={connecting} style={{ whiteSpace: 'nowrap' }} title="Bet with free test money — no wallet app needed">
+        <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={playNow} disabled={connecting} style={{ whiteSpace: 'nowrap' }} title="No wallet app needed">
           <IconBolt className="ax-btn__icon" />
           <span className="ax-btn__label">{connecting ? 'Connecting…' : 'Play now'}</span>
         </button>

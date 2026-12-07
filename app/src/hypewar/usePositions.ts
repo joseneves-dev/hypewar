@@ -17,7 +17,8 @@ import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { ONCHAIN, PROGRAM_ID, readOnlyClient, yesPrice, type MarketAccount } from './chain';
 import type { Side } from './types';
 import { readPositions, type ChainPosition, type PositionReaders } from './positions';
-import { fetchRealBattles } from './realBattles';
+import { fetchRealBattles, fetchRemovedBattles } from './realBattles';
+import { startPoll } from './poll';
 
 
 /* ── locally tracked stake ── */
@@ -69,8 +70,9 @@ export const refreshPositions = () => window.dispatchEvent(new Event('hw:positio
 /** Every market this site knows (seeded demo markets + real battles), id → market address.
  *  A failed battle list throws: without it real tickets would silently vanish from "My bets". */
 async function knownMarkets(): Promise<Record<string, string>> {
-  const real = await fetchRealBattles();
-  return { ...ONCHAIN, ...Object.fromEntries(real.filter((m) => m.marketPda).map((m) => [m.id, m.marketPda!])) };
+  // Removed battles too, so a ticket bought before a battle was taken down stays in My bets.
+  const [real, removed] = await Promise.all([fetchRealBattles(), fetchRemovedBattles()]);
+  return { ...ONCHAIN, ...Object.fromEntries([...real, ...removed].filter((m) => m.marketPda).map((m) => [m.id, m.marketPda!])) };
 }
 
 export function usePositions() {
@@ -137,10 +139,11 @@ export function usePositions() {
   }, [connection, publicKey]);
 
   useEffect(() => {
-    load();
+    // Re-read every minute while the tab is visible: a battle settling turns a ticket into "Claim" without a reload.
+    const stop = startPoll(() => { load(); }, 60_000);
     const on = () => load();
     window.addEventListener('hw:positions', on);
-    return () => window.removeEventListener('hw:positions', on);
+    return () => { stop(); window.removeEventListener('hw:positions', on); };
   }, [load]);
 
   const wallet = publicKey?.toBase58() ?? null;

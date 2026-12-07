@@ -5,11 +5,10 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { IconShield } from '../../hypewar/icons';
+import { CONTACT_EMAIL, mailto } from '../../hypewar/contact';
 import '../../styles/hypewar-screens.css';
 
 const UPDATED = '5 December 2026';
-/** How streamers (or anyone) reach us, e.g. to remove a battle. */
-const CONTACT = { label: 'hello@hypewar.fun', href: 'mailto:hello@hypewar.fun' };
 
 const SECTIONS: { title: string; body: ReactNode }[] = [
   {
@@ -62,7 +61,7 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
     title: 'Streamers',
     body: <>
       If you’re a streamer and want battles about you removed, email us at{' '}
-      <a href={CONTACT.href}>{CONTACT.label}</a> and we’ll take them down.
+      <a href={mailto('Remove a battle')}>{CONTACT_EMAIL}</a> and we’ll take them down (or see <Link href="/contact">Contact</Link>).
     </>,
   },
   {

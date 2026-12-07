@@ -1,6 +1,6 @@
 // Pure settlement rules (no DB, no chain) — used by the worker (battles.ts) and /stats, and unit-tested.
 
-/** Readings later than this after end_ts don't count (and a late end snapshot is flagged). */
+/** Readings later than this after end_ts don't count (and a late end snapshot is flagged) — except the end reading itself. */
 export const END_GRACE_MS = 120_000;
 /** Share of the battle during which the on-chain market accepts trades. */
 export const TRADING_SHARE = 0.9;
@@ -21,12 +21,13 @@ export const tradingEndOf = (m: { start_ts: Date; end_ts: Date }) => {
 };
 
 /**
- * Outcome from the readings inside the window (up to END_GRACE_MS after the end):
+ * Outcome from the readings inside the window (up to END_GRACE_MS after the end, or up to the end reading when it was
+ * taken on time but landed a little later: `endReadingAt`, so a slow tick never decides on an older reading):
  * peak = max per side, follower_gain = last − first. YES = side A (or Over) wins.
  * `flagged` = not safe to auto-settle (tie, missing data, or a gap that could hide the peak) → admin review.
  */
-export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: number) {
-  const cutoff = m.end_ts.getTime() + END_GRACE_MS;
+export function decideOutcome(m: OutcomeMarket, allRows: Reading[], maxGapMs: number, endReadingAt?: number) {
+  const cutoff = Math.max(m.end_ts.getTime() + END_GRACE_MS, endReadingAt ?? 0);
   const rows = allRows.filter((r) => r.taken_at.getTime() <= cutoff).sort((x, y) => x.taken_at.getTime() - y.taken_at.getTime());
   if (m.kind === "go_live") return decideGoLive(m, rows, maxGapMs);
   const series = (s: "a" | "b") => rows.filter((r) => r.side === s).map((r) => Number(r.value));
@@ -89,8 +90,8 @@ function decideGoLive(m: OutcomeMarket, rows: Reading[], maxGapMs: number) {
  * Review when there is no data, a tie at the top, or a gap in a LOSING leg's readings (a gap could hide a
  * higher peak there; a gap in the winner's readings can only hide a higher peak for the winner).
  */
-export function decideGroup(m: { start_ts: Date; end_ts: Date }, legs: Reading[][], maxGapMs: number) {
-  const cutoff = m.end_ts.getTime() + END_GRACE_MS;
+export function decideGroup(m: { start_ts: Date; end_ts: Date }, legs: Reading[][], maxGapMs: number, endReadingAt?: number) {
+  const cutoff = Math.max(m.end_ts.getTime() + END_GRACE_MS, endReadingAt ?? 0);
   const info = legs.map((rows) => {
     const r = rows.filter((x) => x.side === "a" && x.taken_at.getTime() <= cutoff).sort((x, y) => x.taken_at.getTime() - y.taken_at.getTime());
     const ts = [m.start_ts.getTime(), ...r.map((x) => x.taken_at.getTime())];

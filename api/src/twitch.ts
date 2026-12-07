@@ -42,6 +42,8 @@ export interface TwitchStream { user_id: string; user_login: string; user_name: 
 
 export const getUsers = (logins: string[]) => helix<{ data: TwitchUser[] }>("/users", { login: logins });
 export const getStreams = (logins: string[]) => helix<{ data: TwitchStream[] }>("/streams", { user_login: logins, first: "100" });
+/** Live streams by channel id: unlike the login, the id survives a channel rename mid-battle. */
+export const getStreamsById = (ids: string[]) => helix<{ data: TwitchStream[] }>("/streams", { user_id: ids, first: "100" });
 export const getTopStreams = (first = 20, language?: string) => helix<{ data: TwitchStream[] }>("/streams", { first: String(first), ...(language ? { language } : {}) });
 /** Follower total. With an app token Helix returns `total` (the follower list itself needs a moderator user token). */
 export const getFollowerTotal = (broadcasterId: string) => helix<{ total: number }>("/channels/followers", { broadcaster_id: broadcasterId, first: "1" });

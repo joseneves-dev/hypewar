@@ -88,6 +88,7 @@ export function HypeShell({ children }: { children: ReactNode }) {
           <Link href="/verify">For creators</Link>
           <Link href="/stats">Stats</Link>
           <Link href="/terms">Terms</Link>
+          <Link href="/contact">Contact</Link>
           <a href="https://x.com/hypewarfun" target="_blank" rel="noreferrer">Follow on X</a>
           <a href="https://predict-pm-amm.dev" target="_blank" rel="noreferrer">Powered by pm-AMM</a>
         </span>

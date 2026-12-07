@@ -151,7 +151,8 @@ export function HypeMeter({ m }: { m: Market }) {
         <div className="ax-gauge__rows">
           <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconCoins size={13} /> Volume</span><span className="ax-gauge__row-value ax-num">{musdc(m.volume, 0)}</span></div>
           <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconUsers size={13} /> Fans in</span><span className="ax-gauge__row-value ax-num">{m.traders}</span></div>
-          <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconFlame size={13} /> Bets / hr</span><span className="ax-gauge__row-value ax-num">{lastHour}</span></div>
+          {/* Real battles carry no per-bet list (the pot and fans are counted from Solana), so a rate would always read 0. */}
+          {m.trades.length > 0 && <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconFlame size={13} /> Bets / hr</span><span className="ax-gauge__row-value ax-num">{lastHour}</span></div>}
         </div>
       </div>
     </section>
@@ -246,16 +247,16 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
     <section className="ax-card hx-feed" role="region" aria-label="Hype feed">
       <div className="ax-card__header">
         <div className="ax-card__titles">
-          <span className="ax-card__eyebrow">{m.traders} fans · {musdc(m.volume, 0)} in the pot</span>
+          <span className="ax-card__eyebrow">{m.traders} {m.traders === 1 ? 'fan' : 'fans'} · {musdc(m.volume, m.volume > 0 && m.volume < 10 ? 2 : 0)} in the pot</span>
           <h2 className="ax-card__title">The crowd</h2>
         </div>
-        <div className="ax-tabs ax-tabs--pill hx-feed__tabs">
+        {all.length > 0 && <div className="ax-tabs ax-tabs--pill hx-feed__tabs">
           <div className="ax-tabs__list" role="tablist" aria-label="Filter bets by side">
             {([['all', 'All'], ['a', outcomeLabel(m, 'a', true)], ['b', outcomeLabel(m, 'b', true)]] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={filter === k} className={`ax-tabs__tab${filter === k ? ' is-active' : ''}`} onClick={() => setFilter(k)}>{l}</button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
 
       {all.length > 0 && (
@@ -289,7 +290,18 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
             </li>
           );
         })}
-        {list.length === 0 && (
+        {all.length === 0 && m.traders > 0 && (
+          // Real battles: the per-bet list isn't loaded, but the fans and pot are counted from Solana.
+          <li className="hx-empty">
+            <IconUsers size={28} />
+            <b>{m.traders} {m.traders === 1 ? 'fan' : 'fans'} bet {musdc(m.volume, m.volume < 10 ? 2 : 0)}</b>
+            <span>
+              Every bet is a Solana transaction.
+              {m.marketPda && <>{' '}<a href={explorer('address', m.marketPda)} target="_blank" rel="noreferrer" className="hw-link">See them on the explorer <IconExternal size={12} /></a></>}
+            </span>
+          </li>
+        )}
+        {list.length === 0 && !(all.length === 0 && m.traders > 0) && (
           <li className="hx-empty">
             <IconUsers size={28} />
             <b>{m.status === 'live' ? 'No bets yet' : m.status === 'upcoming' ? 'Opens soon' : 'No one called this one'}</b>

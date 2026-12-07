@@ -233,3 +233,31 @@ test("LP recovery: only a program refusal means nothing to claim; transient fail
   assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Attempt to debit an account but found no record of a prior credit. \n"), false);
   assert.equal(isNothingToClaim("claim residuals timed out"), false);
 });
+
+// ── The end reading counts even when it lands just past the 2-minute window (a slow tick, not a down API).
+test("end reading just past the window: counted when passed as the end reading, ignored otherwise", () => {
+  // Followers: B leads until the end reading, taken at end + 2 min 10 s, where A pulls ahead.
+  const rows = [...readings(60, (t) => 1000 + t, (t) => 1000 + 2 * t),
+    { side: "a" as const, value: 1300, taken_at: new Date(min(60).getTime() + 130_000) },
+    { side: "b" as const, value: 1125, taken_at: new Date(min(60).getTime() + 130_000) }];
+  const endAt = min(60).getTime() + 130_000;
+  assert.equal(decideOutcome(battle("follower_gain"), rows, GAP).outcome, "no"); // old rule: decided on the reading before
+  const r = decideOutcome(battle("follower_gain"), rows, GAP, endAt);
+  assert.equal(r.outcome, "yes");
+  assert.equal(r.last("a"), 1300);
+});
+
+test("go-live: the after-grace end reading counts (a stream that started before the deadline shows up only there)", () => {
+  const rows = [...every("2026-12-05T12:00:00Z", "2026-12-05T20:02:00Z", null), rd("2026-12-05T20:02:05Z", "2026-12-05T19:59:50Z")];
+  assert.equal(decideOutcome(goLive, rows, 10 * 60_000).outcome, "no");
+  const r = decideOutcome(goLive, rows, 10 * 60_000, new Date("2026-12-05T20:02:05Z").getTime());
+  assert.equal(r.outcome, "yes");
+  assert.equal(r.flagged, false);
+});
+
+test("who peaks highest: a leg's end reading just past the window counts", () => {
+  const late = new Date(grp.end_ts.getTime() + END_GRACE_MS + 5_000);
+  const legs = [legRows([10, 50]), [...legRows([30, 40]), { side: "a" as const, value: 70, taken_at: late }]];
+  assert.equal(decideGroup(grp, legs, 15 * 60_000).winner, 0);
+  assert.equal(decideGroup(grp, legs, 15 * 60_000, late.getTime()).winner, 1);
+});

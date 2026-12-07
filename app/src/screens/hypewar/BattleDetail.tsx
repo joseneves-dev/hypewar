@@ -12,6 +12,8 @@ import { useChainMarket } from '../../hypewar/useChainMarket';
 import { useRealBattle } from '../../hypewar/realBattles';
 import { ModelOdds } from '../../components/hypewar/ModelOdds';
 import { ShareBattle } from '../../components/hypewar/ShareBattle';
+import { mailto } from '../../hypewar/contact';
+import { battleUrl } from '../../hypewar/share';
 import type { Market, Side, Trade } from '../../hypewar/types';
 
 export function BattleDetail({ id }: { id: string }) {
@@ -19,7 +21,9 @@ export function BattleDetail({ id }: { id: string }) {
   const real = useRealBattle(isReal ? id : '', 15_000);
   const m = isReal ? real.market ?? undefined : undefined;
   const now = useNow();
-  if (isReal && real.loading && !m) return <p style={{ padding: 24, color: 'var(--ax-text-muted)' }}>Loading live battle…</p>;
+  if (isReal && real.loading && !m) {
+    return <p style={{ padding: 24, color: 'var(--ax-text-muted)' }}>{real.unreachable ? 'Can’t reach Hypewar right now. Trying again…' : 'Loading live battle…'}</p>;
+  }
   if (!m) {
     return (
       <>
@@ -67,6 +71,12 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
           <div className="hx-o-trust"><TrustPanel m={m} now={now} /></div>
         </aside>
       </div>
+      {m.real && (
+        <p className="hx-report">
+          Something wrong with this battle, or you’re the streamer and want it removed?{' '}
+          <a className="hw-link" href={mailto(`Report: ${m.title} (${m.id})`, `Battle: ${battleUrl(m.id)}\n\nWhat’s wrong:\n`)}>Report this battle</a>
+        </p>
+      )}
     </div>
   );
 }

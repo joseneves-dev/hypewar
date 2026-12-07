@@ -10,7 +10,7 @@ import { musdc } from '../../hypewar/format';
 import { IconBolt, IconClock, IconCoins, IconInfo, IconSwords, IconTwitch, IconUsers, IconYouTube } from '../../hypewar/icons';
 import type { Creator, Market, MarketKind } from '../../hypewar/types';
 import {
-  Burst, HwToast, IconArrowLeft, IconArrowRight, IconCopy, IconEye, IconPlayerPlay, IconRocket, IconTarget, IconUserPlus, Stepper,
+  Burst, HwToast, IconArrowLeft, IconArrowRight, IconEye, IconPlayerPlay, IconRocket, IconTarget, IconUserPlus, Stepper,
 } from '../../components/hypewar/ArenaKit';
 
 type MetricDef = { id: string; label: string; unit: string; blurb: string; icon: ReactNode };
@@ -134,12 +134,6 @@ export function CreateBattle() {
               <span className="hx-launched__eyebrow">It’s on</span>
               <h2 className="hx-launched__title">{preview.title}</h2>
               <p className="hx-launched__sub">This is a preview of the creator flow — no market was created. During the hackathon, live battles are opened by the Hypewar team from real Twitch data.</p>
-              <div className="hx-sharelink">
-                <code>hypewar.fun/battles/{(a + '-vs-' + (isBattle ? b : threshold)).toLowerCase()}</code>
-                <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { navigator.clipboard?.writeText(`https://hypewar.fun/battles/${(a + '-vs-' + (isBattle ? b : threshold)).toLowerCase()}`).catch(() => {}); setToast('Link copied — paste it in chat'); }}>
-                  <IconCopy size={14} /> Copy
-                </button>
-              </div>
               <div className="ax-cluster" style={{ gap: 'var(--ax-space-2)', justifyContent: 'center' }}>
                 <button type="button" className="ax-btn ax-btn--secondary" onClick={reset}>Start another</button>
                 <Link href="/" className="ax-btn ax-btn--primary"><span className="ax-btn__label">See all battles</span></Link>

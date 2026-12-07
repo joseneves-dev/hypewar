@@ -104,10 +104,20 @@ app.get("/battles", async (c) => {
       CASE WHEN m.kind = 'go_live' THEN (SELECT min(s.value::numeric) FROM snapshots s WHERE s.market_id = m.id AND s.side = 'a'
         AND s.value::numeric > 0 AND s.value::numeric <= extract(epoch FROM m.end_ts)) END AS live_since
     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
-    WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' AND m.hidden_at IS NULL ORDER BY m.created_at DESC LIMIT 300`);
+    WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' AND m.hidden_at IS NULL ORDER BY m.created_at DESC LIMIT 1000`);
   // Live model odds for battles still running (cheap: a few hundred rows each).
   for (const r of rows) if (r.status === "open") r.model = await modelFor({ id: r.id, metric: r.metric as Metric, end_ts: r.end_ts, kind: r.kind, rule: r.rule }).catch(() => null);
   battlesCache = { at: Date.now(), data: rows };
+  return c.json(rows);
+});
+
+/** Battles taken off the site: just enough for My bets to keep showing (and claiming) a ticket bought before.
+ *  No channel names or pictures: a battle can be hidden because the streamer asked to be removed. */
+app.get("/battles/removed", async (c) => {
+  const { rows } = await pool.query(
+    `SELECT m.id, m.market_pda, m.kind, m.metric, (m.side_b IS NOT NULL) AS two_sided, m.start_ts, m.end_ts, m.status, r.outcome, r.resolve_sig
+     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id
+     WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' AND m.hidden_at IS NOT NULL ORDER BY m.id`);
   return c.json(rows);
 });
 

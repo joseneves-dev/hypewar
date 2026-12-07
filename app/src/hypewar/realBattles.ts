@@ -151,6 +151,28 @@ export async function fetchRealBattles(): Promise<Market[]> {
   return list;
 }
 
+interface ApiRemoved {
+  id: string; market_pda: string; kind: string; metric: ApiBattle['metric']; two_sided: boolean; start_ts: string; end_ts: string;
+  status: string; outcome: 'yes' | 'no' | null; resolve_sig: string | null;
+}
+/** Battles taken off the site, for My bets only (never listed): no names, but a ticket bought before stays visible and claimable. */
+export async function fetchRemovedBattles(): Promise<Market[]> {
+  const r = await fetch(`${API_URL}/battles/removed`, { cache: 'no-store' }).catch(() => null);
+  if (!r?.ok) return [];
+  const rows = (await r.json()) as ApiRemoved[];
+  const side = (name: string): ApiSide => ({ login: '', id: '', displayName: name, image: '' });
+  const list = rows.map((x) => ({
+    ...toMarket({
+      ...x, title: 'Removed battle', kind: x.two_sided ? 'live_battle' : 'over_under', rule: x.two_sided ? null : { threshold: 0 },
+      side_a: side(x.two_sided ? 'Side A' : 'Removed battle'), side_b: x.two_sided ? side('Side B') : null,
+      dispute_until: null, end_memo_sig: null, override_reason: null,
+    }),
+    question: 'This battle was taken off the site. Your ticket still counts and can be claimed once it settles.',
+  }));
+  cache = [...cache.filter((m) => !list.some((x) => x.id === m.id)), ...list];
+  return list;
+}
+
 /** One battle, with `complete` = its pot/fans (from /stats) and resolve link are in, so a settled battle has nothing left to update. */
 async function fetchRealBattle(id: string): Promise<{ m: Market; complete: boolean } | null> {
   const r = await fetch(`${API_URL}/battles/${id.replace(/^tw-/, '')}`, { cache: 'no-store' });
@@ -179,9 +201,11 @@ export function useRealBattles(ms: number | null = 30_000): Market[] & { loaded?
 
 /** One real battle with its snapshot series, refreshed every `ms` while the tab is visible, until settled with its
  *  pot and resolve link in (or SETTLED_READS more reads: /stats warms up after an API restart, group resolve links fill in later). */
-export function useRealBattle(id: string, ms = 20_000): { market: Market | null; loading: boolean } {
+export function useRealBattle(id: string, ms = 20_000): { market: Market | null; loading: boolean; unreachable: boolean } {
   const [market, setMarket] = useState<Market | null>(null);
   const [loading, setLoading] = useState(true);
+  // The API couldn't be read (a blip, not a 404): keep polling and say so, rather than "doesn't exist".
+  const [unreachable, setUnreachable] = useState(false);
   useEffect(() => {
     if (!id) { setLoading(false); return; }
     let alive = true;
@@ -191,11 +215,12 @@ export function useRealBattle(id: string, ms = 20_000): { market: Market | null;
         if (!alive) return;
         setMarket(r?.m ?? null);
         setLoading(false);
+        setUnreachable(false);
         if (!r) return stopPoll(); // gone
         if (r.m.status === 'settled' && (r.complete || ++settledReads >= SETTLED_READS)) stopPoll(); // final
-      }).catch(() => alive && setLoading(false));
+      }).catch(() => alive && setUnreachable(true));
     }, ms);
     return () => { alive = false; stop(); };
   }, [id, ms]);
-  return { market, loading };
+  return { market, loading, unreachable };
 }

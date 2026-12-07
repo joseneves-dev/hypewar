@@ -1379,8 +1379,6 @@
 .hx-launched__eyebrow, .hx-verified__eyebrow { font-size: var(--ax-text-xs); font-weight: 800; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ax-accent); }
 .hx-launched__title, .hx-verified__title { margin: 0; font-family: var(--ax-font-display); font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.2rem); font-weight: 900; letter-spacing: -0.03em; color: var(--ax-text-strong); }
 .hx-launched__sub, .hx-verified__sub { margin: 0; max-width: 46ch; color: var(--ax-text-muted); }
-.hx-sharelink { display: flex; align-items: center; gap: var(--ax-space-2); max-width: 100%; padding: 6px 6px 6px 14px; border-radius: var(--ax-radius-pill); border: 1px dashed var(--ax-border-strong); background: var(--ax-surface-subtle); }
-.hx-sharelink code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--ax-font-mono); font-size: var(--ax-text-sm); color: var(--ax-text-strong); }
 
 /* ═════════════════════ VERIFY ═════════════════════ */
 .hx-verify { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--ax-space-6); align-items: start; }
@@ -1509,5 +1507,7 @@
 /* battle page: back link + "Challenge a friend" share row */
 .hx-page__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--ax-space-3); flex-wrap: wrap; }
 .hx-share { display: flex; align-items: center; gap: var(--ax-space-2); flex-wrap: wrap; }
+/* "Report this battle": a quiet line under the arena (contact by email, see /contact). */
+.hx-report { margin: var(--ax-space-6) 0 0; text-align: center; font-size: var(--ax-text-sm); color: var(--ax-text-muted); }
 .hx-share__cap { font-size: var(--ax-text-sm); color: var(--ax-text-muted); }
 .hx-share__url { width: min(320px, 70vw); font-size: var(--ax-text-xs); }

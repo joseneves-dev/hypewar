@@ -29,6 +29,10 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
   const urgent = now !== null && live && target - now < 15 * 60_000;
   const cells = clockCells(target, now);
   const colB = m.b ? m.b.color : 'var(--ax-danger-500)';
+  // Dispute window or review: the result is in (or being checked) but not paid yet. Decided early = before the end.
+  const checking = m.status === 'disputing' || m.status === 'review';
+  const ended = settled || (checking && now !== null && now >= m.endTs);
+  const cap = settled ? 'Battle closed' : ended ? (m.status === 'review' ? 'Under review' : 'Result in · paying out soon') : m.status === 'upcoming' ? 'Starts in' : checking ? 'Decided early · market closes in' : urgent ? 'Final minutes' : 'Ends in';
 
   return (
     <section
@@ -41,7 +45,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
 
       <header className="hx-arena__top">
         <span className="hx-arena__tags">
-          {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status}</span>}
+          {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status === 'review' ? 'Under review' : 'Result in'}</span>}
           <span className="hx-tag">{KIND_LABEL[m.kind]}</span>
           <PlatformBadge platform={m.platform} />
           {!m.real && <DemoBadge />}
@@ -54,9 +58,9 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
       {m.b ? <HeadToHead m={m} /> : m.kind === 'go_live' ? <GoLiveStatus m={m} /> : m.kind === 'group_leg' ? <GroupStandings m={m} /> : <VsLine m={m} last={scoreOf(m, 'a') ?? last?.a ?? 0} />}
 
       <div className="hx-arena__core">
-        <div className={`hx-clock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={settled ? 'Battle closed' : `${m.status === 'upcoming' ? 'Starts in' : 'Ends in'} ${cells.map((c) => `${c.v} ${c.l}`).join(' ')}`}>
-          <span className="hx-clock__cap">{settled ? 'Battle closed' : m.status === 'upcoming' ? 'Starts in' : urgent ? 'Final minutes' : 'Ends in'}</span>
-          {!settled && (
+        <div className={`hx-clock${urgent ? ' is-urgent' : ''}`} role="timer" aria-label={ended ? cap : `${cap} ${cells.map((c) => `${c.v} ${c.l}`).join(' ')}`}>
+          <span className="hx-clock__cap">{cap}</span>
+          {!ended && (
             <span className="hx-clock__cells" aria-hidden="true">
               {cells.map((c, i) => (
                 <span key={c.l} className="hx-clock__cellwrap">
@@ -66,7 +70,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
               ))}
             </span>
           )}
-          {settled && m.winner && (
+          {(settled || m.status === 'disputing') && m.winner && (
             <span className="hx-clock__winner"><IconTrophy size={20} /> {outcomeLabel(m, m.winner)} takes it</span>
           )}
         </div>

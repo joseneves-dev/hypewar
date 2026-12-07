@@ -9,7 +9,7 @@ import { createMemoInstruction } from "@solana/spl-memo";
 import { pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
 import { config } from "./config.js";
-import { getFollowerTotal, getStreams, getUsers } from "./twitch.js";
+import { getFollowerTotal, getStreams, getStreamsById, getUsers } from "./twitch.js";
 import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
 import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, needsLpPull, tradingEndOf } from "./outcome.js";
@@ -285,7 +285,7 @@ async function proposeGroup(groupPda: string, now: Date) {
   if (!open.length) return;
   const late = now.getTime() > legs[0].end_ts.getTime() + END_GRACE_MS;
   // Every leg's end reading at once: one after another, a leg read after several memos could fall past the grace.
-  const ends = new Map<string, { hash: string; memoSig: string | null }>();
+  const ends = new Map<string, { hash: string; memoSig: string | null; takenAt: Date }>();
   const results = await Promise.allSettled(open.map((l) => snapshotMarket(l.id, { memo: "end" })));
   for (let i = 0; i < open.length; i++) {
     const r = results[i];
@@ -295,7 +295,9 @@ async function proposeGroup(groupPda: string, now: Date) {
   }
   const { rows } = await pool.query<{ market_id: string; side: "a" | "b"; value: string; taken_at: Date }>(
     "SELECT market_id, side, value, taken_at FROM snapshots WHERE market_id = ANY($1::bigint[]) ORDER BY taken_at", [legs.map((l) => l.id)]);
-  const d = decideGroup(legs[0], legs.map((l) => rows.filter((r) => String(r.market_id) === String(l.id))), maxGapFor(legs[0]));
+  // The on-time end readings count even if they landed just past the window (not when late: review).
+  const endAt = late ? undefined : Math.max(0, ...[...ends.values()].map((e) => e.takenAt.getTime()));
+  const d = decideGroup(legs[0], legs.map((l) => rows.filter((r) => String(r.market_id) === String(l.id))), maxGapFor(legs[0]), endAt);
   const reason = late ? "end snapshot taken late (API was down at end time)" : d.reason;
   const disputeUntil = new Date(Math.max(Date.now() + DISPUTE_MINUTES * 60_000, tradingEndOf(legs[0]) + 5_000));
   const db = await pool.connect();
@@ -392,15 +394,16 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
   let source: string;
   if (m.metric === "goes_live") {
     // Value = the live stream's start time (unix s), 0 when offline — settles on Twitch's own started_at.
-    const r = await getStreams([m.side_a.login]);
-    const s = r.body.data.find((x) => x.user_login === m.side_a.login);
+    const r = await getStreamsById([m.side_a.id]);
+    const s = r.body.data.find((x) => x.user_id === m.side_a.id);
     values = { a: s ? Math.floor(new Date(s.started_at).getTime() / 1000) : 0 };
     raw = r.raw;
     source = r.url;
   } else if (m.metric === "peak_viewers") {
-    const r = await getStreams(sb ? [m.side_a.login, sb.login] : [m.side_a.login]);
-    const v = (login: string) => r.body.data.find((s) => s.user_login === login)?.viewer_count ?? 0; // offline = 0
-    values = sb ? { a: v(m.side_a.login), b: v(sb.login) } : { a: v(m.side_a.login) };
+    // By channel id (stored at creation), so a streamer renaming mid-battle still reads; offline = 0.
+    const r = await getStreamsById(sb ? [m.side_a.id, sb.id] : [m.side_a.id]);
+    const v = (id: string) => r.body.data.find((s) => s.user_id === id)?.viewer_count ?? 0;
+    values = sb ? { a: v(m.side_a.id), b: v(sb.id) } : { a: v(m.side_a.id) };
     raw = r.raw;
     source = r.url;
   } else {
@@ -435,7 +438,7 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
       "INSERT INTO snapshots (market_id, side, value, taken_at, raw_path, sha256, memo_sig) VALUES ($1,'a',$2,$3,$4,$5,$6)",
       [m.id, values.a, t, rawPath, hash, memoSig]);
   }
-  return { values, hash, memoSig, memo };
+  return { values, hash, memoSig, memo, takenAt: t };
 }
 
 
@@ -452,12 +455,13 @@ function snapshotEveryMs(m: { metric: string; start_ts: Date; end_ts: Date }): n
 }
 /** A reading gap longer than this sends the battle to review: 3 missed readings, at least MAX_GAP_MINUTES. */
 const maxGapFor = (m: { metric: string; start_ts: Date; end_ts: Date }) => Math.max(MAX_GAP_MS, 3 * snapshotEveryMs(m));
-/** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first. */
-async function computeOutcome(m: MarketRow) {
+/** Outcome from stored snapshots inside the window: peak = max per side, follower_gain = last - first.
+ *  `endReadingAt`: the on-time end reading, counted even if it landed just past the window. */
+async function computeOutcome(m: MarketRow, endReadingAt?: Date) {
+  const cutoff = Math.max(m.end_ts.getTime() + END_GRACE_MS, endReadingAt?.getTime() ?? 0);
   const { rows } = await pool.query<{ side: "a" | "b"; value: string; taken_at: Date }>(
-    "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at",
-    [m.id, new Date(m.end_ts.getTime() + END_GRACE_MS)]);
-  return decideOutcome(m, rows, maxGapFor(m));
+    "SELECT side, value, taken_at FROM snapshots WHERE market_id = $1 AND taken_at <= $2 ORDER BY taken_at", [m.id, new Date(cutoff)]);
+  return decideOutcome(m, rows, maxGapFor(m), endReadingAt?.getTime());
 }
 
 /** Peak over/under is decided the moment the peak passes the line (YES can't lose any more). */
@@ -468,8 +472,9 @@ const crossesLine = (m: MarketRow) => {
 };
 
 /** Record the outcome and move to 'proposed' (dispute window) or 'review' (admin decides) atomically. */
-async function propose(m: MarketRow, end: { hash: string; memoSig: string | null }, late: boolean) {
-  const o = await computeOutcome(m);
+async function propose(m: MarketRow, end: { hash: string; memoSig: string | null; takenAt?: Date }, late: boolean) {
+  // A late end reading (the API was down) is not counted: it could include viewers or followers after the end → review.
+  const o = await computeOutcome(m, late ? undefined : end.takenAt);
   const reason = late ? "end snapshot taken late (API was down at end time)"
     : !o.flagged ? null
     : o.a === null || o.b === null ? "missing data"
@@ -633,7 +638,7 @@ async function tick() {
         if (snap.memo === "end") await propose(m, snap, false);
       } else if (m.status === "open") {
         const late = endReadingLate(m, now.getTime());
-        let end: { hash: string; memoSig: string | null };
+        let end: { hash: string; memoSig: string | null; takenAt?: Date };
         try {
           end = await snapshotMarket(m.id, { memo: "end" });
         } catch (e) {

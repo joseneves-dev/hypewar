@@ -4,7 +4,7 @@
  * an amount, see "Win $X" in large type, confirm. Demo flow: a short "signing"
  * state, then a ticket stub with a burst and a toast. Respects reduced motion.
  */
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import type { Market, Side, Trade } from '../../hypewar/types';
 import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, musdc } from '../../hypewar/format';
@@ -64,7 +64,10 @@ function betErrorMessage(msg: string): string {
 
 export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
   const [side, setSide] = useState<Side>(initialSide ?? (m.priceA >= 0.5 ? 'a' : 'b'));
-  useEffect(() => { if (initialSide) setSide(initialSide); }, [initialSide]);
+  // Until the fan picks a side, follow the favourite: the first render has the 50/50 placeholder, the chain price comes later.
+  const picked = useRef(Boolean(initialSide));
+  useEffect(() => { if (initialSide) { picked.current = true; setSide(initialSide); } }, [initialSide]);
+  useEffect(() => { if (!picked.current) setSide(m.priceA >= 0.5 ? 'a' : 'b'); }, [m.priceA]);
   const [amount, setAmount] = useState('5');
   const [phase, setPhase] = useState<'idle' | 'signing' | 'done'>('idle');
   const [toast, setToast] = useState(false);
@@ -104,7 +107,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     setTicket({ side, usdc, win: won, id, sig });
     setPhase('done');
     setToast(true);
-    onPlaced?.({ id, wallet: publicKey ? `${publicKey.toBase58().slice(0, 4)}…${publicKey.toBase58().slice(-4)}` : 'You', side, usdc, price: won > 0 ? Math.min(0.99, (usdc * (1 - SWAP_FEE)) / won) : price, t: Date.now() });
+    onPlaced?.({ id, wallet: 'You', side, usdc, price: won > 0 ? Math.min(0.99, (usdc * (1 - SWAP_FEE)) / won) : price, t: Date.now() });
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -119,7 +122,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     }
     if (!connected) return playNow(); // guest wallet (test key) + auto faucet; Phantom/Solflare via the link below
     if (!pmamm) return setVisible(true);
-    if (guestFunding === 'start') return setError('Getting your free test money — one moment…');
+    if (guestFunding === 'start') return setError('Getting your test funds — one moment…');
     if (short) return setError('Not enough mUSDC — tap “Get test funds” below.');
     setPhase('signing');
     const done = (sig: string, got: number) => {
@@ -245,7 +248,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
                   disabled={!open}
                   className={`hx-pick__btn${on ? ' is-on' : ''}`}
                   style={{ '--pc': sideColor(m, s) } as CSSProperties}
-                  onClick={() => setSide(s)}
+                  onClick={() => { picked.current = true; setSide(s); }}
                 >
                   {c ? <GlowAvatar c={c} size={40} /> : <span className="hx-pick__glyph" aria-hidden="true">{s === 'a' ? <IconTrendUp size={22} /> : <IconTrendDown size={22} />}</span>}
                   <span className="hx-pick__name">{outcomeLabel(m, s, true)}</span>
@@ -300,7 +303,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             ) : phase === 'signing' ? (
               <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> {wallet && isGuest(wallet.adapter.name) ? 'Placing your bet on Solana…' : 'Confirm in your wallet…'}</>
             ) : real && !connected ? (
-              <><IconBolt size={18} /> Play now — bet with free test money</>
+              <><IconBolt size={18} /> Play now</>
             ) : (
               <><IconBolt size={18} /> Lock it in — {musdc(usdc, usdc % 1 ? 2 : 0)} on {outcomeLabel(m, side, true)}</>
             )}
@@ -309,7 +312,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <p className="hx-slip__disclaimer" style={{ textAlign: 'center' }}>No wallet app needed. Have Phantom or Solflare?{' '}
               <button type="button" className="hw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => setVisible(true)}>Connect it (Devnet)</button></p>
           )}
-          {guestFunding === 'start' && <p role="status" className="hx-slip__disclaimer">Getting your free test money (1,000 mUSDC)…</p>}
+          {guestFunding === 'start' && <p role="status" className="hx-slip__disclaimer">Getting your test funds (1,000 mUSDC)…</p>}
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
           {open && real && connected && balance !== null && (balance < 1 || short) && (
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>
