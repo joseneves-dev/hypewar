@@ -2,8 +2,6 @@
 // raw JSON kept as evidence, sha256 posted on Solana with a Memo), and settle
 // (end snapshot -> outcome -> dispute window -> pm-AMM resolve).
 import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { PublicKey, Transaction, sendAndConfirmTransaction, ComputeBudgetProgram, type TransactionInstruction } from "@solana/web3.js";
 import { createMemoInstruction } from "@solana/spl-memo";
 import { inTx, pool } from "./db.js";
@@ -14,9 +12,10 @@ import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
 import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, needsLpPull, tradingEndOf } from "./outcome.js";
 import { withdrawAllLp } from "./lp.js";
+import { saveEvidence } from "./evidence.js";
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
-export const EVIDENCE_DIR = path.resolve(process.env.EVIDENCE_DIR ?? "evidence");
+export { EVIDENCE_DIR } from "./evidence.js";
 const DISPUTE_MINUTES = Number(process.env.DISPUTE_MINUTES ?? 60);
 
 interface SideInfo { login: string; id: string; displayName: string; image: string }
@@ -372,8 +371,6 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
   const m = rows[0];
   if (!m) throw new Error(`market ${marketId} not found`);
   const t = new Date();
-  const dir = path.join(EVIDENCE_DIR, String(m.id));
-  await mkdir(dir, { recursive: true });
 
   let values: { a: number; b?: number };
   const sb = m.side_b;
@@ -402,13 +399,12 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
   const line = lineOf(m);
   const doc = JSON.stringify({ market: m.market_pda, metric: m.metric, ...(line !== undefined ? { line } : {}), takenAt: t.toISOString(), source, values, response: JSON.parse(raw) });
   const hash = sha256(doc);
-  const file = `${t.getTime()}.json`;
-  await writeFile(path.join(dir, file), doc);
-  const rawPath = `/evidence/${m.id}/${file}`;
-
-  let memoSig: string | null = null;
   const decidedEarly = !opts.memo && Boolean(opts.endIf?.(values));
   const memo = opts.memo ?? (decidedEarly ? "end" : undefined);
+  // A reading anchored on Solana keeps a file of its own; the rest go into the battle's file for the day.
+  const rawPath = await saveEvidence(m.id, t, doc, Boolean(memo));
+
+  let memoSig: string | null = null;
   // Decided early: take the house's liquidity out BEFORE the result goes public in the memo — someone watching our
   // wallet could otherwise buy the known winner at the old price. A failed pull is retried at the end of the tick.
   let lpPulled = false;

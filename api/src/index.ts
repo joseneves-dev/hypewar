@@ -10,6 +10,7 @@ import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { startEvidenceCompaction } from "./evidence.js";
 import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setOutcome, validateGroup, startWorker, stopWorker, validateBattle, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 import { knownMarkets, pricesFor } from "./prices.js";
@@ -344,6 +345,9 @@ const shutdown = async (sig: string) => {
 };
 process.once("SIGTERM", () => void shutdown("SIGTERM"));
 process.once("SIGINT", () => void shutdown("SIGINT"));
-if (process.env.WORKER !== "off") startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
+if (process.env.WORKER !== "off") {
+  startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
+  startEvidenceCompaction();
+}
 // Warm /stats so the first visitor after a deploy does not wait for a full pass over Solana.
 setTimeout(() => { void getStats(); }, 20_000).unref(); // starts the first pass; failures are logged inside

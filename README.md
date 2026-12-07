@@ -35,7 +35,8 @@ Gotaga peaked at 26,570 and Ludwig at 25,986, so Gotaga's side won. A real bet o
 
 ## What's in it
 - **Real battles** between live Twitch channels: snapshots every minute (Twitch Helix), raw JSON evidence
-  at `/evidence/<battle>/<time>.json`, sha256 posted with an SPL Memo at start and end, automatic
+  for every reading (start and end readings at `/evidence/<battle>/<time>.json`, the rest one line each in
+  `/evidence/<battle>/readings-<date>.txt`), sha256 posted with an SPL Memo at start and end, automatic
   settlement on pm-AMM after a dispute window.
 - **Odds:** the crowd's price (pm-AMM) next to a time-aware **model** built from the live data
   (`P = Φ(lead ÷ σ√time left)`) — "Model vs crowd" on every battle.
@@ -143,7 +144,8 @@ The **Why pm-AMM** section on `/stats` charts the liquidity decay against a cons
 | Evidence | SPL Memo `hypewar:<start\|end>:<market>:a=<n>:b=<n>:sha256=<hash>` |
 
 Verify a reading: download `/evidence/<battle>/<time>.json`, run `sha256sum`, and compare with the hash in
-the Memo transaction linked on the battle page.
+the Memo transaction linked on the battle page. Every other reading is listed at `/markets/<battle>/snapshots`
+with its file and sha256; in a `readings-<date>.txt` file the hash is of that reading's line (without the newline).
 
 ## Architecture
 ```
