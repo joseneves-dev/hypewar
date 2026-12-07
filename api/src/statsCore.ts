@@ -25,7 +25,8 @@ export function dueMarkets(markets: { pda: string; hash: string | null }[], stat
 export interface TxRow { market: string; signer: string | null; d: number; dRes: number; blockTime: number }
 export interface MarketTotals { trades: number; wallets: Set<string>; volume: number; claims: number; paidOut: number; lpIn: number; lpOut: number }
 
-/** Per-market totals from read transactions: user bets/sales (volume), claims, and the LP's (resolver's) flows. */
+/** Per-market totals from read transactions: user bets/sales (trades; volume = money bet, so a bet sold back isn't
+ *  counted twice), claims, and the LP's (resolver's) flows. */
 export function aggregate(txs: TxRow[], tradingEndMs: (market: string) => number, resolver: string): Map<string, MarketTotals> {
   const out = new Map<string, MarketTotals>();
   for (const t of txs) {
@@ -37,7 +38,7 @@ export function aggregate(txs: TxRow[], tradingEndMs: (market: string) => number
     if (kind === "none") continue;
     m.wallets.add(t.signer);
     if (kind === "claim") { m.claims++; m.paidOut += t.d; }
-    else { m.trades++; m.volume += Math.abs(t.d); } // bet, or shares sold back while trading was open
+    else { m.trades++; if (kind === "bet") m.volume += -t.d; } // bet, or shares sold back while trading was open
   }
   return out;
 }

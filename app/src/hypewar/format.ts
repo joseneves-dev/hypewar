@@ -67,6 +67,13 @@ export const isBettingOpen = (m: Market, now: number) => m.status === 'live' && 
 /** Peak-viewer battles are decided by each side's highest reading, not the latest one. */
 export const isPeak = (m: Market) => /peak/i.test(m.metric);
 
+/** "21:35" today, else "3 Jan, 14:00" — local time. */
+export function shortWhen(ts: number, now = Date.now()): string {
+  const d = new Date(ts);
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date(now).toDateString() ? time : `${d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+}
+
 /**
  * The number that decides the battle for one side: the peak so far for peak-viewer
  * battles (readings up to 2 min after the end, or the end reading itself if it landed a little later — same rule as

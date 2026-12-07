@@ -108,6 +108,7 @@ function toMarket(b: ApiBattle): Market {
     real: true,
     model: b.model ?? null,
     winner: b.status === 'resolved' || b.status === 'proposed' ? (b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined) : undefined,
+    payoutAt: b.status === 'proposed' && b.dispute_until ? new Date(b.dispute_until).getTime() : undefined,
     marketPda: b.market_pda,
     evidence: [
       ...memos.filter((s, i, all) => new Date(s.taken_at).getTime() < end || !all.slice(i + 1).some((x) => new Date(x.taken_at).getTime() >= end)).map((s) => ({ label: new Date(s.taken_at).getTime() >= end ? 'End snapshot' : new Date(s.taken_at).getTime() - new Date(b.start_ts).getTime() < 5 * 60_000 ? 'Start snapshot' : 'End snapshot (line crossed)', sha256: `${(s.sha256 ?? "").slice(0, 6)}…${(s.sha256 ?? "").slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime(), file: `${API_URL}${s.raw_path}` })),

@@ -8,7 +8,7 @@ import { USDC_MINT } from '../../hypewar/chain';
 import { requestTestFunds } from '../../hypewar/faucet';
 import { IconBolt, IconCoins, IconWallet } from '../../hypewar/icons';
 import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
-import { exportGuestKey } from '../../hypewar/guestWallet';
+import { exportGuestKey, inAppBrowser } from '../../hypewar/guestWallet';
 import { subscribeShared } from '../../hypewar/poll';
 
 /** Fire after any action that changes balances (bets, claims, faucet). */
@@ -44,6 +44,8 @@ export function WalletBar() {
   const balance = useMusdcBalance();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // Shown when copying isn't possible (in-app browsers often have no clipboard access): the fan copies it by hand.
+  const [keyShown, setKeyShown] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -60,10 +62,10 @@ export function WalletBar() {
     setMsg(null);
     try {
       const { ok, body: j } = await requestTestFunds(publicKey.toBase58());
-      setMsg(ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.02 SOL for fees' : ''}` : j.error ?? 'Faucet failed');
+      setMsg(ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.02 SOL for fees' : ''}` : j.error ?? 'Couldn’t get test money — try again later.');
       setTimeout(refreshBalances, 1500);
     } catch {
-      setMsg('Faucet unreachable — is the API running?');
+      setMsg('Couldn’t reach Hypewar for test money — try again in a moment.');
     } finally {
       setBusy(false);
     }
@@ -107,9 +109,25 @@ export function WalletBar() {
             {guest ? (
               <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
                 <b>Guest wallet</b> — a test key kept in this browser (devnet only; clearing site data loses it).{' '}
-                <button type="button" className="hw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => { const k = exportGuestKey(); if (k) navigator.clipboard?.writeText(k).then(() => setMsg('Key copied — Phantom/Solflare can import it (Devnet).')).catch(() => {}); }}>Copy key</button>
+                <button type="button" className="hw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => {
+                  const k = exportGuestKey();
+                  if (!k) return;
+                  const show = () => setKeyShown(k);
+                  if (!navigator.clipboard?.writeText) return show();
+                  navigator.clipboard.writeText(k).then(() => setMsg('Key copied — Phantom/Solflare can import it (Devnet).'), show);
+                }}>Copy key</button>
               </p>
-            ) : <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). MetaMask has no Solana Devnet yet — use Phantom or Solflare. Test tokens only.</p>}
+            ) : null}
+            {guest && keyShown && (
+              <label style={{ display: 'grid', gap: 4, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
+                Copy this key by hand (test key, devnet only):
+                <textarea readOnly value={keyShown} rows={3} onFocus={(e) => e.currentTarget.select()} style={{ fontFamily: 'var(--ax-font-mono)', fontSize: 11, wordBreak: 'break-all', resize: 'none' }} />
+              </label>
+            )}
+            {guest && inAppBrowser() && (
+              <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-warning-400, var(--ax-text-muted))' }}>Opened from X or another app? Open hypewar.fun in Safari or Chrome to keep your bets — this browser may forget your test wallet.</p>
+            )}
+            {!guest && <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). MetaMask has no Solana Devnet yet — use Phantom or Solflare. Test tokens only.</p>}
             <div className="ax-cluster" style={{ justifyContent: 'space-between' }}>
               <a href={`https://explorer.solana.com/address/${addr}?cluster=devnet`} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View on explorer</a>
               <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => { disconnect(); setOpen(false); }}>Disconnect</button>

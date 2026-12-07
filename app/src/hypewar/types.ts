@@ -56,7 +56,8 @@ export interface Market {
   affiliated: boolean; // all creators opted in
   real?: boolean; // backed by live Twitch data + a pm-AMM market (from the API)
   model?: { p: number; lead: number; tLeftSec: number } | null; // time-aware fair odds for side A (API)
-  winner?: Side; // settled markets
+  winner?: Side; // settled markets, and markets whose result is in (dispute window)
+  payoutAt?: number; // result in: when winning tickets can be cashed (end of the dispute window / on-chain end)
   marketPda?: string;
   evidence?: { label: string; sha256: string; memoSig?: string; t: number; file?: string }[];
 }

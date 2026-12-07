@@ -87,7 +87,7 @@ export function RaceChart({ m }: { m: Market }) {
           <div className="hx-empty">
             <IconBroadcast size={30} />
             <b>The race hasn’t started</b>
-            <span>Snapshots land every minute for live battles, hourly for the rest. Grab the early odds.</span>
+            <span>Readings come every minute for battles up to 2 days, every 5–15 minutes for longer ones. Grab the early odds.</span>
           </div>
         )}
       </div>
@@ -223,8 +223,11 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           <dt>Metric</dt><dd>{m.metric}</dd>
           <dt>Window</dt><dd>{fmtDate(m.startTs)} → {fmtDate(m.endTs)}</dd>
           <dt>Source</dt><dd>{sourceName(m)} (official)</dd>
-          <dt>Tie / missing data</dt><dd>Goes to review — an admin decides and the reason is shown</dd><dt>Last 10%</dt><dd>No new bets (the on-chain market closes at 90%)</dd>
-          <dt>Dispute window</dt><dd>After the end snapshot, before payout</dd>
+          <dt>Readings</dt><dd>Every minute for battles up to 2 days; every 5 min (viewers) or 15 min (followers) for longer ones</dd>
+          {isPeak(m) && <><dt>Peak</dt><dd>The highest single reading counts, up to 2 min after the end</dd></>}
+          {m.threshold !== undefined && <><dt>The line</dt><dd>Exactly on the line counts as Under.{isPeak(m) ? ' A peak above it decides Over at once and betting stops.' : ''}</dd></>}
+          <dt>Tie / missing data</dt><dd>Goes to review — we check the Twitch readings and post the result</dd><dt>Last 10%</dt><dd>No new bets (the on-chain market closes at 90%)</dd>
+          <dt>Dispute window</dt><dd>60 min after the result, then winners are paid (never before the on-chain market closes)</dd>
           <dt>Creators</dt><dd>Not affiliated — real public Twitch numbers</dd>
         </dl>
       )}
@@ -259,7 +262,7 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
         </div>}
       </div>
 
-      {all.length > 0 && (
+      {m.trades.length > 0 && (
         <div className="hx-split" style={{ '--sa': `${(sumA / tot) * 100}%`, '--ca': sideColor(m, 'a'), '--cb': sideColor(m, 'b') } as CSSProperties}>
           <div className="hx-split__bar" role="img" aria-label={`Money on ${outcomeLabel(m, 'a')}: ${musdc(sumA, 0)}; on ${outcomeLabel(m, 'b')}: ${musdc(sumB, 0)}`}><i /><i /></div>
           <div className="hx-split__labels">
@@ -290,8 +293,9 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
             </li>
           );
         })}
-        {all.length === 0 && m.traders > 0 && (
-          // Real battles: the per-bet list isn't loaded, but the fans and pot are counted from Solana.
+        {m.trades.length === 0 && m.traders > 0 && (
+          // Real battles: the per-bet list isn't loaded, but the fans and pot are counted from Solana — kept after your
+          // own bet is added above, so it doesn't look like yours is the only one.
           <li className="hx-empty">
             <IconUsers size={28} />
             <b>{m.traders} {m.traders === 1 ? 'fan' : 'fans'} bet {musdc(m.volume, m.volume < 10 ? 2 : 0)}</b>
@@ -301,7 +305,7 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
             </span>
           </li>
         )}
-        {list.length === 0 && !(all.length === 0 && m.traders > 0) && (
+        {list.length === 0 && !(m.trades.length === 0 && m.traders > 0) && (
           <li className="hx-empty">
             <IconUsers size={28} />
             <b>{m.status === 'live' ? 'No bets yet' : m.status === 'upcoming' ? 'Opens soon' : 'No one called this one'}</b>

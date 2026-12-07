@@ -298,7 +298,7 @@ export function Battles() {
                 <span><b>Collect your winnings.</b> The result comes straight from Twitch, and every reading is public, so anyone can check it before winners are paid.</span>
               </li>
             </ol>
-            <Link href="/verify" className="hw-link"><IconShield size={14} /> See how results are verified <IconArrowRight size={14} /></Link>
+            <Link href="/battles/tw-2" className="hw-link"><IconShield size={14} /> See a settled battle and its proof <IconArrowRight size={14} /></Link>
           </div>
         </section>
       </div>

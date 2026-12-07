@@ -44,7 +44,7 @@ test("stats: bets, sales and claims are counted; the resolver (LP) is excluded f
     { market: "X", signer: null, d: 0, dRes: 0, blockTime: 2_200 }, // nothing for us
   ], () => end, "RES").get("X")!;
   assert.equal(per.trades, 3);
-  assert.equal(per.volume, 18);
+  assert.equal(per.volume, 15); // money bet: a sale back is a trade but not more volume (no double count of a round trip)
   assert.equal(per.claims, 1);
   assert.equal(per.paidOut, 18);
   assert.deepEqual([...per.wallets].sort(), ["alice", "bob"]);

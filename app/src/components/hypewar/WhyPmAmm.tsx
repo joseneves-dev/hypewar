@@ -14,7 +14,7 @@ const pm = (t: number) => Math.sqrt(Math.max(0, 1 - t));
 const pts = (f: (t: number) => number) => Array.from({ length: 101 }, (_, i) => `${x(i / 100).toFixed(1)},${y(f(i / 100)).toFixed(1)}`).join(' ');
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-export function WhyPmAmm({ lp }: { lp?: { deposited: number; returned: number; net: number; settledNet: number } }) {
+export function WhyPmAmm({ lp }: { lp?: { deposited: number; returned: number; net: number; settledNet: number; battles?: number } }) {
   const [hover, setHover] = useState<number | null>(null);
   return (
     <section className="ax-card" aria-labelledby="hw-why" style={{ margin: 0 }}>
@@ -67,9 +67,11 @@ export function WhyPmAmm({ lp }: { lp?: { deposited: number; returned: number; n
         </ul>
         {lp && (
           <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)' }}>
-            <b>Real numbers, from Solana:</b> the market maker put in {lp.deposited.toLocaleString('en-US')} test mUSDC and got back{' '}
-            {lp.returned.toLocaleString('en-US')} (creator fees + liquidity recovered after settlement). Net on settled battles:{' '}
-            <b className="ax-num">{lp.settledNet >= 0 ? '+' : ''}{lp.settledNet.toLocaleString('en-US')} mUSDC</b>.
+            <b>Real numbers, from Solana:</b> on {lp.battles ?? 'the'} settled battles, the market maker put in{' '}
+            {lp.deposited.toLocaleString('en-US')} test mUSDC and got back {lp.returned.toLocaleString('en-US')} (its share of the fees +
+            the liquidity recovered after settlement): net{' '}
+            <b className="ax-num">{lp.settledNet >= 0 ? '+' : ''}{lp.settledNet.toLocaleString('en-US')} mUSDC</b>. Money still in live
+            battles isn’t counted until they settle.
           </p>
         )}
         <details>

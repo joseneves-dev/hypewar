@@ -1,7 +1,7 @@
 'use client';
 /* Hypewar — battle page as an arena: scoreboard hero, bet slip, race chart, hype meter, trust panel, crowd feed. */
 import '../../styles/hypewar-screens.css';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Scoreboard } from '../../components/hypewar/Scoreboard';
 import { BetSlip } from '../../components/hypewar/BetSlip';
@@ -9,6 +9,7 @@ import { HypeFeed, HypeMeter, RaceChart, TrustPanel } from '../../components/hyp
 import { IconArrowLeft } from '../../components/hypewar/ArenaKit';
 import { useNow } from '../../hypewar/useNow';
 import { useChainMarket } from '../../hypewar/useChainMarket';
+import { useChainPrices } from '../../hypewar/useChainPrices';
 import { useRealBattle } from '../../hypewar/realBattles';
 import { ModelOdds } from '../../components/hypewar/ModelOdds';
 import { ShareBattle } from '../../components/hypewar/ShareBattle';
@@ -41,7 +42,11 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
   // and one read once settled (the status change re-reads it).
   const chainMs = demo.status === 'live' ? 10_000 : demo.status === 'settled' || demo.status === 'refunded' ? null : 60_000;
   const chain = useChainMarket(demo, chainMs);
-  const m = chain.market ?? demo;
+  // The browser couldn't read Solana (the public devnet RPC is busy, some phone networks): use the price the site's API
+  // reads (the one on the home cards) instead of the 50/50 placeholder. Not fetched while the chain read works.
+  const apiPriced = useChainPrices(useMemo(() => (chain.live ? [] : [demo]), [chain.live, demo]))[0];
+  const base = chain.market ?? demo;
+  const m = chain.live || !apiPriced ? base : { ...base, priceA: apiPriced.priceA };
   const [mine, setMine] = useState<Trade[]>([]);
   const onPlaced = useCallback((t: Trade) => setMine((x) => [t, ...x]), []);
   // ?side=a|b (from the home hero "Back X" buttons) preselects the bet slip side.

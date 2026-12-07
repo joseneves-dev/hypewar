@@ -10,7 +10,7 @@ import type { CSSProperties } from 'react';
 import Link from 'next/link';
 import { useRealBattles } from '../../hypewar/realBattles';
 import type { Market, Side } from '../../hypewar/types';
-import { KIND_LABEL, PLATFORM, compact, multiplier, pct, isPeak, scoreOf } from '../../hypewar/format';
+import { KIND_LABEL, PLATFORM, compact, multiplier, pct, isPeak, scoreOf, shortWhen } from '../../hypewar/format';
 import { IconFlame, IconTrophy } from '../../hypewar/icons';
 import { CreatorAvatar, CreatorName, DemoBadge, PlatformBadge } from './Bits';
 import {
@@ -31,8 +31,15 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
   const colB = m.b ? m.b.color : 'var(--ax-danger-500)';
   // Dispute window or review: the result is in (or being checked) but not paid yet. Decided early = before the end.
   const checking = m.status === 'disputing' || m.status === 'review';
-  const ended = settled || (checking && now !== null && now >= m.endTs);
-  const cap = settled ? 'Battle closed' : ended ? (m.status === 'review' ? 'Under review' : 'Result in · paying out soon') : m.status === 'upcoming' ? 'Starts in' : checking ? 'Decided early · market closes in' : urgent ? 'Final minutes' : 'Ends in';
+  const resultIn = m.status === 'disputing' && m.winner !== undefined;
+  const early = checking && now !== null && now < m.endTs;
+  // No countdown once the battle is over or decided: the caption says what happens next.
+  const ended = settled || checking;
+  const cap = settled ? 'Battle closed'
+    : m.status === 'review' ? 'Under review'
+    : resultIn ? (m.payoutAt && now !== null && now < m.payoutAt ? `${early ? 'Decided early' : 'Result in'} · winners paid from ${shortWhen(m.payoutAt, now)}` : 'Result in · paying out now')
+    : checking ? 'Reading the final numbers'
+    : m.status === 'upcoming' ? 'Starts in' : urgent ? 'Final minutes' : 'Ends in';
 
   return (
     <section
@@ -45,7 +52,7 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
 
       <header className="hx-arena__top">
         <span className="hx-arena__tags">
-          {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status === 'review' ? 'Under review' : 'Result in'}</span>}
+          {live ? <LivePill /> : <span className={`ax-badge ax-badge--pill ${settled ? 'ax-badge--success ax-badge--soft' : 'ax-badge--neutral ax-badge--soft'}`}>{settled ? 'Final' : m.status === 'upcoming' ? 'Starting soon' : m.status === 'review' ? 'Under review' : resultIn ? 'Result in' : 'Checking'}</span>}
           <span className="hx-tag">{KIND_LABEL[m.kind]}</span>
           <PlatformBadge platform={m.platform} />
           {!m.real && <DemoBadge />}
@@ -76,8 +83,8 @@ export function Scoreboard({ m, now, headingLevel = 1 }: { m: Market; now: numbe
         </div>
       </div>
 
-      {m.series.length > 1 && !settled && m.kind !== 'go_live' && m.kind !== 'group_leg' && <MomentumStrip m={m} />}
-      {!settled && <TugOfWar m={m} />}
+      {m.series.length > 1 && !settled && !resultIn && m.kind !== 'go_live' && m.kind !== 'group_leg' && <MomentumStrip m={m} />}
+      {!settled && !resultIn && <TugOfWar m={m} />}
     </section>
   );
 }
@@ -172,7 +179,7 @@ function GoLiveStatus({ m }: { m: Market }) {
         <span style={{ color: m.liveSince ? 'var(--ax-success-500)' : 'var(--ax-text-muted)', fontWeight: 700 }}>
           {m.liveSince ? `Went live ${t(m.liveSince)} — before the deadline` : 'Offline — not live yet'}
         </span>
-        <span style={{ color: 'var(--ax-text-subtle)', fontSize: 'var(--ax-text-sm)' }}>Deadline {t(m.endTs)} · checked every minute on the Twitch API (stream start time)</span>
+        <span style={{ color: 'var(--ax-text-subtle)', fontSize: 'var(--ax-text-sm)' }}>Deadline {t(m.endTs)} · checked every {m.endTs - m.startTs <= 2 * 86_400_000 ? 'minute' : '5 minutes'} on the Twitch API (stream start time)</span>
       </span>
     </div>
   );
@@ -181,10 +188,12 @@ function GoLiveStatus({ m }: { m: Market }) {
 function VsLine({ m, last }: { m: Market; last: number }) {
   const line = m.threshold ?? 0;
   const shown = useCountUp(last);
-  const proj = projection(m);
+  // A pace projection only makes sense for a running total (followers) while live: a peak is not a pace, and
+  // stretching "viewers right now" over days drew a 3.8M projection on a 21k line.
+  const proj = m.status === 'live' && !isPeak(m) ? projection(m) : null;
   const prog = line ? last / line : 0;
   const projP = proj && line ? proj / line : null;
-  const scale = Math.max(1.15, prog * 1.06, (projP ?? 0) * 1.08); // track spans 0 .. scale x line
+  const scale = Math.min(2.5, Math.max(1.15, prog * 1.06, (projP ?? 0) * 1.08)); // track spans 0 .. scale x line
   const at = (v: number) => `${(v / scale) * 100}%`;
   const need = Math.max(0, line - last);
   const won = m.winner;
@@ -198,7 +207,7 @@ function VsLine({ m, last }: { m: Market; last: number }) {
       <div className="hx-solo__body">
         <div className="hx-solo__nums">
           <span className="hx-solo__now">
-            <span className="hx-solo__cap">Right now</span>
+            <span className="hx-solo__cap">{isPeak(m) ? 'Peak so far' : 'Gained so far'}</span>
             <span className="hx-fighter__num ax-num" aria-label={`${fmt(last)} ${m.metricUnit}`}>{fmt(shown)}</span>
           </span>
           <span className="hx-solo__line">
@@ -207,8 +216,8 @@ function VsLine({ m, last }: { m: Market; last: number }) {
           </span>
         </div>
         <div className="hx-track" role="img" aria-label={`${pct(prog)} of the way to ${fmt(line)} ${m.metricUnit}${proj ? `, projected ${fmt(proj)} at close` : ''}`}>
-          <span className="hx-track__fill" style={{ width: at(prog) }} />
-          {projP !== null && <span className="hx-track__proj" style={{ insetInlineStart: at(projP) }}><span className={projP / scale > 0.8 ? 'is-end' : undefined}>Projected {compact(proj!)}</span></span>}
+          <span className="hx-track__fill" style={{ width: at(Math.min(prog, scale)) }} />
+          {projP !== null && projP <= scale && <span className="hx-track__proj" style={{ insetInlineStart: at(projP) }}><span className={projP / scale > 0.8 ? 'is-end' : undefined}>Projected {compact(proj!)}</span></span>}
           <span className="hx-track__line" style={{ insetInlineStart: at(1) }}><span>Line {compact(line)}</span></span>
         </div>
         <p className="hx-solo__say">

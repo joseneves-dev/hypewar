@@ -82,12 +82,14 @@ export function Portfolio() {
       if (failed.length) setClaimError(`Couldn't claim: ${failed.join(', ')} — try again.`);
       setClaimed(failed.length === 0);
       setToast(true);
-      refreshBalances();
-      refreshPositions();
     } catch (e) {
       const msg = (e as Error).message || String(e);
-      setClaimError(/reject|denied|cancel/i.test(msg) ? 'Claim cancelled in your wallet.' : `Claim failed: ${msg.slice(0, 140)}`);
+      console.warn('[hypewar] claim failed:', msg);
+      setClaimError(/reject|denied|cancel/i.test(msg) ? 'Claim cancelled in your wallet.' : 'The claim didn’t go through — try again in a moment.');
     } finally {
+      // Always re-read: a claim cancelled halfway has already paid the markets before it, and the total must drop.
+      refreshBalances();
+      refreshPositions();
       setClaiming(false);
     }
   };
@@ -128,7 +130,7 @@ export function Portfolio() {
       ) : (loading && !positions) ? (
         <p role="status" style={{ margin: 0, color: 'var(--ax-text-muted)' }}>Reading your positions from Solana…</p>
       ) : loadError ? (
-        <p role="alert" style={{ margin: 0, color: 'var(--ax-danger-500)' }}>Couldn’t read positions: {loadError}</p>
+        <p role="alert" style={{ margin: 0, color: 'var(--ax-danger-500)' }}>Couldn’t read your bets from Solana right now (the public devnet is busy) — try again in a minute.</p>
       ) : null}
 
       <div className="hx-wallet-top">

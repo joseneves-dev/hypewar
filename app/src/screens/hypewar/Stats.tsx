@@ -18,10 +18,10 @@ const winnerOf = (title: string, outcome: string, kind?: string) => {
   if (kind === 'group_leg') return outcome === 'yes' ? 'Top peak' : 'Not the top peak';
   const vs = title.split(' vs '); return vs.length === 2 ? (outcome === 'yes' ? vs[0] : vs[1]) : outcome === 'yes' ? 'Over' : 'Under'; };
 
-interface MarketStats { id: string; kind?: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null; trades: number; wallets: number; volume: number; claims: number; paidOut: number; lp?: { deposited: number; returned: number; net: number; recovered: boolean } }
+interface MarketStats { id: string; kind?: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null; trades: number; wallets: number; volume: number; claims: number; paidOut: number; lp?: { deposited: number; returned: number; net: number; recovered: boolean; pulled?: boolean } }
 interface Stats {
   updatedAt: string; programId: string; mint: string;
-  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number; lpDeposited?: number; lpReturned?: number; lpNetSettled?: number };
+  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number; lpDeposited?: number; lpReturned?: number; lpNetSettled?: number; lpSettledBattles?: number };
   markets: MarketStats[];
 }
 
@@ -44,7 +44,7 @@ export function StatsPage() {
     { label: 'Real battles', value: String(t.battles), sub: `${t.live} live · ${t.settled} settled on-chain`, icon: <IconFlame size={16} /> },
     { label: 'Wallets that bet', value: String(t.wallets), sub: `${t.faucetWallets} wallets took test funds`, icon: <IconUsers size={16} /> },
     { label: 'Bets & sales', value: String(t.trades), sub: 'pm-AMM swaps by users', icon: <IconCoins size={16} /> },
-    { label: 'Volume', value: musdc(t.volume), sub: `≈ ${musdc(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
+    { label: 'Money bet', value: musdc(t.volume), sub: `≈ ${musdc(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
     { label: 'Paid to winners', value: musdc(t.paidOut), sub: `${t.claims} claims`, icon: <IconTrophy size={16} /> },
   ] : [];
 
@@ -94,7 +94,7 @@ export function StatsPage() {
                       <td className="ax-num" style={{ padding: '8px' }}>{m.trades}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{musdc(m.volume)}</td>
                       <td className="ax-num" style={{ padding: '8px' }}>{musdc(m.paidOut)}</td>
-                      <td className="ax-num" style={{ padding: '8px' }} title={m.lp ? `in ${m.lp.deposited} · back ${m.lp.returned}` : ''}>{!m.lp ? '—' : m.lp.recovered ? `${m.lp.net >= 0 ? '+' : ''}${m.lp.net.toFixed(2)}` : m.status === 'resolved' ? 'recovering…' : `${m.lp.deposited.toFixed(0)} in pool`}</td>
+                      <td className="ax-num" style={{ padding: '8px' }} title={m.lp ? `in ${m.lp.deposited} · back ${m.lp.returned}` : ''}>{!m.lp ? '—' : m.lp.recovered ? `${m.lp.net >= 0 ? '+' : ''}${m.lp.net.toFixed(2)}` : m.status === 'resolved' ? 'recovering…' : m.lp.pulled ? 'taken out (decided)' : `${Math.max(0, m.lp.deposited - m.lp.returned).toFixed(0)} in pool`}</td>
                       <td style={{ padding: '8px', whiteSpace: 'nowrap' }}>
                         <a href={explorerAddr(m.market)} target="_blank" rel="noreferrer">market</a>
                         {m.resolveSig && <> · <a href={explorerTx(m.resolveSig)} target="_blank" rel="noreferrer">resolve tx</a></>}
@@ -107,7 +107,7 @@ export function StatsPage() {
           </section>
 
           <div style={{ marginTop: 'var(--ax-space-4)' }}>
-            <WhyPmAmm lp={t.lpDeposited !== undefined ? { deposited: t.lpDeposited, returned: t.lpReturned ?? 0, net: (t.lpReturned ?? 0) - t.lpDeposited, settledNet: t.lpNetSettled ?? 0 } : undefined} />
+            <WhyPmAmm lp={t.lpDeposited !== undefined ? { deposited: t.lpDeposited, returned: t.lpReturned ?? 0, net: (t.lpReturned ?? 0) - t.lpDeposited, settledNet: t.lpNetSettled ?? 0, battles: t.lpSettledBattles } : undefined} />
           </div>
 
           <p className="hx-slip__disclaimer" style={{ marginTop: 'var(--ax-space-3)' }}>

@@ -23,6 +23,11 @@ export function usePlayNow() {
 
 export const isGuest = (name?: string | null) => name === GUEST_WALLET_NAME;
 
+/** The last automatic-funding state, for a bet slip opened after it started (the event only reaches slips already on
+ *  screen: tap "Play now" on the home page, open a battle, and the slip must still know the funds are on their way). */
+let fundingState: string | null = null;
+export const guestFundingState = () => fundingState;
+
 /**
  * Mounted once (in the providers): when the guest wallet connects with no mUSDC, claim the faucet for it
  * (1,000 test mUSDC + SOL for fees). Emits `hw:guest-funding` (detail: 'start' | 'done' | 'error').
@@ -36,13 +41,14 @@ export function GuestAutoFund() {
     const key = publicKey.toBase58();
     if (tried.current.has(key) || localStorage.getItem(`hypewar:guest-funded:${key}`)) return;
     tried.current.add(key);
-    const say = (detail: string) => window.dispatchEvent(new CustomEvent('hw:guest-funding', { detail }));
+    const say = (detail: string) => { fundingState = detail; window.dispatchEvent(new CustomEvent('hw:guest-funding', { detail })); };
     (async () => {
       const bal = await connection.getTokenAccountBalance(getAssociatedTokenAddressSync(USDC_MINT, publicKey)).then((r) => r.value.uiAmount ?? 0).catch(() => 0);
       if (bal >= 1) { localStorage.setItem(`hypewar:guest-funded:${key}`, '1'); return; }
       say('start');
       const r = await requestTestFunds(key).catch(() => null);
-      if (r?.ok) {
+      // ok without mUSDC (e.g. the house ran out of test money) is not a success: say so instead of a silent "done".
+      if (r?.ok && r.body.musdc !== false) {
         localStorage.setItem(`hypewar:guest-funded:${key}`, '1');
         setTimeout(() => { window.dispatchEvent(new Event('hw:balance')); say('done'); }, 1500);
       } else say('error');

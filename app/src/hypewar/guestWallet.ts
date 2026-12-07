@@ -66,3 +66,8 @@ export class GuestWalletAdapter extends BaseSignerWalletAdapter<'Hypewar guest (
     return tx;
   }
 }
+
+/** In-app browsers (X, Instagram, Facebook, TikTok…) keep their own storage, separate from Safari/Chrome, and may
+ *  clear it: a guest key created there can be gone when the fan comes back in their normal browser. */
+export const inAppBrowser = () =>
+  typeof navigator !== 'undefined' && /Twitter|FBAN|FBAV|Instagram|TikTok|musical_ly|Line\/|; wv\)/i.test(navigator.userAgent);

@@ -7,13 +7,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import type { Market, Side, Trade } from '../../hypewar/types';
-import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, musdc } from '../../hypewar/format';
+import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, musdc, shortWhen } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { battleUrl, xShareUrl } from '../../hypewar/share';
 import { requestTestFunds } from '../../hypewar/faucet';
 import { X_HANDLE, X_URL } from '../../hypewar/contact';
-import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
+import { guestFundingState, isGuest, usePlayNow } from '../../hypewar/usePlayNow';
+import { inAppBrowser } from '../../hypewar/guestWallet';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
@@ -62,7 +63,8 @@ function betErrorMessage(msg: string): string {
   // Accounts that don't exist / MetaMask's generic simulation failure: almost always a wallet on Mainnet.
   if (/AccountNotFound|could not find account|unknown error|reverted during simulation/i.test(msg))
     return 'Your wallet is probably on Solana Mainnet. Switch it to Solana Devnet (Phantom / Solflare: Settings → Developer / Testnet mode) and try again. MetaMask has no Solana Devnet yet — use Phantom or Solflare.';
-  return `Transaction failed: ${msg.slice(0, 140)}`;
+  console.warn('[hypewar] bet failed:', msg); // the details, for whoever opens the console
+  return 'The bet didn’t go through — try again in a moment.';
 }
 
 export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
@@ -90,7 +92,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const playNow = usePlayNow();
   const [guestFunding, setGuestFunding] = useState<string | null>(null);
   useEffect(() => {
-    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; setGuestFunding(d); if (d === 'done') setError(null); if (d === 'error') setError('Couldn’t send test money automatically — try “Get test funds” in the wallet menu.'); };
+    setGuestFunding(guestFundingState()); // funding started before this slip was on screen
+    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; setGuestFunding(d); if (d === 'done') setError(null); if (d === 'error') setError('Couldn’t send test money automatically — tap “Get test funds” below.'); };
     window.addEventListener('hw:guest-funding', on);
     return () => window.removeEventListener('hw:guest-funding', on);
   }, []);
@@ -185,25 +188,30 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     setError(null);
     try {
       const { ok, body: j } = await requestTestFunds(publicKey.toBase58());
-      if (!ok) setError(j.error ?? 'Faucet failed — try again later.');
+      if (!ok) setError(j.error ?? 'Couldn’t get test money — try again later.');
       else if (!j.musdc && j.notes?.length) setError(j.notes.join('. '));
       setTimeout(refreshBalances, 1500);
     } catch {
-      setError('Faucet unreachable — try again in a moment.');
+      setError('Couldn’t reach Hypewar for test money — try again in a moment.');
     } finally {
       setFunding(false);
     }
   };
 
-  if (m.status === 'settled') {
-    const w = m.winner;
+  // Settled, result in (dispute window) or under review: no odds to bet on any more — say what happened and what's next.
+  if (m.status === 'settled' || m.status === 'review' || (m.status === 'disputing' && m.winner)) {
+    const w = m.status === 'review' ? undefined : m.winner;
+    const paid = m.status === 'settled' || !m.payoutAt || (now !== null && now >= m.payoutAt);
     return (
       <section className="ax-card hx-slip is-final" role="region" aria-label="Result" style={{ '--sc': w ? sideColor(m, w) : 'var(--ax-accent)' } as CSSProperties}>
         <div className="hx-slip__final">
           <span className="hx-slip__trophy"><IconTrophy size={34} /></span>
-          <span className="hx-slip__eyebrow">Final result</span>
-          <b className="hx-slip__winname">{w ? outcomeLabel(m, w) : 'Refunded'}</b>
-          <span className="hx-slip__note">{w ? 'took the win. Winning tickets paid 1 mUSDC per share.' : 'Under review — an admin decides ties and missing data.'}</span>
+          <span className="hx-slip__eyebrow">{m.status === 'settled' ? 'Final result' : w ? 'Result in' : 'Under review'}</span>
+          <b className="hx-slip__winname">{w ? outcomeLabel(m, w) : 'Being checked'}</b>
+          <span className="hx-slip__note">{!w ? 'A tie, missing Twitch data or a late reading: we check the readings and post the result. Betting is closed.'
+            : m.status === 'settled' ? 'took the win. Winning tickets paid 1 mUSDC per share.'
+            : paid ? 'takes it. Winning tickets pay 1 mUSDC per share — cash them in My bets.'
+            : `takes it. Betting is closed; winning tickets pay 1 mUSDC per share from ${shortWhen(m.payoutAt!, now ?? Date.now())}.`}</span>
           <Link className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my bets</span></Link>
         </div>
       </section>
@@ -240,6 +248,9 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</Link>
           </div>
           <p className="hx-slip__disclaimer" style={{ textAlign: 'center', margin: 0 }}>Results get posted on X — <a className="hw-link" href={X_URL} target="_blank" rel="noreferrer">follow @{X_HANDLE}</a></p>
+          {isGuest(wallet?.adapter.name) && inAppBrowser() && (
+            <p className="hx-slip__disclaimer" style={{ textAlign: 'center', margin: 0 }}>Opened from X or another app? Open hypewar.fun in Safari or Chrome to keep this ticket — this browser may forget your test wallet.</p>
+          )}
         </div>
       ) : (
         <form className="hx-slip__form" onSubmit={submit}>

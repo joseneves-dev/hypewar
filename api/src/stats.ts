@@ -27,11 +27,11 @@ export interface MarketStats {
   id: string; kind: string; title: string; market: string; status: string; outcome: string | null; resolveSig: string | null;
   trades: number; wallets: number; volume: number; claims: number; paidOut: number;
   /** Liquidity provider (the resolver wallet): mUSDC put in, taken back (residuals + winnings, creator fees), net. */
-  lp: { deposited: number; returned: number; net: number; recovered: boolean };
+  lp: { deposited: number; returned: number; net: number; recovered: boolean; pulled: boolean };
 }
 export interface Stats {
   updatedAt: string; network: "devnet"; programId: string; mint: string;
-  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number; lpDeposited: number; lpReturned: number; lpNetSettled: number };
+  totals: { battles: number; settled: number; live: number; trades: number; wallets: number; volume: number; feesEst: number; claims: number; paidOut: number; faucetWallets: number; lpDeposited: number; lpReturned: number; lpNetSettled: number; lpSettledBattles: number };
   markets: MarketStats[];
 }
 
@@ -105,8 +105,8 @@ async function listSigs(pda: string, until: string | undefined) {
 
 async function compute(): Promise<Stats> {
   const resolver = (await resolverClient()).kp.publicKey.toBase58();
-  const { rows } = await pool.query<{ id: string; kind: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null }>(
-    `SELECT m.id, m.kind, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at
+  const { rows } = await pool.query<{ id: string; kind: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null; lp_pulled_at: Date | null; group_pda: string | null }>(
+    `SELECT m.id, m.kind, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at, r.lp_pulled_at, m.rule->>'group_pda' AS group_pda
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' AND m.hidden_at IS NULL ORDER BY m.id`);
   const pdas = rows.map((m) => m.market_pda);
   const { rows: st } = await pool.query<{ market_pda: string; newest_sig: string | null; state_hash: string | null; swept_at: Date | null }>(
@@ -171,22 +171,30 @@ async function compute(): Promise<Stats> {
     return {
       id: m.id, kind: m.kind, title: m.title, market: m.market_pda, status: m.status, outcome: m.outcome, resolveSig: m.resolve_sig,
       trades: a?.trades ?? 0, wallets: a?.wallets.size ?? 0, volume: round(a?.volume ?? 0), claims: a?.claims ?? 0, paidOut: round(a?.paidOut ?? 0),
-      lp: { deposited: round(a?.lpIn ?? 0), returned: round(a?.lpOut ?? 0), net: round((a?.lpOut ?? 0) - (a?.lpIn ?? 0)), recovered: Boolean(m.lp_recovered_at) },
+      lp: { deposited: round(a?.lpIn ?? 0), returned: round(a?.lpOut ?? 0), net: round((a?.lpOut ?? 0) - (a?.lpIn ?? 0)), recovered: Boolean(m.lp_recovered_at), pulled: Boolean(m.lp_pulled_at) },
     };
   });
   console.log(`[stats] pass: ${changed.length} changed + ${sweep.length} swept of ${rows.length}, ${unread.length} tx read${partial ? " (partial)" : ""}`);
   const faucet = await pool.query<{ n: string }>("SELECT count(DISTINCT wallet) AS n FROM faucet_claims WHERE musdc OR sol");
   const sum = (k: "trades" | "volume" | "claims" | "paidOut") => markets.reduce((s, x) => s + x[k], 0);
   const volume = round(sum("volume"));
+  // A "who peaks highest" group is one battle, however many legs (markets) it has (its legs share one status).
+  const units = new Map<string, string>();
+  for (const m of rows) if (!units.has(m.group_pda ?? m.id)) units.set(m.group_pda ?? m.id, m.status);
+  const count = (st: string) => [...units.values()].filter((x) => x === st).length;
+  // The house's result only means something once a battle is settled and its liquidity recovered: money still in live
+  // pools next to returns from settled ones read like a loss.
+  const done = markets.filter((k) => k.lp.recovered);
   return {
     updatedAt: new Date().toISOString(), network: "devnet", programId: config.pmAmmProgramId.toBase58(), mint,
     totals: {
-      battles: markets.length, settled: markets.filter((x) => x.status === "resolved").length, live: markets.filter((x) => x.status === "open").length,
+      battles: units.size, settled: count("resolved"), live: count("open"),
       trades: sum("trades"), wallets: allWallets.size, volume, feesEst: round(volume * FEE), claims: sum("claims"), paidOut: round(sum("paidOut")),
       faucetWallets: Number(faucet.rows[0]?.n ?? 0),
-      lpDeposited: round(markets.reduce((x, k) => x + k.lp.deposited, 0)),
-      lpReturned: round(markets.reduce((x, k) => x + k.lp.returned, 0)),
-      lpNetSettled: round(markets.filter((k) => k.lp.recovered).reduce((x, k) => x + k.lp.net, 0)),
+      lpDeposited: round(done.reduce((x, k) => x + k.lp.deposited, 0)),
+      lpReturned: round(done.reduce((x, k) => x + k.lp.returned, 0)),
+      lpNetSettled: round(done.reduce((x, k) => x + k.lp.net, 0)),
+      lpSettledBattles: done.length,
     },
     markets: markets.reverse(),
   };

@@ -30,11 +30,19 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
   {
     title: 'How results are decided',
     body: <>
-      Results are settled automatically from readings of the Twitch API. Every raw response is kept as a public file with its
-      fingerprint (SHA-256), and the start and end readings’ fingerprints are also posted on Solana, so anyone can check them —
-      see <Link href="/verify">how results are verified</Link>.
-      If the data has gaps or a tie, the battle goes to review and the result is set by hand, with the reason recorded. Mistakes
-      can happen; a battle may be corrected or cancelled.
+      Results are settled automatically from readings of the Twitch API: for peak viewers the highest single reading counts,
+      for followers the gain from the first reading to the last, for “go live” the time Twitch says the stream started.
+      Readings come every minute for battles up to 2 days and every 5–15 minutes for longer ones; readings up to 2 minutes
+      after the end count. Every raw response is kept as a public file with its fingerprint, and the start and end readings’
+      fingerprints are posted on Solana, so anyone can check them on the battle’s page — for example{' '}
+      <Link href="/battles/tw-2">Ludwig vs Gotaga</Link>.
+      <br /><br />
+      Betting closes when 90% of the battle has passed. An over/under whose peak passes the line is decided at once and
+      betting on it stops; exactly on the line counts as Under. After a result there is a 60-minute window before winners are
+      paid (never before the on-chain market closes): if something looks wrong, use “Report this battle” or write to us.
+      Ties, missing data and readings taken late go to review: we check the Twitch readings and set the result by hand. Each
+      battle pays one side — there are no refunds or cancellations. Mistakes can happen; a result may be corrected before
+      payout.
     </>,
   },
   {
