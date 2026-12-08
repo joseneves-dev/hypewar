@@ -6,7 +6,7 @@ import { PublicKey } from "@solana/web3.js";
 import { TRADING_SHARE } from "../outcome.js";
 import { lpShares, withdrawAllLp } from "../lp.js";
 
-const API = process.env.API_URL ?? "https://hypewar-production.up.railway.app";
+const API = process.env.API_URL ?? "https://www.hypewar.fun/api/hw"; // reads go through the site (the API itself only answers it)
 const battles = (await fetch(`${API}/battles`).then((r) => r.json())) as { id: string; kind: string; title: string; status: string; market_pda: string | null; start_ts: string; end_ts: string }[];
 const now = Date.now();
 const target = process.argv.includes("--withdraw") ? process.argv[process.argv.indexOf("--withdraw") + 1] : null;

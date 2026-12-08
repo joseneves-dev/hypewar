@@ -9,7 +9,7 @@
  */
 import { fairProbability, peakOverProbability } from "../model.js";
 
-const API = process.env.BACKTEST_API ?? "https://hypewar-production.up.railway.app";
+const API = process.env.BACKTEST_API ?? "https://www.hypewar.fun/api/hw"; // reads go through the site (the API itself only answers it)
 type Battle = { id: string; metric: string; side_a: { login: string }; side_b: { login: string } | null };
 type Snap = { side: "a" | "b"; value: string; taken_at: string };
 

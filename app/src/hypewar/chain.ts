@@ -11,7 +11,8 @@ if (typeof window !== 'undefined' && !(window as unknown as { Buffer?: unknown }
 }
 
 export const RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || 'https://api.devnet.solana.com';
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+/** The pages call this site's /api/hw, whose server forwards to the API (app/app/api/hw, src/hypewar/apiProxy.ts). */
+export const API_URL = '/api/hw';
 export const PROGRAM_ID = new PublicKey('GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y');
 export const USDC_MINT = new PublicKey('3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ'); // devnet mock USDC, 6 dp
 

@@ -14,7 +14,7 @@ results are settled from the **official Twitch API**, with every raw reading kep
 its hash posted on Solana.
 
 Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Dec 2026) — main track and
-the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · X: [@hypewarfun](https://x.com/hypewarfun) · API: https://hypewar-production.up.railway.app · Demo video: *(coming with the submission)*
+the *Best use of the pm-AMM* bounty. Live: **https://hypewar.fun** · X: [@hypewarfun](https://x.com/hypewarfun) · Demo video: *(coming with the submission)*
 
 ## Try it in 2 minutes
 1. Open the app → **Play now**: a test wallet is created in your browser and funded automatically
@@ -29,8 +29,8 @@ Gotaga peaked at 26,570 and Ludwig at 25,986, so Gotaga's side won. A real bet o
 
 | Step | Proof |
 |---|---|
-| Start reading, hash on Solana | [Memo tx](https://explorer.solana.com/tx/LnNd4PZfoR11vofd2LxpwUmJgapBrTtGRJrscDB3TVvcRSLgi4khuJHobPz4NHqeAJZuGPVnmY6HxmS7vvhxYn7?cluster=devnet) · [raw Twitch response](https://hypewar-production.up.railway.app/evidence/2/1796420710591.json) |
-| End reading, hash on Solana | [Memo tx](https://explorer.solana.com/tx/2tmTHqoAfodSg93iUGhbU98Fb9SFGLTwhVhCkh9RqYmtSPTwWC5zBP3SeL9HktvHcN4rYGP1cY3eWK5Fm6v3ycyp?cluster=devnet) · [raw Twitch response](https://hypewar-production.up.railway.app/evidence/2/1796427944022.json) |
+| Start reading, hash on Solana | [Memo tx](https://explorer.solana.com/tx/LnNd4PZfoR11vofd2LxpwUmJgapBrTtGRJrscDB3TVvcRSLgi4khuJHobPz4NHqeAJZuGPVnmY6HxmS7vvhxYn7?cluster=devnet) · [raw Twitch response](https://www.hypewar.fun/evidence/2/1796420710591.json) |
+| End reading, hash on Solana | [Memo tx](https://explorer.solana.com/tx/2tmTHqoAfodSg93iUGhbU98Fb9SFGLTwhVhCkh9RqYmtSPTwWC5zBP3SeL9HktvHcN4rYGP1cY3eWK5Fm6v3ycyp?cluster=devnet) · [raw Twitch response](https://www.hypewar.fun/evidence/2/1796427944022.json) |
 | Resolved on pm-AMM | [resolve tx](https://explorer.solana.com/tx/4nLy43vSPBaMaZ7REHox9LgnMcXxDr5CJf8L86CykoSSaTqw68KnEQXLCq4G6mMscZX9TUwNwfMbBXvTbjuH7sY8?cluster=devnet) · [market account](https://explorer.solana.com/address/9UaMHRzsFNaTVfvKv6fNwCGNGq8vsay9WonpnjA6Bkir?cluster=devnet) |
 
 ## What's in it
@@ -144,16 +144,21 @@ The **Why pm-AMM** section on `/stats` charts the liquidity decay against a cons
 | Evidence | SPL Memo `hypewar:<start\|end>:<market>:a=<n>:b=<n>:sha256=<hash>` |
 
 Verify a reading: download `/evidence/<battle>/<time>.json`, run `sha256sum`, and compare with the hash in
-the Memo transaction linked on the battle page. Every other reading is listed at `/markets/<battle>/snapshots`
+the Memo transaction linked on the battle page. Every other reading is listed at `https://www.hypewar.fun/api/hw/markets/<battle>/snapshots`
 with its file and sha256; in a `readings-<date>.txt` file the hash is of that reading's line (without the newline).
 
 ## Architecture
 ```
-Browser (Vercel, Next.js)  ──►  API (Railway: Hono + worker)  ──►  Postgres
+Browser ──► Vercel (Next.js, /api/hw) ──►  API (Railway: Hono + worker)  ──►  Postgres
         │                              │
         │ wallet: bets, claims         ├─► Twitch Helix (snapshots)
         └────────────► Solana devnet ◄─┘   pm-AMM create/resolve + Memo evidence
 ```
+
+The pages never call the API directly: they call `/api/hw/<path>` on the site, whose server forwards the reads
+below and `POST /faucet` with a shared secret (`API_PROXY_SECRET`) and the visitor's address. While that variable is
+set, the API answers only those calls, admin calls and `/health`; everyone else gets `403`. Proof files are at
+`https://www.hypewar.fun/evidence/...`.
 
 | Endpoint | |
 |---|---|
@@ -190,9 +195,10 @@ Useful scripts in `api/`: `npm run battle:create -- <loginA> <loginB> [peak_view
 ## Deploy
 - **API (Railway):** root `api/`, Dockerfile (prod stage), 1 replica, healthcheck `/health`, volume at
   `/app/evidence`, Postgres plugin (`DATABASE_URL`), variables from `.env.example` with
-  `RESOLVER_KEYPAIR`, `TRUST_PROXY=railway`, `CORS_ORIGINS=https://hypewar.fun,https://www.hypewar.fun`.
-  Live at https://hypewar-production.up.railway.app.
-- **App (Vercel):** root `app/`, `NEXT_PUBLIC_API_URL=https://hypewar-production.up.railway.app`, `NEXT_PUBLIC_SOLANA_RPC_URL`.
+  `RESOLVER_KEYPAIR`, `TRUST_PROXY=railway`, `CORS_ORIGINS=https://hypewar.fun,https://www.hypewar.fun`,
+  `API_PROXY_SECRET` (same value as on Vercel).
+- **App (Vercel):** root `app/`, `NEXT_PUBLIC_API_URL` (the Railway address, used by the site's server only),
+  `API_PROXY_SECRET` (server-only), `NEXT_PUBLIC_SOLANA_RPC_URL`.
 
 Product vision and goals: [`docs/VISION.md`](docs/VISION.md). The original plan, [`docs/PLAN.md`](docs/PLAN.md), is historical — the build evolved from it.
 

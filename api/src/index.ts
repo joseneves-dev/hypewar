@@ -1,14 +1,13 @@
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { getConnInfo } from "@hono/node-server/conninfo";
 import { config } from "./config.js";
 import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { clientIp, isAdmin, siteOnly } from "./access.js";
 import { mkdirSync } from "node:fs";
 import { startEvidenceCompaction } from "./evidence.js";
 import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setOutcome, validateGroup, startWorker, stopWorker, validateBattle, type Metric } from "./battles.js";
@@ -21,24 +20,7 @@ import { withdrawAllLp } from "./lp.js";
 
 const app = new Hono();
 
-/** Constant-time admin token check (compare digests so lengths never leak). */
-function isAdmin(given: string | undefined): boolean {
-  const want = process.env.ADMIN_TOKEN;
-  if (!want || want.length < 16 || !given) return false;
-  const h = (s: string) => createHash("sha256").update(s).digest();
-  return timingSafeEqual(h(given), h(want));
-}
 let creating = false;
-
-/** Client IP: TRUST_PROXY=railway → Railway edge's x-real-ip; =1 → last x-forwarded-for hop; else the socket
- *  (client-supplied headers are ignored otherwise, so they can't be spoofed). */
-function clientIp(c: Context): string | null {
-  const proxy = process.env.TRUST_PROXY;
-  const socketIp = () => { try { return getConnInfo(c).remote.address ?? null; } catch { return null; } };
-  return proxy === "railway" ? c.req.header("x-real-ip") || socketIp()
-    : proxy === "1" ? c.req.header("x-forwarded-for")?.split(",").pop()?.trim() || socketIp()
-    : socketIp();
-}
 
 /** Simple per-IP limit for the public API (fixed 1-minute window, in memory — one replica). */
 const RATE_PER_MIN = Number(process.env.RATE_PER_MIN ?? 240);
@@ -53,6 +35,8 @@ app.use("*", async (c, next) => {
   inflight++;
   try { await next(); } finally { inflight--; }
 });
+// Only the website's server (and admin calls) once API_PROXY_SECRET is set — see access.ts.
+app.use("*", siteOnly());
 app.use("*", cors({ origin: (o) => (ORIGINS.includes(o) ? o : null), allowHeaders: ["content-type", "x-admin-token"] }));
 app.use("*", async (c, next) => {
   if (c.req.path === "/health") return next(); // platform healthcheck
@@ -326,6 +310,7 @@ app.post("/faucet", bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ erro
 app.use("/evidence/*", serveStatic({ root: EVIDENCE_DIR, rewriteRequestPath: (p) => p.replace(/^\/evidence/, "") }));
 
 mkdirSync(EVIDENCE_DIR, { recursive: true });
+if (process.env.API_PROXY_SECRET && process.env.API_PROXY_SECRET.length < 16) console.warn("[api] API_PROXY_SECRET is under 16 characters: it never matches, so the website is refused too");
 if (process.env.NODE_ENV === "production" && !process.env.TRUST_PROXY) console.warn("[api] TRUST_PROXY is not set: behind a proxy every faucet user shares one IP limit");
 await migrate();
 const server = serve({ fetch: app.fetch, port: config.port, hostname: "0.0.0.0" }, (info) => {

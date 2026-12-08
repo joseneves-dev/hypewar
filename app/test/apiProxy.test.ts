@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { allowed, forward, visitorIp } from '../src/hypewar/apiProxy';
+
+const SECRET = 's'.repeat(40);
+type Seen = { url: string; init: RequestInit };
+const fakeApi = (res: () => Response) => {
+  const seen: Seen[] = [];
+  const f = (async (url: string, init: RequestInit) => { seen.push({ url, init }); return res(); }) as unknown as typeof fetch;
+  return { seen, f };
+};
+const call = (path: string, init: RequestInit & { headers?: Record<string, string> } = {}) =>
+  new Request(`https://www.hypewar.fun/api/hw/${path}`, init);
+const parts = (path: string) => path.split('?')[0].split('/');
+
+test('forwards only what the pages need', () => {
+  for (const p of ['battles', 'battles/removed', 'battles/26', 'battles/Dm2rKKBn1111111111111111111111111', 'markets/26/snapshots',
+    'stats', 'prices', 'twitch/live', 'evidence/2/1796420710591.json', 'evidence/26/readings-2026-12-08.txt']) {
+    assert.ok(allowed('GET', p), p);
+  }
+  assert.ok(allowed('POST', 'faucet'));
+  // admin actions, unknown paths, other methods, file names that could climb out of the folder
+  for (const [m, p] of [['POST', 'battles'], ['POST', 'battles/26/hide'], ['POST', 'battles/26/outcome'], ['POST', 'groups'],
+    ['POST', 'groups/x/winner'], ['GET', 'faucet'], ['GET', ''], ['GET', 'health'], ['DELETE', 'battles/26'], ['PUT', 'faucet'],
+    ['GET', 'evidence/2/..'], ['GET', 'evidence/2/.env'], ['GET', 'evidence/x/1.json'], ['GET', 'markets/26/snapshots/x'], ['GET', 'battles/26/hide']]) {
+    assert.equal(allowed(m, p), false, `${m} ${p}`);
+  }
+});
+
+test('a read goes to the API with the secret and the visitor address; the answer comes back as is', async () => {
+  const api = fakeApi(() => new Response('{"a":1}', { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'max-age=20', 'set-cookie': 'x=1' } }));
+  const r = await forward(call('prices?addrs=a,b', { headers: { 'x-real-ip': '203.0.113.7', 'x-hw-proxy': 'visitor-made-this-up' } }),
+    parts('prices'), { target: 'https://api.example', secret: SECRET, fetch: api.f });
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), '{"a":1}');
+  assert.equal(r.headers.get('cache-control'), 'max-age=20');
+  assert.equal(r.headers.get('set-cookie'), null);
+  assert.equal(api.seen[0].url, 'https://api.example/prices?addrs=a,b');
+  const h = api.seen[0].init.headers as Record<string, string>;
+  assert.equal(h['x-hw-proxy'], SECRET); // the site's secret, not what the visitor sent
+  assert.equal(h['x-hw-client-ip'], '203.0.113.7');
+});
+
+test('the API never sees a refused path, and its errors pass through', async () => {
+  const api = fakeApi(() => new Response('{"error":"too many requests — slow down"}', { status: 429, headers: { 'retry-after': '12' } }));
+  const refused = await forward(call('battles/26/outcome', { method: 'POST', body: '{}' }), parts('battles/26/outcome'), { fetch: api.f, secret: SECRET });
+  assert.equal(refused.status, 404);
+  assert.equal(api.seen.length, 0);
+  const slow = await forward(call('battles'), parts('battles'), { fetch: api.f, secret: SECRET });
+  assert.equal(slow.status, 429);
+  assert.equal(slow.headers.get('retry-after'), '12');
+});
+
+test('test-money request: body forwarded, oversized refused before reaching the API', async () => {
+  const api = fakeApi(() => Response.json({ ok: true }));
+  const ok = await forward(call('faucet', { method: 'POST', body: '{"wallet":"abc"}', headers: { 'content-type': 'text/plain' } }), ['faucet'], { fetch: api.f, secret: SECRET });
+  assert.equal(ok.status, 200);
+  assert.equal(api.seen[0].init.body, '{"wallet":"abc"}');
+  assert.equal((api.seen[0].init.headers as Record<string, string>)['content-type'], 'application/json');
+  const big = await forward(call('faucet', { method: 'POST', body: 'x'.repeat(5000) }), ['faucet'], { fetch: api.f, secret: SECRET });
+  assert.equal(big.status, 413);
+  assert.equal(api.seen.length, 1);
+});
+
+test('API down: a plain 502, no crash', async () => {
+  const down = (async () => { throw new Error('ECONNREFUSED'); }) as unknown as typeof fetch;
+  const r = await forward(call('battles'), ['battles'], { fetch: down, secret: SECRET });
+  assert.equal(r.status, 502);
+  assert.match((await r.json()).error, /try again/);
+});
+
+test('no secret configured (local dev): forwards without one', async () => {
+  const api = fakeApi(() => Response.json([]));
+  await forward(call('battles'), ['battles'], { fetch: api.f, secret: '' });
+  assert.equal((api.seen[0].init.headers as Record<string, string>)['x-hw-proxy'], undefined);
+});
+
+test('visitor address: Vercel x-real-ip first, else the first x-forwarded-for hop', () => {
+  assert.equal(visitorIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' })), '1.1.1.1');
+  assert.equal(visitorIp(new Headers({ 'x-forwarded-for': '2.2.2.2, 10.0.0.1' })), '2.2.2.2');
+  assert.equal(visitorIp(new Headers()), '');
+});

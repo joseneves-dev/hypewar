@@ -1,6 +1,5 @@
 /* Server-side battle summary for link previews (metadata + Open Graph image). Uses the light /battles list. */
-// API_URL_INTERNAL: how the server reaches the API when that differs from the browser (Docker dev: http://api:8787).
-const API = process.env.API_URL_INTERNAL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
+import { API_TARGET as API, serverHeaders } from './apiProxy';
 
 interface Side { login: string; displayName: string; image?: string }
 interface ListBattle {
@@ -18,7 +17,7 @@ interface BattleSummary {
 export async function getBattleSummary(id: string): Promise<BattleSummary | null> {
   const n = id.replace(/^tw-/, '');
   try {
-    const r = await fetch(`${API}/battles`, { next: { revalidate: 60 } });
+    const r = await fetch(`${API}/battles`, { next: { revalidate: 60 }, headers: serverHeaders() });
     if (!r.ok) return null;
     const b = ((await r.json()) as ListBattle[]).find((x) => x.id === n);
     if (!b) return null;
