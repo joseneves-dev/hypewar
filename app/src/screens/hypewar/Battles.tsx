@@ -367,7 +367,6 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
           {isLive ? <LiveDot label="Live now" /> : <span className="hw-chip hw-chip--glass">{m.status === 'upcoming' ? 'Starts soon' : m.winner ? `Settled · ${resultText(m, m.winner)}` : 'Settling'}</span>}
           <span className="hw-chip hw-chip--glass"><IconFlame size={14} /> {m.b ? 'Featured battle' : `Featured ${KIND_LABEL[m.kind].toLowerCase()}`}</span>
-          <span className="hw-chip hw-chip--glass">Real · Twitch data</span>
           <HotBadge m={m} />
         </span>
         {watching > 0 && <span className="hw-chip hw-chip--glass"><IconEye size={14} /><span className="ax-num">{compact(watching)}</span> watching</span>}
