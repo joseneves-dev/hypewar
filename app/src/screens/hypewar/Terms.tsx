@@ -37,8 +37,8 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
       fingerprints are posted on Solana, so anyone can check them on the battle’s page — for example{' '}
       <Link href="/battles/tw-2">Ludwig vs Gotaga</Link>.
       <br /><br />
-      Betting closes when 90% of the battle has passed. An over/under whose peak passes the line is decided at once and
-      betting on it stops; exactly on the line counts as Under. After a result there is a 60-minute window before winners are
+      Picks close when 90% of the battle has passed. An over/under whose peak passes the line is decided at once and
+      picks on it stop; exactly on the line counts as Under. After a result there is a 60-minute window before winners are
       paid (never before the on-chain market closes): if something looks wrong, use “Report this battle” or write to us.
       Ties, missing data and readings taken late go to review: we check the Twitch readings and set the result by hand. Each
       battle pays one side — there are no refunds or cancellations. Mistakes can happen; a result may be corrected before
@@ -50,7 +50,7 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
     body: <>
       Connecting a wallet only shares its public address. <b>Play now</b> creates a guest wallet in your browser: its key is
       stored in this browser only (clearing site data loses it; you can copy it from the wallet menu). We never see your keys.
-      Your bets are Solana transactions, which are public.
+      Your picks are Solana transactions, which are public.
     </>,
   },
   {
@@ -59,10 +59,10 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
       <b>On our server:</b> faucet requests (wallet address, IP address and time, to limit how often the faucet can be used);
       the Twitch readings and raw responses used as evidence; and, for the Stats page, a copy of the public Solana transactions
       on our markets (wallet address and mUSDC amount). <b>In your browser:</b> the guest wallet key, what you staked and were
-      paid on each battle (so “My bets” can show it), whether a guest wallet already got test funds, which wallet app you last
+      paid on each battle (so “My picks” can show it), whether a guest wallet already got test funds, which wallet app you last
       connected, and whether you closed the beta notice. No ads, no analytics or tracking cookies. <b>Other services</b> see
       your IP address when the page loads from them: our hosts (Vercel, Railway — standard request logs), Google Fonts,
-      Solana’s public devnet servers (balances and bets) and Twitch (streamer pictures).
+      Solana’s public devnet servers (balances and picks) and Twitch (streamer pictures).
     </>,
   },
   {

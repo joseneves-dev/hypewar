@@ -32,7 +32,7 @@ export function WhyPmAmm({ lp }: { lp?: { deposited: number; returned: number; n
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke={PM} strokeWidth="2" /></svg>pm-AMM liquidity L₀·√(T−t)</span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><svg width="22" height="6"><line x1="0" y1="3" x2="22" y2="3" stroke={FLAT} strokeWidth="2" strokeDasharray="5 4" /></svg>Constant liquidity (LMSR / CPMM)</span>
         </div>
-        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 720 }} role="img" aria-label="Effective liquidity over the battle: pm-AMM falls from 100% at the start to 32% when betting closes at 90% and 0 at the end; a constant-liquidity AMM stays at 100%."
+        <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ maxWidth: 720 }} role="img" aria-label="Effective liquidity over the battle: pm-AMM falls from 100% at the start to 32% when picks closes at 90% and 0 at the end; a constant-liquidity AMM stays at 100%."
           onMouseLeave={() => setHover(null)}
           onMouseMove={(e) => { const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect(); const t = ((e.clientX - r.left) / r.width * W - L) / (W - L - R); setHover(t >= 0 && t <= 1 ? Math.round(t * 100) / 100 : null); }}>
           {[0, 0.5, 1].map((v) => (
@@ -43,7 +43,7 @@ export function WhyPmAmm({ lp }: { lp?: { deposited: number; returned: number; n
           ))}
           {[0, 0.5, 1].map((t) => <text key={t} x={x(t)} y={H - 12} textAnchor="middle" fontSize="11" fill="var(--ax-text-subtle)">{t === 0 ? 'start' : t === 1 ? 'end' : '50%'}</text>)}
           <line x1={x(0.9)} x2={x(0.9)} y1={T} y2={H - B} stroke="var(--ax-text-subtle)" strokeWidth="1" strokeDasharray="3 3" />
-          <text x={x(0.9) - 6} y={T + 26} textAnchor="end" fontSize="11" fill="var(--ax-text-muted)">betting closes (90%)</text>
+          <text x={x(0.9) - 6} y={T + 26} textAnchor="end" fontSize="11" fill="var(--ax-text-muted)">picks close (90%)</text>
           <polyline points={pts(() => 1)} fill="none" stroke={FLAT} strokeWidth="2" strokeDasharray="6 5" />
           <polyline points={pts(pm)} fill="none" stroke={PM} strokeWidth="2" strokeLinejoin="round" />
           <text x={W - R + 8} y={y(1) + 4} fontSize="11" fill="var(--ax-text-muted)">Constant</text>
@@ -62,7 +62,7 @@ export function WhyPmAmm({ lp }: { lp?: { deposited: number; returned: number; n
         <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
           <li><b>Order book</b> — a niche 3-hour battle has no market makers; the book is empty.</li>
           <li><b>Parimutuel</b> — no price while the battle runs, so no live odds to react to.</li>
-          <li><b>LMSR / constant product</b> — fixed depth to the end: late, informed bets take the pool.</li>
+          <li><b>LMSR / constant product</b> — fixed depth to the end: late, informed picks drain the pool.</li>
           <li><b>pm-AMM</b> — prices from the same Gaussian maths as our odds model (Φ(lead ÷ σ√t)), and liquidity that decays with √(time left).</li>
         </ul>
         {lp && (

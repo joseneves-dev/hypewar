@@ -152,7 +152,7 @@ export function HypeMeter({ m }: { m: Market }) {
           <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconCoins size={13} /> Volume</span><span className="ax-gauge__row-value ax-num">{musdc(m.volume, 0)}</span></div>
           <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconUsers size={13} /> Fans in</span><span className="ax-gauge__row-value ax-num">{m.traders}</span></div>
           {/* Real battles carry no per-bet list (the pot and fans are counted from Solana), so a rate would always read 0. */}
-          {m.trades.length > 0 && <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconFlame size={13} /> Bets / hr</span><span className="ax-gauge__row-value ax-num">{lastHour}</span></div>}
+          {m.trades.length > 0 && <div className="ax-gauge__row"><span className="ax-gauge__row-label"><IconFlame size={13} /> Picks / hr</span><span className="ax-gauge__row-value ax-num">{lastHour}</span></div>}
         </div>
       </div>
     </section>
@@ -186,7 +186,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
       state: end || settled ? 'done' : m.status === 'live' ? 'next' : 'todo', icon: <IconHash size={14} />,
     },
     { title: 'Dispute window', sub: 'Time to report a wrong reading before payout; any admin override is logged with its reason', state: settled ? 'done' : ended ? 'next' : 'todo', icon: <IconScale size={14} /> },
-    { title: 'Winners paid', sub: resolved?.memoSig ? <span className="hx-hash">resolved on pm-AMM · <a href={explorer('tx', resolved.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">tx <IconExternal size={12} /></a> · claim from My bets</span> : '1 mUSDC per winning share, claim any time', state: settled ? 'done' : 'todo', icon: <IconCoins size={14} /> },
+    { title: 'Winners paid', sub: resolved?.memoSig ? <span className="hx-hash">resolved on pm-AMM · <a href={explorer('tx', resolved.memoSig)} target="_blank" rel="noreferrer" className="hx-hashlink">tx <IconExternal size={12} /></a> · claim from My picks</span> : '1 mUSDC per winning share, claim any time', state: settled ? 'done' : 'todo', icon: <IconCoins size={14} /> },
   ];
 
   return (
@@ -225,8 +225,8 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           <dt>Source</dt><dd>{sourceName(m)} (official)</dd>
           <dt>Readings</dt><dd>Every minute for battles up to 2 days; every 5 min (viewers) or 15 min (followers) for longer ones</dd>
           {isPeak(m) && <><dt>Peak</dt><dd>The highest single reading counts, up to 2 min after the end</dd></>}
-          {m.threshold !== undefined && <><dt>The line</dt><dd>Exactly on the line counts as Under.{isPeak(m) ? ' A peak above it decides Over at once and betting stops.' : ''}</dd></>}
-          <dt>Tie / missing data</dt><dd>Goes to review — we check the Twitch readings and post the result</dd><dt>Last 10%</dt><dd>No new bets (the on-chain market closes at 90%)</dd>
+          {m.threshold !== undefined && <><dt>The line</dt><dd>Exactly on the line counts as Under.{isPeak(m) ? ' A peak above it decides Over at once and picks close.' : ''}</dd></>}
+          <dt>Tie / missing data</dt><dd>Goes to review — we check the Twitch readings and post the result</dd><dt>Last 10%</dt><dd>No new picks (the on-chain market closes at 90%)</dd>
           <dt>Dispute window</dt><dd>60 min after the result, then winners are paid (never before the on-chain market closes)</dd>
           <dt>Creators</dt><dd>Not affiliated — real public Twitch numbers</dd>
         </dl>
@@ -254,7 +254,7 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
           <h2 className="ax-card__title">The crowd</h2>
         </div>
         {all.length > 0 && <div className="ax-tabs ax-tabs--pill hx-feed__tabs">
-          <div className="ax-tabs__list" role="tablist" aria-label="Filter bets by side">
+          <div className="ax-tabs__list" role="tablist" aria-label="Filter picks by side">
             {([['all', 'All'], ['a', outcomeLabel(m, 'a', true)], ['b', outcomeLabel(m, 'b', true)]] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={filter === k} className={`ax-tabs__tab${filter === k ? ' is-active' : ''}`} onClick={() => setFilter(k)}>{l}</button>
             ))}
@@ -272,7 +272,7 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
         </div>
       )}
 
-      <ul className="hx-feed__list" role="log" aria-label="Recent bets">
+      <ul className="hx-feed__list" role="log" aria-label="Recent picks">
         {list.map((t) => {
           const whale = t.usdc >= 35 || (t.usdc === biggest && biggest > 0);
           const mine = t.wallet === 'You';
@@ -282,9 +282,9 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
               {mine ? <span className="hx-fan hx-fan--you" aria-hidden="true">YOU</span> : <FanAvatar wallet={t.wallet} />}
               <span className="hx-feed__text">
                 <span>
-                  <b className="hx-feed__who">{mine ? 'You' : t.wallet}</b> backed{' '}
+                  <b className="hx-feed__who">{mine ? 'You' : t.wallet}</b> picked{' '}
                   <span className="hx-sidechip">{outcomeLabel(m, t.side, true)}</span> with <b className="ax-num">{musdc(t.usdc)}</b>
-                  {whale && !mine && <span className="hx-whale"><IconFlame size={12} /> Big bet</span>}
+                  {whale && !mine && <span className="hx-whale"><IconFlame size={12} /> Big pick</span>}
                 </span>
                 <span className="hx-feed__meta">
                   <IconClock size={12} /> {now === null ? '—' : ago(now - t.t)} · at {Math.round(t.price * 100)}% · to win <span className="ax-num">{musdc((t.usdc * 0.98) / t.price)}</span>
@@ -298,9 +298,9 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
           // own bet is added above, so it doesn't look like yours is the only one.
           <li className="hx-empty">
             <IconUsers size={28} />
-            <b>{m.traders} {m.traders === 1 ? 'fan' : 'fans'} bet {musdc(m.volume, m.volume < 10 ? 2 : 0)}</b>
+            <b>{m.traders} {m.traders === 1 ? 'fan' : 'fans'} picked a side with {musdc(m.volume, m.volume < 10 ? 2 : 0)}</b>
             <span>
-              Every bet is a Solana transaction.
+              Every pick is a Solana transaction.
               {m.marketPda && <>{' '}<a href={explorer('address', m.marketPda)} target="_blank" rel="noreferrer" className="hw-link">See them on the explorer <IconExternal size={12} /></a></>}
             </span>
           </li>
@@ -308,8 +308,8 @@ export function HypeFeed({ m, now, extra }: { m: Market; now: number | null; ext
         {list.length === 0 && !(m.trades.length === 0 && m.traders > 0) && (
           <li className="hx-empty">
             <IconUsers size={28} />
-            <b>{m.status === 'live' ? 'No bets yet' : m.status === 'upcoming' ? 'Opens soon' : 'No one called this one'}</b>
-            <span>{m.status === 'live' ? 'Be the first name on the board.' : m.status === 'upcoming' ? 'Bets open when the battle starts.' : 'This battle closed without bets from the crowd.'}</span>
+            <b>{m.status === 'live' ? 'No picks yet' : m.status === 'upcoming' ? 'Opens soon' : 'No one called this one'}</b>
+            <span>{m.status === 'live' ? 'Be the first name on the board.' : m.status === 'upcoming' ? 'Picks open when the battle starts.' : 'This battle closed without picks from the crowd.'}</span>
           </li>
         )}
       </ul>

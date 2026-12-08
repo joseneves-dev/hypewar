@@ -262,7 +262,7 @@ export function CreateBattle() {
                       <div><dt><IconClock size={14} /> Runs</dt><dd>{durLabel}, opens in 10 min</dd></div>
                       <div><dt><IconCoins size={14} /> Your cut</dt><dd>1% of every trade</dd></div>
                     </dl>
-                    <p className="hx-note"><IconInfo size={16} /> You and your linked wallets can’t bet on your own battle. Settled from the official {pLabel} API with hashes on Solana.</p>
+                    <p className="hx-note"><IconInfo size={16} /> You and your linked wallets can’t pick a side in your own battle. Settled from the official {pLabel} API with hashes on Solana.</p>
                   </>
                 )}
 

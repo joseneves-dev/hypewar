@@ -25,7 +25,7 @@ export const metadata: Metadata = {
     template: '%s · Hypewar',
   },
   description:
-    'Hypewar — prediction markets on creator battles. Back your streamer, settle on-chain with public evidence. Who will outhype who?',
+    'Hypewar — prediction markets on creator battles. Pick a side, settled on-chain with public evidence. Who will outhype who?',
   icons: { icon: '/favicon.svg' },
 };
 

@@ -137,11 +137,11 @@ export function Battles() {
             <dd className="ax-num">{realBattles.loaded ? realLive : '—'}</dd>
           </div>
           <div className="hw-stat">
-            <dt><IconCoins size={14} /> Bet on-chain</dt>
+            <dt><IconCoins size={14} /> Picked on-chain</dt>
             <dd className="ax-num">{chainStats ? musdc(chainStats.volume, 0) : '—'}</dd>
           </div>
           <div className="hw-stat">
-            <dt><IconUsers size={14} /> Wallets that bet</dt>
+            <dt><IconUsers size={14} /> Wallets that picked</dt>
             <dd className="ax-num">{chainStats ? chainStats.wallets : '—'}</dd>
           </div>
         </dl>
@@ -291,7 +291,7 @@ export function Battles() {
               </li>
               <li>
                 <span className="hw-steps__n">2</span>
-                <span><b>Back your streamer.</b> Bet free test tokens (no cash value, they can’t be bought or cashed out). The odds move with every bet, so early fans get the best payout.</span>
+                <span><b>Pick a side.</b> Use free test tokens (no cash value, they can’t be bought or cashed out). The odds move with every pick, so early fans get the best payout.</span>
               </li>
               <li>
                 <span className="hw-steps__n">3</span>
@@ -326,9 +326,9 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         )}
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
-        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Back ${c.displayName}` : `See ${m.question}`}>
+        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Pick ${c.displayName}` : `See ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Back{' '}<span className="hw-pick__name">{c.displayName}</span></> : ctaFor(m)}</span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Pick{' '}<span className="hw-pick__name">{c.displayName}</span></> : ctaFor(m)}</span>
         </Link>
       </div>
     );
@@ -343,9 +343,9 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="hw-hero__metric" style={{ fontSize: 'var(--ax-text-lg)', fontWeight: 800, color: sideColor(m, side) }}>{side === 'a' ? '▲' : '▼'} {label}</span>
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
-        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Bet ${label}` : `${ctaFor(m)}: ${m.question}`}>
+        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Pick ${label}` : `${ctaFor(m)}: ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Bet{' '}<span className="hw-pick__name">{outcomeLabel(m, side, true)}</span></> : ctaFor(m)}</span>
+          <span className="ax-text-truncate">{m.status === 'live' ? <>Pick{' '}<span className="hw-pick__name">{outcomeLabel(m, side, true)}</span></> : ctaFor(m)}</span>
         </Link>
       </div>
     );

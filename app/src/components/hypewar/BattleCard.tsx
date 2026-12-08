@@ -97,7 +97,7 @@ export function BattleCard({ m, now, variant = 'default', link = true }: { m: Ma
 
           <div className="hw-bcard__foot">
             <span className="hw-pot">
-              <span className="hw-pot__label">{settled ? 'Total bet' : 'Pot'}</span>
+              <span className="hw-pot__label">{settled ? 'Total picked' : 'Pot'}</span>
               <span className="hw-pot__value ax-num">{musdc(m.volume, 0)}</span>
             </span>
             <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)', justifyContent: 'flex-end' }}>

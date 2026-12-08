@@ -125,7 +125,7 @@ export function WalletBar() {
               </label>
             )}
             {guest && inAppBrowser() && (
-              <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-warning-400, var(--ax-text-muted))' }}>Opened from X or another app? Open hypewar.fun in Safari or Chrome to keep your bets — this browser may forget your test wallet.</p>
+              <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-warning-400, var(--ax-text-muted))' }}>Opened from X or another app? Open hypewar.fun in Safari or Chrome to keep your picks — this browser may forget your test wallet.</p>
             )}
             {!guest && <p style={{ margin: 0, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>Set your wallet to <b>Devnet</b> (Phantom: Settings → Developer settings → Testnet mode; Solflare: Settings → Network). MetaMask has no Solana Devnet yet — use Phantom or Solflare. Test tokens only.</p>}
             <div className="ax-cluster" style={{ justifyContent: 'space-between' }}>

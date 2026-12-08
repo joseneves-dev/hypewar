@@ -148,7 +148,7 @@ export function Verify() {
             <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-violet)' } as CSSProperties}><IconRocket size={18} /></span><span><b>Call out anyone</b>Launch battles against other verified creators — your chat picks the winner.</span></li>
             <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-emerald)' } as CSSProperties}><IconCoins size={18} /></span><span><b>Get paid on hype</b>Half of the 2% fee on every trade in your battles goes straight to your wallet.</span></li>
             <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-cyan)' } as CSSProperties}><IconShield size={18} /></span><span><b>Consent first</b>After launch, only verified creators get listed. Hackathon battles use public Twitch data and are marked “not affiliated”.</span></li>
-            <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-amber)' } as CSSProperties}><IconLock size={18} /></span><span><b>Kept fair</b>You and your linked wallets can’t bet on your own battles.</span></li>
+            <li><span className="hx-why__ic" style={{ '--i': 'var(--ax-viz-amber)' } as CSSProperties}><IconLock size={18} /></span><span><b>Kept fair</b>You and your linked wallets can’t pick a side on your own battles.</span></li>
           </ul>
         </aside>
       </div>

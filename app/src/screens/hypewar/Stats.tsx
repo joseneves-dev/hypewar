@@ -42,9 +42,9 @@ export function StatsPage() {
   const t = s?.totals;
   const tiles = t ? [
     { label: 'Real battles', value: String(t.battles), sub: `${t.live} live · ${t.settled} settled on-chain`, icon: <IconFlame size={16} /> },
-    { label: 'Wallets that bet', value: String(t.wallets), sub: `${t.faucetWallets} wallets took test funds`, icon: <IconUsers size={16} /> },
-    { label: 'Bets & sales', value: String(t.trades), sub: 'pm-AMM swaps by users', icon: <IconCoins size={16} /> },
-    { label: 'Money bet', value: musdc(t.volume), sub: `≈ ${musdc(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
+    { label: 'Wallets that picked', value: String(t.wallets), sub: `${t.faucetWallets} wallets took test funds`, icon: <IconUsers size={16} /> },
+    { label: 'Picks & sales', value: String(t.trades), sub: 'pm-AMM swaps by users', icon: <IconCoins size={16} /> },
+    { label: 'Money in picks', value: musdc(t.volume), sub: `≈ ${musdc(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
     { label: 'Paid to winners', value: musdc(t.paidOut), sub: `${t.claims} claims`, icon: <IconTrophy size={16} /> },
   ] : [];
 
@@ -82,7 +82,7 @@ export function StatsPage() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--ax-text-sm)' }}>
                 <thead>
                   <tr style={{ textAlign: 'start', color: 'var(--ax-text-subtle)' }}>
-                    {['Battle', 'Status', 'Wallets', 'Bets', 'Volume', 'Paid out', 'Market maker net', 'On-chain'].map((h) => <th key={h} scope="col" style={{ textAlign: 'start', padding: '6px 8px', fontWeight: 600 }}>{h}</th>)}
+                    {['Battle', 'Status', 'Wallets', 'Picks', 'Volume', 'Paid out', 'Market maker net', 'On-chain'].map((h) => <th key={h} scope="col" style={{ textAlign: 'start', padding: '6px 8px', fontWeight: 600 }}>{h}</th>)}
                   </tr>
                 </thead>
                 <tbody>

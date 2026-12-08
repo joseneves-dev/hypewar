@@ -117,20 +117,20 @@ export function Portfolio() {
   return (
     <div className="hx-page">
       <header className="hx-pagehead">
-        <span className="hx-pagehead__eyebrow"><IconWallet size={14} /> Your bets wallet</span>
-        <h1 className="hx-pagehead__title">My bets</h1>
+        <span className="hx-pagehead__eyebrow"><IconWallet size={14} /> Your wallet</span>
+        <h1 className="hx-pagehead__title">My picks</h1>
         <p className="hx-pagehead__sub">Live tickets are valued at the current pm-AMM price. Every winning share pays 1 mUSDC.</p>
       </header>
 
       {!real ? (
         <div className="ax-alert ax-alert--info" role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', margin: 0 }}>
-          <span style={{ flex: '1 1 260px' }}><b>Connect your wallet</b> to see your bets on Solana devnet (Phantom or Solflare, set to Devnet).</span>
+          <span style={{ flex: '1 1 260px' }}><b>Connect your wallet</b> to see your picks on Solana devnet (Phantom or Solflare, set to Devnet).</span>
           <button type="button" className="ax-btn ax-btn--primary ax-btn--sm" onClick={() => setVisible(true)}><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Connect wallet</span></button>
         </div>
       ) : (loading && !positions) ? (
         <p role="status" style={{ margin: 0, color: 'var(--ax-text-muted)' }}>Reading your positions from Solana…</p>
       ) : loadError ? (
-        <p role="alert" style={{ margin: 0, color: 'var(--ax-danger-500)' }}>Couldn’t read your bets from Solana right now (the public devnet is busy) — try again in a minute.</p>
+        <p role="alert" style={{ margin: 0, color: 'var(--ax-danger-500)' }}>Couldn’t read your picks from Solana right now (the public devnet is busy) — try again in a minute.</p>
       ) : null}
 
       <div className="hx-wallet-top">

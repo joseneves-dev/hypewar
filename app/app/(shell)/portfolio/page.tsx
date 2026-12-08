@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
 
-export const metadata: Metadata = { title: 'My bets' };
+export const metadata: Metadata = { title: 'My picks' };
 
 export { Portfolio as default } from '../../../src/screens/hypewar/Portfolio';

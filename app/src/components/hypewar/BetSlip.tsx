@@ -41,30 +41,30 @@ type Chain = { address?: string; account?: MarketAccount | null; refresh?: () =>
 
 /** pm-AMM program errors (IDL codes 6000+, also seen as hex 0x1770+) → plain words. */
 const PROGRAM_ERRORS: Record<number, string> = {
-  6000: 'This battle has already been settled — betting is closed.',
-  6002: 'Betting has closed for this battle.',
-  6004: 'The pool can’t fill a bet that size right now — try a smaller amount.',
+  6000: 'This battle has already been settled — picks are closed.',
+  6002: 'Picks have closed for this battle.',
+  6004: 'The pool can’t fill a pick that size right now — try a smaller amount.',
   6005: 'Price moved — try again.',
   6006: 'Not enough mUSDC in your wallet — use “Get test funds”.',
   6007: 'Price moved — try again.',
   6013: 'That amount isn’t valid — try a different stake.',
-  6015: 'The pool can’t fill a bet that size right now — try a smaller amount.',
+  6015: 'The pool can’t fill a pick that size right now — try a smaller amount.',
 };
 function betErrorMessage(msg: string): string {
   if (/reject|denied|cancel/i.test(msg)) return 'Transaction cancelled in your wallet.';
   const hex = msg.match(/custom program error: 0x([0-9a-f]+)/i)?.[1];
   const dec = msg.match(/Error Number: (\d+)|"Custom":\s*(\d+)/);
   const n = hex ? parseInt(hex, 16) : dec ? Number(dec[1] ?? dec[2]) : NaN;
-  if (Number.isFinite(n) && n >= 6000) return PROGRAM_ERRORS[n] ?? `The market rejected the bet (program error ${n}) — try again.`;
+  if (Number.isFinite(n) && n >= 6000) return PROGRAM_ERRORS[n] ?? `The market rejected the pick (program error ${n}) — try again.`;
   if (/InsufficientOutput|Slippage/i.test(msg)) return 'Price moved — try again.';
-  if (/MarketExpired|AlreadyResolved/i.test(msg)) return 'Betting has closed for this battle.';
+  if (/MarketExpired|AlreadyResolved/i.test(msg)) return 'Picks have closed for this battle.';
   if (/insufficient (funds|lamports)|no record of a prior credit|custom program error: 0x1\b/i.test(msg)) return 'Not enough SOL or mUSDC — use “Get test funds”.';
   if (/blockhash not found|429|too many requests|fetch failed|network/i.test(msg)) return 'Solana devnet is busy — try again in a moment.';
   // Accounts that don't exist / MetaMask's generic simulation failure: almost always a wallet on Mainnet.
   if (/AccountNotFound|could not find account|unknown error|reverted during simulation/i.test(msg))
     return 'Your wallet is probably on Solana Mainnet. Switch it to Solana Devnet (Phantom / Solflare: Settings → Developer / Testnet mode) and try again. MetaMask has no Solana Devnet yet — use Phantom or Solflare.';
   console.warn('[hypewar] bet failed:', msg); // the details, for whoever opens the console
-  return 'The bet didn’t go through — try again in a moment.';
+  return 'The pick didn’t go through — try again in a moment.';
 }
 
 export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlaced?: (t: Trade) => void; initialSide?: Side; chain?: Chain }) {
@@ -176,7 +176,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       if (sig) {
         const st = await connection.getSignatureStatus(sig, { searchTransactionHistory: true }).catch(() => null);
         if (st?.value && !st.value.err) return done(sig, expected);
-        setError(st?.value?.err ? betErrorMessage(JSON.stringify(st.value.err)) : 'Not confirmed yet — check “My bets” in a minute before trying again.');
+        setError(st?.value?.err ? betErrorMessage(JSON.stringify(st.value.err)) : 'Not confirmed yet — check “My picks” in a minute before trying again.');
       } else setError(betErrorMessage(msg));
       setPhase('idle');
     }
@@ -208,21 +208,21 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <span className="hx-slip__trophy"><IconTrophy size={34} /></span>
           <span className="hx-slip__eyebrow">{m.status === 'settled' ? 'Final result' : w ? 'Result in' : 'Under review'}</span>
           <b className="hx-slip__winname">{w ? outcomeLabel(m, w) : 'Being checked'}</b>
-          <span className="hx-slip__note">{!w ? 'A tie, missing Twitch data or a late reading: we check the readings and post the result. Betting is closed.'
+          <span className="hx-slip__note">{!w ? 'A tie, missing Twitch data or a late reading: we check the readings and post the result. Picks are closed.'
             : m.status === 'settled' ? 'took the win. Winning tickets paid 1 mUSDC per share.'
-            : paid ? 'takes it. Winning tickets pay 1 mUSDC per share — cash them in My bets.'
-            : `takes it. Betting is closed; winning tickets pay 1 mUSDC per share from ${shortWhen(m.payoutAt!, now ?? Date.now())}.`}</span>
-          <Link className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my bets</span></Link>
+            : paid ? 'takes it. Winning tickets pay 1 mUSDC per share — cash them in My picks.'
+            : `takes it. Picks are closed; winning tickets pay 1 mUSDC per share from ${shortWhen(m.payoutAt!, now ?? Date.now())}.`}</span>
+          <Link className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my picks</span></Link>
         </div>
       </section>
     );
   }
 
   return (
-    <section className="ax-card hx-slip" role="region" aria-label="Bet slip" style={{ '--sc': col } as CSSProperties}>
+    <section className="ax-card hx-slip" role="region" aria-label="Your pick" style={{ '--sc': col } as CSSProperties}>
       <div className="hx-slip__head">
         <span>
-          <span className="hx-slip__eyebrow">Bet slip</span>
+          <span className="hx-slip__eyebrow">Your pick</span>
           <h2 className="hx-slip__title">{phase === 'done' ? 'You’re in!' : 'Who you got?'}</h2>
         </span>
         <span className="hx-chip-mono" title={real ? `Real pm-AMM market ${chain?.address}` : 'Demo battle — simulated ticket'}>{real ? 'pm-AMM · devnet · live' : 'demo · display only'}</span>
@@ -243,9 +243,9 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <a href={explorerTx(ticket.sig)} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View transaction on Solana Explorer ↗</a>
           )}
           <div className="hx-ticket__actions">
-            <a className="ax-btn ax-btn--primary ax-btn--sm" href={xShareUrl(`I'm backing ${outcomeLabel(m, ticket.side)} — ${musdc(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} pays ${musdc(ticket.win)} if it hits. Who you got? 👀`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share my pick</a>
-            <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Bet again</button>
-            <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my bets</Link>
+            <a className="ax-btn ax-btn--primary ax-btn--sm" href={xShareUrl(`I picked ${outcomeLabel(m, ticket.side)} — ${musdc(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} in free test tokens pays ${musdc(ticket.win)} if it hits. Who you got? 👀`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share my pick</a>
+            <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Pick again</button>
+            <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my picks</Link>
           </div>
           <p className="hx-slip__disclaimer" style={{ textAlign: 'center', margin: 0 }}>Results get posted on X — <a className="hw-link" href={X_URL} target="_blank" rel="noreferrer">follow @{X_HANDLE}</a></p>
           {isGuest(wallet?.adapter.name) && inAppBrowser() && (
@@ -315,15 +315,15 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           </dl>
           {usdc > 0 && shares > 0 && (usdc * (1 - SWAP_FEE)) / shares - price > 0.05 && (
             <p className="hx-slip__disclaimer" role="note" style={{ color: 'var(--ax-warning-500)' }}>
-              Big bet for this pool: your stake moves the odds from {pct(price)} to about {pct((usdc * (1 - SWAP_FEE)) / shares)} on average. Smaller bets get a better price.
+              Big pick for this pool: your stake moves the odds from {pct(price)} to about {pct((usdc * (1 - SWAP_FEE)) / shares)} on average. Smaller picks get a better price.
             </p>
           )}
 
           <button type="submit" className={`hx-cta${phase === 'signing' ? ' is-busy' : ''}`} disabled={!open || usdc <= 0 || phase !== 'idle'} aria-busy={phase === 'signing'}>
             {!open ? (
-              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — betting closed' : 'Betting closed'}</>
+              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — picks closed' : 'Picks closed'}</>
             ) : phase === 'signing' ? (
-              <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> {wallet && isGuest(wallet.adapter.name) ? 'Placing your bet on Solana…' : 'Confirm in your wallet…'}</>
+              <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> {wallet && isGuest(wallet.adapter.name) ? 'Placing your pick on Solana…' : 'Confirm in your wallet…'}</>
             ) : real && !connected ? (
               <><IconBolt size={18} /> Play now</>
             ) : (
@@ -342,14 +342,14 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
               <span className="ax-btn__label">{funding ? 'Sending test funds…' : `Get test funds (1,000 mUSDC) — you have ${musdc(balance)}`}</span>
             </button>
           )}
-          {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Betting closes at <b>{new Date(bettingClosesAt(m)).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is no-bet time.</p>}
-          <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people bet. Devnet test tokens only — <b>set your wallet to Solana Devnet</b>.</p>
+          {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Picks close at <b>{new Date(bettingClosesAt(m)).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is locked.</p>}
+          <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people pick. Devnet test tokens only — <b>set your wallet to Solana Devnet</b>.</p>
         </form>
       )}
 
       {toast && ticket && (
         <HwToast
-          title={`Bet placed on ${outcomeLabel(m, ticket.side)}`}
+          title={`You picked ${outcomeLabel(m, ticket.side)}`}
           message={<>Stake {musdc(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} · pays <b>{musdc(ticket.win)}</b> if it hits. Good luck!</>}
           onClose={closeToast}
         />

@@ -24,7 +24,7 @@ const LiveDotIcon = ({ size = 18 }: { size?: number }) => (
 const NAV: NavItem[] = [
   { href: '/', label: 'Battles', icon: <IconFlame size={18} />, match: (p, f) => p === '/' && f !== 'live' || p.startsWith('/battles') },
   { href: '/?filter=live#arena', label: 'Live', icon: <LiveDotIcon />, match: (p, f) => p === '/' && f === 'live' },
-  { href: '/portfolio', label: 'My bets', icon: <IconWallet size={18} />, match: (p) => p.startsWith('/portfolio') },
+  { href: '/portfolio', label: 'My picks', icon: <IconWallet size={18} />, match: (p) => p.startsWith('/portfolio') },
   { href: '/verify', label: 'For creators', icon: <IconShield size={18} />, match: (p) => p.startsWith('/verify') },
   { href: '/stats', label: 'Stats', icon: <IconCoins size={18} />, match: (p) => p.startsWith('/stats') }, // in the mobile tabs too
 ];

@@ -159,7 +159,7 @@ function GroupStandings({ m }: { m: Market }) {
                 <span className="hw-progress" aria-hidden="true" style={{ display: 'block', marginLeft: 'auto', width: 90 }}><i style={{ width: `${(peak(x) / top) * 100}%` }} /></span>
               </td>
               <td style={{ textAlign: 'right' }} className="ax-num">{x.model ? pct(x.model.p) : '—'}</td>
-              <td style={{ textAlign: 'right' }}>{x.id === m.id ? <span style={{ color: 'var(--ax-text-subtle)' }}>this market</span> : <Link href={`/battles/${x.id}`}>Bet on {x.a.displayName}</Link>}</td>
+              <td style={{ textAlign: 'right' }}>{x.id === m.id ? <span style={{ color: 'var(--ax-text-subtle)' }}>this market</span> : <Link href={`/battles/${x.id}`}>Pick {x.a.displayName}</Link>}</td>
             </tr>
           ))}
         </tbody>
