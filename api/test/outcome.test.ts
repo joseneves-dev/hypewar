@@ -246,10 +246,18 @@ test("liquidity is pulled only from markets decided while their on-chain trading
   assert.equal(needsLpPull(m("proposed", "group_leg"), at("2026-12-05T18:00:00Z")), false);
 });
 
-test("LP recovery: only a program refusal means nothing to claim; transient failures are retried", () => {
-  // The program said no (e.g. NoResidualsToClaim): nothing to claim on that step.
-  assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Error processing Instruction 1: custom program error: 0x1781. \nLogs: [...]"), true);
+test("LP recovery: only the program's 'nothing here' answers mean nothing to claim; everything else is retried", () => {
+  // NoResidualsToClaim (6011 = 0x177b) and InsufficientBalance (6006 = 0x1776, no winning tokens), in both formats.
+  assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Error processing Instruction 1: custom program error: 0x177b. \nLogs: [...]"), true);
+  assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Error processing Instruction 2: custom program error: 0x1776. \nLogs: [...]"), true);
+  assert.equal(isNothingToClaim("AnchorError occurred. Error Code: NoResidualsToClaim. Error Number: 6011. Error Message: No residuals to claim."), true);
+  assert.equal(isNothingToClaim("AnchorError occurred. Error Code: InsufficientBalance. Error Number: 6006. Error Message: Insufficient user token balance."), true);
   assert.equal(isNothingToClaim("AnchorError caused by account: lp_position. Error Code: AccountNotInitialized."), true);
+  // Other refusals keep the house's money claimable: an RPC node that hasn't seen the resolve yet (MarketNotResolved,
+  // 0x1771), an empty vault (InsufficientVault, 0x177f), MathOverflow (6010).
+  assert.equal(isNothingToClaim("Transaction simulation failed: Error processing Instruction 1: custom program error: 0x1771."), false);
+  assert.equal(isNothingToClaim("Transaction simulation failed: Error processing Instruction 1: custom program error: 0x177f."), false);
+  assert.equal(isNothingToClaim("AnchorError occurred. Error Code: MathOverflow. Error Number: 6010. Error Message: Math overflow."), false);
   // An expired blockhash on a lagging RPC and a resolver without SOL for fees are transient: retry next tick.
   assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Blockhash not found. \n"), false);
   assert.equal(isNothingToClaim("Simulation failed. \nMessage: Transaction simulation failed: Attempt to debit an account but found no record of a prior credit. \n"), false);

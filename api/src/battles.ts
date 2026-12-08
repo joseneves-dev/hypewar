@@ -13,6 +13,7 @@ import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities
 import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, needsLpPull, tradingEndOf } from "./outcome.js";
 import { withdrawAllLp } from "./lp.js";
 import { saveEvidence } from "./evidence.js";
+import { runLimited } from "./runLimited.js";
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
 export { EVIDENCE_DIR } from "./evidence.js";
@@ -575,12 +576,62 @@ async function pullNow(m: MarketRow) {
   await withdrawAllLp(new PublicKey(m.market_pda));
 }
 
+/** A battle's end: the end reading (anchored on Solana), then the proposed result. A reading that fails inside the
+ *  window is retried next tick; past it, the battle goes to review. */
+async function endReading(m: MarketRow) {
+  let end: { hash: string; memoSig: string | null; takenAt?: Date };
+  try {
+    end = await snapshotMarket(m.id, { memo: "end" });
+  } catch (e) {
+    if (!endReadingLate(m, Date.now())) throw e; // retry next tick while still inside the window
+    console.warn(`[battles] ${m.id} end snapshot failed after grace: ${(e as Error).message} — sending to review`);
+    end = { hash: "unavailable", memoSig: null };
+  }
+  // Late = the reading was TAKEN too long after the end (not just that this tick started late).
+  await propose(m, end, !end.takenAt || endReadingLate(m, end.takenAt.getTime()));
+}
+
+const END_READINGS_AT_ONCE = 5;
+const END_CHECK_EVERY_MS = 10_000;
+
+/**
+ * End readings of every battle (and group) that has ended, side by side, at most END_READINGS_AT_ONCE at a time.
+ * One after another, each waiting for the previous memo (up to 20 s), the last of many battles ending together
+ * (15 within 3 minutes on 12 Dec) could land past the window and go to review. Called at the start of each tick and
+ * again between slow on-chain steps, so a battle that ends while the tick is busy resolving or claiming isn't kept
+ * waiting. `handled` holds the battle ids and "g:<pda>" group keys already dealt with in this tick.
+ */
+async function takeDueEndReadings(handled: Set<string>) {
+  const { rows } = await pool.query<MarketRow>(
+    "SELECT * FROM markets WHERE status = 'open' AND market_pda IS NOT NULL AND end_ts <= $1 ORDER BY end_ts", [new Date()]);
+  const jobs: { key: string; run: () => Promise<void> }[] = [];
+  for (const m of rows) {
+    const key = m.kind === "group_leg" ? `g:${m.rule.group_pda}` : String(m.id);
+    if (handled.has(key)) continue;
+    // Go-live keeps reading through its grace period (the main loop does that): a stream that started just before
+    // the deadline may not be on Helix yet.
+    if (m.kind === "go_live" && Date.now() < m.end_ts.getTime() + END_GRACE_MS) continue;
+    handled.add(key);
+    jobs.push({ key, run: m.kind === "group_leg" ? () => proposeGroup(m.rule.group_pda!) : () => endReading(m) });
+  }
+  await runLimited(jobs.map((j) => j.run), END_READINGS_AT_ONCE, (e, i) =>
+    console.warn(`[battles] end of ${jobs[i].key.startsWith("g:") ? `group ${jobs[i].key.slice(2)}` : jobs[i].key} failed: ${(e as Error).message}`));
+}
+
 /** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
 async function tick() {
   const now = new Date();
+  const handled = new Set<string>();
+  let lastEndCheck = 0;
+  const endsDue = async () => {
+    if (Date.now() - lastEndCheck < END_CHECK_EVERY_MS) return;
+    lastEndCheck = Date.now();
+    await takeDueEndReadings(handled).catch((e) => console.warn(`[battles] end readings check failed: ${(e as Error).message}`));
+  };
+  await endsDue();
   const { rows: all } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
-  // Battles that just ended first: their end reading must be taken within minutes, while resolves and claims of
-  // older battles (slow on-chain calls) can wait for the end of the tick.
+  // Battles that just ended first (any the end-reading pass above skipped, e.g. go-live still in its grace period),
+  // while resolves and claims of older battles (slow on-chain calls) can wait for the end of the tick.
   const ended = (m: MarketRow) => m.status === "open" && now >= m.end_ts;
   const rows = [...all.filter(ended), ...all.filter((m) => !ended(m))];
   const { rows: lastRows } = await pool.query<{ market_id: string; last: Date }>(
@@ -588,7 +639,9 @@ async function tick() {
   const lastSnap = new Map(lastRows.map((r) => [String(r.market_id), r.last.getTime()]));
   const groupsDone = new Set<string>(); // one decision / resolve per group per tick
   for (const m of rows) {
+    await endsDue(); // a battle that ended while this tick was busy gets its end reading now, not after the tick
     const g = m.kind === "group_leg" ? m.rule.group_pda : undefined;
+    if (handled.has(g ? `g:${g}` : String(m.id))) continue; // its end was dealt with in this tick
     if (g && m.status !== "open" || g && now >= m.end_ts) {
       if (groupsDone.has(g!)) continue;
       groupsDone.add(g!);
@@ -624,16 +677,8 @@ async function tick() {
         const snap = await snapshotMarket(m.id, { endIf: crossesLine(m), onDecided: () => pullNow(m) });
         if (snap.memo === "end") await propose(m, snap, false);
       } else if (m.status === "open") {
-        let end: { hash: string; memoSig: string | null; takenAt?: Date };
-        try {
-          end = await snapshotMarket(m.id, { memo: "end" });
-        } catch (e) {
-          if (!endReadingLate(m, Date.now())) throw e; // retry next tick while still inside the window
-          console.warn(`[battles] ${m.id} end snapshot failed after grace: ${(e as Error).message} — sending to review`);
-          end = { hash: "unavailable", memoSig: null };
-        }
-        // Late = the reading was TAKEN too long after the end (not just that this tick started late).
-        await propose(m, end, !end.takenAt || endReadingLate(m, end.takenAt.getTime()));
+        handled.add(String(m.id)); // ended, but not picked up by the end-reading pass (normally it is)
+        await endReading(m);
       } else if (m.status === "proposed") {
         // pm-AMM refuses a resolve before the on-chain end (an early admin decision can get here sooner): wait quietly.
         if (now.getTime() < tradingEndOf(m) + 5_000) continue;
@@ -654,6 +699,7 @@ async function tick() {
      WHERE m.status = 'resolved' AND r.resolve_sig IS NULL AND r.finalized_at > now() - interval '1 day'
      ORDER BY m.end_ts DESC LIMIT 3`);
   for (const m of noSig) {
+    await endsDue();
     const sig = await findResolveSig(new PublicKey(m.market_pda), tradingEndOf(m) - 120_000).catch(() => null);
     if (sig) await pool.query("UPDATE resolutions SET resolve_sig = $2 WHERE market_id = $1 AND resolve_sig IS NULL", [m.id, sig]);
   }
@@ -663,6 +709,7 @@ async function tick() {
     `SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id
      WHERE m.status IN ('proposed','review') AND r.lp_pulled_at IS NULL AND m.market_pda IS NOT NULL AND m.end_ts > now() ORDER BY random()`);
   for (const m of decided.filter((d) => needsLpPull(d, Date.now())).slice(0, 10)) {
+    await endsDue();
     try {
       const sig = await withdrawAllLp(new PublicKey(m.market_pda!));
       await pool.query("UPDATE resolutions SET lp_pulled_at = now() WHERE market_id = $1", [m.id]);
@@ -674,6 +721,7 @@ async function tick() {
   const { rows: settled } = await pool.query<MarketRow>(
     "SELECT m.* FROM markets m JOIN resolutions r ON r.market_id = m.id WHERE m.status = 'resolved' AND r.lp_recovered_at IS NULL AND m.market_pda IS NOT NULL ORDER BY random() LIMIT 3");
   for (const m of settled) {
+    await endsDue();
     try { await recoverLp(m); } catch (e) { console.warn(`[battles] LP recovery failed for ${m.id}: ${(e as Error).message}`); }
   }
 }
@@ -702,6 +750,13 @@ async function lockedTick() {
 
 let running = false;
 let stopping = false;
+let tickStartedAt = 0;
+let lastTickEndedAt = Date.now();
+/** For /health: when the last tick finished (a tick normally takes seconds to a few minutes). */
+export const workerStatus = () => ({ running, tickStartedAt, lastTickEndedAt });
+/** A tick running this long is hung on something that never returns (every query and on-chain call has its own
+ *  timeout, so a slow tick is minutes, not this). */
+const STUCK_TICK_MS = 45 * 60_000;
 /** Shutdown: start no new tick. Resolves once the current tick (if any) is done — it may be sending a transaction. */
 export async function stopWorker(maxWaitMs: number) {
   stopping = true;
@@ -714,11 +769,19 @@ export function startWorker(intervalMs = 60_000) {
     if (running || stopping) return;
     const started = Date.now();
     running = true;
-    try { await lockedTick(); } catch (e) { console.warn(`[battles] tick error: ${(e as Error).message}`); } finally { running = false; }
+    tickStartedAt = started;
+    try { await lockedTick(); } catch (e) { console.warn(`[battles] tick error: ${(e as Error).message}`); } finally { running = false; lastTickEndedAt = Date.now(); }
     // The next tick one interval after this one STARTED, or right away if it overran (a fixed interval skipped a beat
     // after a slow tick, which could push the next battle's end reading out of its window).
     if (!stopping) setTimeout(loop, Math.max(1_000, intervalMs - (Date.now() - started)));
   };
   loop();
+  // Last resort for a hung tick: no end readings would be taken until someone noticed. Exit with an error so Railway
+  // restarts the service; the new worker picks up where this one stopped (every step is safe to repeat).
+  setInterval(() => {
+    if (!running || Date.now() - tickStartedAt < STUCK_TICK_MS) return;
+    console.error(`[battles] tick hung for ${Math.round((Date.now() - tickStartedAt) / 60_000)} min — exiting so the service restarts`);
+    process.exit(1);
+  }, 60_000).unref();
   console.log(`[battles] worker every ${intervalMs / 1000}s, dispute window ${DISPUTE_MINUTES} min`);
 }

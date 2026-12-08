@@ -150,11 +150,20 @@ export function needsLpPull(m: { kind: string; status: string; start_ts: Date; e
 }
 
 /**
- * LP recovery: whether a failed claim step means there is nothing to claim (the program refused it). Anything else —
- * an RPC error, an expired blockhash, a resolver without SOL for fees — is transient and must be retried next tick.
+ * LP recovery: whether a failed claim step means there is nothing to claim. Only the program's own "nothing here"
+ * answers count: InsufficientBalance (6006, claim_winnings with no winning tokens), NoResidualsToClaim (6011,
+ * claim_lp_residuals with nothing left) and a missing LP position. Any other refusal — MarketNotResolved from an RPC
+ * node that hasn't seen the resolve yet, InsufficientVault, MathOverflow — and anything transient (RPC error, expired
+ * blockhash, a resolver without SOL for fees) is retried next tick: marking it done would leave the house's money in
+ * the market for good.
  */
+const NOTHING_CODES = new Set([6006, 6011]);
 export function isNothingToClaim(msg: string): boolean {
-  return /custom program error|AccountNotInitialized|could not find/i.test(msg);
+  if (/AccountNotInitialized|could not find|\b(InsufficientBalance|NoResidualsToClaim)\b/.test(msg)) return true;
+  const hex = msg.match(/custom program error: 0x([0-9a-f]+)/i);
+  const num = msg.match(/Error Number: (\d+)/);
+  const code = hex ? parseInt(hex[1], 16) : num ? Number(num[1]) : NaN;
+  return NOTHING_CODES.has(code);
 }
 
 /** /stats: what a user transaction on a market was, from the signer's mUSDC change. */

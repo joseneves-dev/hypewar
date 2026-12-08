@@ -10,7 +10,7 @@ import { claimFaucet } from "./faucet.js";
 import { clientIp, isAdmin, siteOnly } from "./access.js";
 import { mkdirSync } from "node:fs";
 import { startEvidenceCompaction } from "./evidence.js";
-import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setOutcome, validateGroup, startWorker, stopWorker, validateBattle, type Metric } from "./battles.js";
+import { EVIDENCE_DIR, createBattle, createGroup, modelFor, setGroupWinner, setOutcome, validateGroup, startWorker, stopWorker, validateBattle, workerStatus, type Metric } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 import { knownMarkets, pricesFor } from "./prices.js";
 import { getStats } from "./stats.js";
@@ -71,7 +71,11 @@ app.get("/", (c) =>
 
 app.get("/health", async (c) => {
   const db = await pool.query("SELECT 1 AS ok").then(() => true).catch(() => false);
-  return c.json({ ok: db, db, programId: config.pmAmmProgramId.toBase58() }, db ? 200 : 503);
+  // The worker finishes a tick every minute or so; none for 15 minutes means it is stuck (end readings would be missed).
+  const w = workerStatus();
+  const worker = process.env.WORKER === "off" ? "off" : Date.now() - w.lastTickEndedAt > 15 * 60_000 ? "stalled" : "ok";
+  const ok = db && worker !== "stalled";
+  return c.json({ ok, db, worker, programId: config.pmAmmProgramId.toBase58() }, ok ? 200 : 503);
 });
 
 /** Real battles with their latest values and resolution (newest first). Cached 20 s; when it expires, the first
@@ -241,6 +245,7 @@ app.post("/battles/:id/hide", async (c) => {
     [id, hide ? (body.reason ?? "hidden by admin").slice(0, 200) : null]);
   if (!rows[0]) return c.json({ error: "not found" }, 404);
   battlesCache = null;
+  hiddenIds = null;
   if (!hide) return c.json({ ok: true, hidden: false });
   const m = rows[0];
   // Group legs share one pool per leg but settle together — leave their liquidity alone.
@@ -307,6 +312,24 @@ app.post("/faucet", bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ erro
 });
 
 // Raw API responses kept as public evidence (their sha256 is posted on Solana).
+// Hidden battles' files are not served either: hiding a battle a streamer asked to be removed must take their raw
+// Twitch data (channel name, stream title) off the site too. Ids cached 30 s, cleared when an admin hides one.
+let hiddenIds: { at: number; ids: Set<string> } | null = null;
+async function hiddenBattle(id: string): Promise<boolean> {
+  if (!hiddenIds || Date.now() - hiddenIds.at > 30_000) {
+    try {
+      const { rows } = await pool.query<{ id: string }>("SELECT id FROM markets WHERE hidden_at IS NOT NULL");
+      hiddenIds = { at: Date.now(), ids: new Set(rows.map((r) => String(r.id))) };
+    } catch (e) {
+      if (!hiddenIds) throw e; // no list at all: refuse rather than serve a hidden battle's file
+    }
+  }
+  return hiddenIds!.ids.has(id);
+}
+app.use("/evidence/*", async (c, next) => {
+  if (await hiddenBattle(c.req.path.split("/")[2] ?? "")) return c.json({ error: "not found" }, 404);
+  return next();
+});
 app.use("/evidence/*", serveStatic({ root: EVIDENCE_DIR, rewriteRequestPath: (p) => p.replace(/^\/evidence/, "") }));
 
 mkdirSync(EVIDENCE_DIR, { recursive: true });
