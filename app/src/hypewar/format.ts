@@ -11,8 +11,9 @@ export const compact = (n: number) =>
 
 export const pct = (p: number) => `${Math.round(p * 100)}%`;
 
-/** Decimal odds for a side bought at price p (before fee and slippage). */
-export const multiplier = (p: number) => (p > 0 ? 1 / p : 0);
+/** Decimal odds for a side bought at price p, after the 2% fee (what a small pick actually pays; a big pick also moves
+ *  the price, which the pick slip shows). A 50/50 battle reads 1.96x, like a bookmaker's odds with the cut built in. */
+export const multiplier = (p: number) => (p > 0 ? (1 - SWAP_FEE) / p : 0);
 
 export const priceOf = (m: Market, side: Side) => (side === 'a' ? m.priceA : 1 - m.priceA);
 
