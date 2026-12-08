@@ -16,6 +16,8 @@ import { resultText } from './ArenaKit';
 export function BattleCard({ m, now, variant = 'default', link = true }: { m: Market; now: number | null; variant?: 'default' | 'compact'; link?: boolean }) {
   const settled = m.status === 'settled';
   const live = m.status === 'live';
+  // Result known (some over/unders are decided before the end), waiting for the dispute window: show it, not odds.
+  const decided = !settled && m.status === 'disputing' && Boolean(m.winner);
   const last = m.series[m.series.length - 1];
   // Score that decides the market (peak so far / gain), not just the latest reading.
   const scoreA = scoreOf(m, 'a') ?? last?.a ?? 0;
@@ -84,10 +86,10 @@ export function BattleCard({ m, now, variant = 'default', link = true }: { m: Ma
         <div className="hw-bcard__body">
           <p className="hw-bcard__q">{m.question}</p>
 
-          {settled ? (
+          {settled || decided ? (
             <div className="hw-bcard__winner">
               <IconTrophy size={16} />
-              {m.winner ? resultText(m, m.winner) : 'Result pending'}
+              {m.winner ? resultText(m, m.winner) : 'Result pending'}{decided && ' · paying out soon'}
             </div>
           ) : (
             <OddsBar m={m} showMultipliers={!small && m.status !== 'upcoming'} />

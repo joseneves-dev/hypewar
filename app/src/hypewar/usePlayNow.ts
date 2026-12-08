@@ -47,11 +47,13 @@ export function GuestAutoFund() {
       if (bal >= 1) { localStorage.setItem(`hypewar:guest-funded:${key}`, '1'); return; }
       say('start');
       const r = await requestTestFunds(key).catch(() => null);
-      // ok without mUSDC (e.g. the house ran out of test money) is not a success: say so instead of a silent "done".
-      if (r?.ok && r.body.musdc !== false) {
+      // ok without mUSDC (e.g. the house ran out of test money) or without SOL (a new guest wallet has none, so it
+      // couldn't pay a single fee) is not a success: say so instead of a silent "done". The slip then offers the button.
+      const solOk = r?.body.sol !== false || Boolean(r?.body.notes?.some((n) => /enough SOL/i.test(n)));
+      if (r?.ok && r.body.musdc !== false && solOk) {
         localStorage.setItem(`hypewar:guest-funded:${key}`, '1');
         setTimeout(() => { window.dispatchEvent(new Event('hw:balance')); say('done'); }, 1500);
-      } else say('error');
+      } else { if (r?.ok) window.dispatchEvent(new Event('hw:balance')); say('error'); }
     })();
   }, [connected, publicKey, wallet, connection]);
   return null;

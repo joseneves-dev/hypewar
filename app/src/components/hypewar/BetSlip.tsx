@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import type { Market, Side, Trade } from '../../hypewar/types';
-import { SWAP_FEE, bettingClosesAt, estShares, isBettingOpen, multiplier, pct, priceOf, musdc, shortWhen } from '../../hypewar/format';
+import { SWAP_FEE, bettingClosesAt, cleanStake, estShares, isBettingOpen, multiplier, pct, priceOf, musdc, shortWhen } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
 import { battleUrl, xShareUrl } from '../../hypewar/share';
@@ -26,18 +26,14 @@ import { addCost, refreshPositions } from '../../hypewar/usePositions';
 
 // Battles are backed with ~100 test mUSDC: a 25 bet moves 50/50 to about 57%, a 100 bet would swing it to ~75%.
 const QUICK = [5, 10, 25, 50];
-const MAX_STAKE = 10_000;
-
-/** Stake input: digits and one dot, at most 2 decimals, capped at MAX_STAKE. */
-function cleanStake(raw: string): string {
-  let v = raw.replace(/[^0-9.]/g, '');
-  const dot = v.indexOf('.');
-  if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, '').slice(0, 2);
-  if (Number(v) > MAX_STAKE) v = String(MAX_STAKE);
-  return v;
-}
 
 type Chain = { address?: string; account?: MarketAccount | null; refresh?: () => Promise<MarketAccount | null> | void };
+
+/** The wallet can't pay Solana's fees or the rent of the battle's token accounts (each first pick on a new battle opens
+ *  two, ~0.004 SOL): a guest wallet runs out after a few battles. "0x1" alone is the token program's "not enough mUSDC". */
+const SOL_SHORT = /insufficient lamports|no record of a prior credit|insufficient funds for (fee|rent)|InsufficientFundsFor(Fee|Rent)/i;
+/** Below this the faucet sends a SOL top-up (api faucetRules SOL_TOPUP_BELOW): offer the button before a pick fails. */
+const SOL_LOW = 0.008 * 1e9;
 
 /** pm-AMM program errors (IDL codes 6000+, also seen as hex 0x1770+) → plain words. */
 const PROGRAM_ERRORS: Record<number, string> = {
@@ -58,7 +54,8 @@ function betErrorMessage(msg: string): string {
   if (Number.isFinite(n) && n >= 6000) return PROGRAM_ERRORS[n] ?? `The market rejected the pick (program error ${n}) — try again.`;
   if (/InsufficientOutput|Slippage/i.test(msg)) return 'Price moved — try again.';
   if (/MarketExpired|AlreadyResolved/i.test(msg)) return 'Picks have closed for this battle.';
-  if (/insufficient (funds|lamports)|no record of a prior credit|custom program error: 0x1\b/i.test(msg)) return 'Not enough SOL or mUSDC — use “Get test funds”.';
+  if (SOL_SHORT.test(msg)) return 'Your wallet is out of SOL for network fees — tap “Get SOL for fees” below (free test SOL).';
+  if (/insufficient funds|custom program error: 0x1\b/i.test(msg)) return 'Not enough mUSDC — use “Get test funds”.';
   if (/blockhash not found|429|too many requests|fetch failed|network/i.test(msg)) return 'Solana devnet is busy — try again in a moment.';
   // Accounts that don't exist / MetaMask's generic simulation failure: almost always a wallet on Mainnet.
   if (/AccountNotFound|could not find account|unknown error|reverted during simulation/i.test(msg))
@@ -93,13 +90,22 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const [guestFunding, setGuestFunding] = useState<string | null>(null);
   useEffect(() => {
     setGuestFunding(guestFundingState()); // funding started before this slip was on screen
-    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; setGuestFunding(d); if (d === 'done') setError(null); if (d === 'error') setError('Couldn’t send test money automatically — tap “Get test funds” below.'); };
+    const on = (e: Event) => { const d = (e as CustomEvent<string>).detail; setGuestFunding(d); if (d === 'done') { setError(null); setSolCheck((n) => n + 1); } if (d === 'error') setError('Couldn’t send test money automatically — tap “Get test funds” below.'); };
     window.addEventListener('hw:guest-funding', on);
     return () => window.removeEventListener('hw:guest-funding', on);
   }, []);
   const pmamm = usePmAmm();
   const balance = useMusdcBalance();
   const real = Boolean(chain?.address); // a real devnet market backs this battle
+  // SOL for fees: read once per wallet (and after each pick / top-up), so a wallet that ran dry sees the button first.
+  const [solLow, setSolLow] = useState(false);
+  const [solCheck, setSolCheck] = useState(0);
+  useEffect(() => {
+    if (!real || !connected || !publicKey) { setSolLow(false); return; }
+    let live = true;
+    connection.getBalance(publicKey).then((l) => { if (live) setSolLow(l < SOL_LOW); }, () => {});
+    return () => { live = false; };
+  }, [real, connected, publicKey, connection, solCheck]);
 
   const usdc = Math.max(0, Math.min(10_000, Number(amount) || 0));
   const price = priceOf(m, side);
@@ -143,6 +149,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       chain?.refresh?.();
       refreshBalances();
       refreshPositions();
+      setSolCheck((n) => n + 1);
     };
     let expected = shares;
     try {
@@ -178,6 +185,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
         if (st?.value && !st.value.err) return done(sig, expected);
         setError(st?.value?.err ? betErrorMessage(JSON.stringify(st.value.err)) : 'Not confirmed yet — check “My picks” in a minute before trying again.');
       } else setError(betErrorMessage(msg));
+      if (SOL_SHORT.test(msg)) setSolLow(true);
       setPhase('idle');
     }
   };
@@ -189,8 +197,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     try {
       const { ok, body: j } = await requestTestFunds(publicKey.toBase58());
       if (!ok) setError(j.error ?? 'Couldn’t get test money — try again later.');
-      else if (!j.musdc && j.notes?.length) setError(j.notes.join('. '));
-      setTimeout(refreshBalances, 1500);
+      else if (!j.musdc && !j.sol && j.notes?.length) setError(j.notes.join('. '));
+      setTimeout(() => { refreshBalances(); setSolCheck((n) => n + 1); }, 1500);
     } catch {
       setError('Couldn’t reach Hypewar for test money — try again in a moment.');
     } finally {
@@ -210,7 +218,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           <b className="hx-slip__winname">{w ? outcomeLabel(m, w) : 'Being checked'}</b>
           <span className="hx-slip__note">{!w ? 'A tie, missing Twitch data or a late reading: we check the readings and post the result. Picks are closed.'
             : m.status === 'settled' ? 'took the win. Winning tickets paid 1 mUSDC per share.'
-            : paid ? 'takes it. Winning tickets pay 1 mUSDC per share — cash them in My picks.'
+            : paid ? 'takes it. Winning tickets pay 1 mUSDC per share — claim them in My picks.'
             : `takes it. Picks are closed; winning tickets pay 1 mUSDC per share from ${shortWhen(m.payoutAt!, now ?? Date.now())}.`}</span>
           <Link className="ax-btn ax-btn--primary ax-btn--block" href="/portfolio"><IconWallet className="ax-btn__icon" /><span className="ax-btn__label">Check my picks</span></Link>
         </div>
@@ -336,10 +344,12 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           )}
           {guestFunding === 'start' && <p role="status" className="hx-slip__disclaimer">Getting your test funds (1,000 mUSDC)…</p>}
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
-          {open && real && connected && balance !== null && (balance < 1 || short) && guestFunding !== 'start' && (
+          {open && real && connected && balance !== null && (balance < 1 || short || solLow) && guestFunding !== 'start' && (
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>
               <IconWallet className="ax-btn__icon" />
-              <span className="ax-btn__label">{funding ? 'Sending test funds…' : `Get test funds (1,000 mUSDC) — you have ${musdc(balance)}`}</span>
+              <span className="ax-btn__label">{funding ? 'Sending test funds…'
+                : balance < 1 || short ? `Get test funds (1,000 mUSDC) — you have ${musdc(balance)}`
+                : 'Get SOL for fees (free test SOL)'}</span>
             </button>
           )}
           {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Picks close at <b>{new Date(bettingClosesAt(m)).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is locked.</p>}

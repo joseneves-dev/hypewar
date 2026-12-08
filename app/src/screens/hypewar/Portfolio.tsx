@@ -18,7 +18,7 @@ import type { Market, Position } from '../../hypewar/types';
 import { TugOfWar } from '../../components/hypewar/Scoreboard';
 import {
   Burst, GlowAvatar, HwToast, IconArrowRight, IconGift, IconSparkles, IconTarget, IconTrendDown, IconTrendUp, LivePill,
-  clockCells, outcomeLabel, sideColor, useCountUp,
+  clockCells, outcomeLabel, resultText, sideColor, useCountUp,
 } from '../../components/hypewar/ArenaKit';
 
 interface Row { p: Position; m: Market; settled: boolean; won: boolean; value: number; pnl: number; payout: number; address?: string; costKnown: boolean; paid?: boolean; amountUnknown?: boolean }
@@ -47,7 +47,7 @@ export function Portfolio() {
         const base = findMarket(cp.marketId);
         if (!base) return [];
         const endTs = base.endTs; // the battle end, not the chain market's (it closes at 90%)
-        const m: Market = { ...base, endTs, status: cp.resolved ? 'settled' : Date.now() < endTs ? 'live' : base.status === 'review' ? 'review' : 'disputing', priceA: cp.priceSide === null ? base.priceA : cp.side === 'a' ? cp.priceSide : 1 - cp.priceSide, marketPda: cp.address };
+        const m: Market = { ...base, endTs, status: cp.resolved ? 'settled' : base.status === 'review' || (base.status === 'disputing' && base.winner) ? base.status : Date.now() < endTs ? 'live' : 'disputing', priceA: cp.priceSide === null ? base.priceA : cp.side === 'a' ? cp.priceSide : 1 - cp.priceSide, marketPda: cp.address };
         const settled = cp.resolved;
         const won = Boolean(cp.won);
         const value = settled ? (won ? cp.shares : 0) : cp.shares * (cp.priceSide ?? priceOf(m, cp.side));
@@ -94,6 +94,8 @@ export function Portfolio() {
     }
   };
   const open = rows.filter((r) => !r.settled);
+  // Connected but nothing read yet (loading, or the read failed): no "nothing to claim" / "no tickets" until we know.
+  const pending = real && !positions;
   // A win that settles after an earlier claim must show up again (not stay hidden behind "claimed").
   const unpaidKey = rows.filter((r) => r.won && !r.paid).map((r) => r.p.marketId + r.p.side).join(",");
   const seenUnpaid = useRef(new Set<string>());
@@ -138,10 +140,10 @@ export function Portfolio() {
           <span className="hx-claim__glow" aria-hidden="true" />
           {claimed && <Burst colors={['#fbbf24', '#fff', '#f472b6', '#34d399', '#a78bfa']} count={36} seed={11} />}
           <span className="hx-claim__trophy" aria-hidden="true"><IconTrophy size={40} /></span>
-          <span className="hx-claim__label">{claimed ? 'Winnings claimed' : claimable > 0 ? 'Winnings ready to claim' : 'Nothing to claim yet'}</span>
+          <span className="hx-claim__label">{claimed ? 'Winnings claimed' : claimable > 0 ? 'Winnings ready to claim' : pending ? 'Your winnings' : 'Nothing to claim yet'}</span>
           <span className="hx-claim__value ax-num">{musdc(big)}</span>
           <span className="hx-claim__foot">
-            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won && !r.paid).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : open.length ? <>Your live tickets could pay up to <b className="ax-num">{musdc(maxPayout)}</b>.</> : <>No live tickets — pick a side in a live battle.</>}
+            {claimed ? <>Sent to your wallet. Run it back?</> : claimable > 0 ? <>You called it on {rows.filter((r) => r.won && !r.paid).map((r) => outcomeLabel(r.m, r.p.side)).join(', ')}. Collect your bag.</> : pending ? <>Waiting for your picks from Solana…</> : open.length ? <>Your live tickets could pay up to <b className="ax-num">{musdc(maxPayout)}</b>.</> : <>No live tickets — pick a side in a live battle.</>}
           </span>
           {claimed ? (
             <Link href="/" className="hx-claim__btn"><IconSwords size={18} /> Find the next battle</Link>
@@ -194,7 +196,7 @@ export function Portfolio() {
 
       <div className="hx-tickets">
         {shown.map((r) => <TicketCard key={r.p.marketId + r.p.side} r={r} now={now} claimed={claimed || Boolean(r.paid)} />)}
-        {shown.length === 0 && (
+        {shown.length === 0 && !pending && (
           <div className="hx-empty ax-card" style={{ margin: 0 }}>
             <IconSwords size={28} />
             <b>No tickets here</b>
@@ -214,8 +216,9 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
   const c = m.b ? (p.side === 'a' ? m.a : m.b) : m.a;
   const col = sideColor(m, p.side);
   const lost = settled && !won;
-  // Ended but not settled yet (end snapshot → dispute window → on-chain resolve): no LIVE pill, no 00:00 clock.
-  const settling = !settled && now !== null && now >= m.endTs;
+  // Ended (or decided before the end) but not settled yet (dispute window → on-chain resolve): no LIVE pill, no clock.
+  const settling = !settled && ((now !== null && now >= m.endTs) || m.status === 'disputing' || m.status === 'review');
+  const decided = settling && m.status === 'disputing' && m.winner ? m.winner : null;
   const state = won ? 'won' : lost ? 'lost' : settling ? 'settling' : 'live';
   const cells = clockCells(m.endTs, now);
   const up = pnl >= 0;
@@ -228,10 +231,10 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
         <span className="hx-tix__who">
           <span className="hx-tix__eyebrow">Your pick</span>
           <b className="hx-tix__pick">{outcomeLabel(m, p.side)}</b>
-          <Link href={`/battles/${m.id}`} className="hx-tix__title">{m.title} <IconArrowRight size={13} /></Link>
+          {m.removed ? <span className="hx-tix__title">{m.title}</span> : <Link href={`/battles/${m.id}`} className="hx-tix__title">{m.title} <IconArrowRight size={13} /></Link>}
         </span>
         <span className="hx-tix__status">
-          {state === 'live' ? <LivePill /> : state === 'settling' ? <span className="ax-badge ax-badge--soft ax-badge--warning ax-badge--pill">Settling</span> : won ? <span className="ax-badge ax-badge--solid ax-badge--success ax-badge--pill">{claimed ? 'Paid out' : 'Won'}</span> : <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill">Lost</span>}
+          {state === 'live' ? <LivePill /> : state === 'settling' ? <span className="ax-badge ax-badge--soft ax-badge--warning ax-badge--pill">{decided ? 'Decided' : 'Settling'}</span> : won ? <span className="ax-badge ax-badge--solid ax-badge--success ax-badge--pill">{claimed ? 'Paid out' : 'Won'}</span> : <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill">Lost</span>}
           {state === 'live' && <span className="hx-tix__clock ax-num">{cells.map((x) => x.v).join(':')}</span>}
         </span>
       </div>
@@ -250,12 +253,14 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
       </dl>
 
       <div className="hx-tix__foot">
-        {state === 'settling' ? (
+        {decided ? (
+          <span>Result: <b>{resultText(m, decided)}</b>. {decided === p.side ? <>Pays <b className="ax-num">{musdc(payout)}</b> — you can claim it once the result is final on Solana.</> : 'Next battle is yours.'}</span>
+        ) : state === 'settling' ? (
           <span>Battle over — result is being settled from the Twitch evidence. Pays <b className="ax-num">{musdc(payout)}</b> if {outcomeLabel(m, p.side)} took it.</span>
         ) : state === 'live' ? (
           <><span>Pays <b className="ax-num">{musdc(payout)}</b> if {outcomeLabel(m, p.side)} takes it</span><span className="ax-num hx-tix__price">at {pct(priceOf(m, p.side))}</span></>
         ) : won ? (
-          <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{musdc(payout)}</b>.</> : null}</span>{m.real && <a className="hw-link" style={{ marginInlineStart: "auto", fontSize: "var(--ax-text-xs)" }} href={xShareUrl(`Called it ✅ ${outcomeLabel(m, p.side)} won — ${r.costKnown ? `my ${musdc(p.cost, 0)} ` : ""}paid ${musdc(payout)} on Hypewar.`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share win</a>}</>
+          <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{musdc(payout)}</b>.</> : null}</span>{m.real && !m.removed && <a className="hw-link" style={{ marginInlineStart: "auto", fontSize: "var(--ax-text-xs)" }} href={xShareUrl(`Called it ✅ ${outcomeLabel(m, p.side)} won — ${r.costKnown ? `my ${musdc(p.cost, 0)} ` : ""}paid ${musdc(payout)} on Hypewar.`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share win</a>}</>
         ) : (
           <span>{outcomeLabel(m, p.side === 'a' ? 'b' : 'a')} took this one. Next battle is yours.</span>
         )}

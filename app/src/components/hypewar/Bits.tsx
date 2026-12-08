@@ -6,7 +6,7 @@
  */
 import { useId, type CSSProperties } from 'react';
 import type { Creator, Market, Platform, Side } from '../../hypewar/types';
-import { KIND_LABEL, PLATFORM, multiplier, pct, sideLabel, timeLeft } from '../../hypewar/format';
+import { KIND_LABEL, PLATFORM, bettingClosesAt, isBettingOpen, multiplier, pct, sideLabel, timeLeft } from '../../hypewar/format';
 import {
   IconClock,
   IconFlame,
@@ -219,21 +219,28 @@ export function Momentum({ m, compact = false }: { m: Market; compact?: boolean 
   );
 }
 
+/** Live battles count down to when picks close (90% of the battle), not to the end: after that nobody can pick, and
+ *  "2 min left" on a battle that is already locked would invite a tap that only gets "picks closed". */
+const pickTarget = (m: Market, now: number | null) =>
+  m.status === 'upcoming' ? m.startTs : m.status === 'live' && (now === null || isBettingOpen(m, now)) ? bettingClosesAt(m) : m.endTs;
+
 export function Countdown({ m, now }: { m: Market; now: number | null }) {
-  const target = m.status === 'upcoming' ? m.startTs : m.endTs;
+  const target = pickTarget(m, now);
+  const locked = m.status === 'live' && now !== null && !isBettingOpen(m, now);
   const left = now === null ? '—' : timeLeft(target, now);
-  const urgent = now !== null && m.status === 'live' && target - now < 15 * 60_000;
+  const urgent = now !== null && m.status === 'live' && !locked && target - now < 15 * 60_000;
   return (
     <span className={`ax-num hw-countdown${urgent ? ' hw-countdown--urgent' : ''}`}>
       <IconClock size={13} />
-      {m.status === 'upcoming' ? `Starts in ${left}` : m.status === 'live' ? left : 'Closed'}
+      {m.status === 'upcoming' ? `Starts in ${left}` : locked ? 'Picks closed' : m.status === 'live' ? left : 'Closed'}
     </span>
   );
 }
 
 /** Giant segmented countdown (hero). Days/hours/minutes, or hours/minutes/seconds under a day. */
 export function BigCountdown({ m, now }: { m: Market; now: number | null }) {
-  const target = m.status === 'upcoming' ? m.startTs : m.endTs;
+  const locked = m.status === 'live' && now !== null && !isBettingOpen(m, now);
+  const target = pickTarget(m, now);
   const s = now === null ? null : Math.max(0, Math.floor((target - now) / 1000));
   const d = s === null ? 0 : Math.floor(s / 86400);
   const parts: [string, string][] =
@@ -242,8 +249,8 @@ export function BigCountdown({ m, now }: { m: Market; now: number | null }) {
       : d > 0
         ? [[String(d), 'days'], [String(Math.floor((s % 86400) / 3600)).padStart(2, '0'), 'hrs'], [String(Math.floor((s % 3600) / 60)).padStart(2, '0'), 'min']]
         : [[String(Math.floor(s / 3600)).padStart(2, '0'), 'hrs'], [String(Math.floor((s % 3600) / 60)).padStart(2, '0'), 'min'], [String(s % 60).padStart(2, '0'), 'sec']];
-  const urgent = s !== null && m.status === 'live' && s < 15 * 60;
-  const label = m.status === 'upcoming' ? 'Starts in' : m.status === 'live' ? 'Closes in' : 'Closed';
+  const urgent = s !== null && m.status === 'live' && !locked && s < 15 * 60;
+  const label = m.status === 'upcoming' ? 'Starts in' : locked ? 'Picks closed · ends in' : m.status === 'live' ? 'Closes in' : 'Closed';
   return (
     <div className={`hw-bigclock${urgent ? ' hw-bigclock--urgent' : ''}`} role="timer" aria-label={`${label} ${s === null ? '' : timeLeft(target, now ?? 0)}`}>
       <span className="hw-bigclock__label" aria-hidden="true">{label}</span>

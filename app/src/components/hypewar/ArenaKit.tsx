@@ -121,7 +121,7 @@ export const sideColor = (m: Market, s: Side) => (m.b ? (s === 'a' ? m.a.color :
 export function outcomeLabel(m: Market, s: Side, short = false): string {
   if (m.b) return s === 'a' ? m.a.displayName : m.b.displayName;
   if (m.kind === 'go_live') return s === 'a' ? 'Goes live' : 'Stays offline';
-  if (m.kind === 'over_under') {
+  if (m.kind === 'over_under' && m.threshold !== undefined) {
     const line = compact(m.threshold ?? 0);
     return short ? (s === 'a' ? 'Over' : 'Under') : s === 'a' ? `Over ${line}` : `Under ${line}`;
   }

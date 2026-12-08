@@ -14,6 +14,14 @@ interface BattleSummary {
   scoreA: number | null; scoreB: number | null; unit: string; state: 'live' | 'upcoming' | 'settling' | 'settled'; winner: string | null; endsAt: Date;
 }
 
+/** The line under a battle's title in a link preview: an invitation until the battle ends (a battle decided early still
+ *  reads as live, like its LIVE NOW image), the result once it's settled. */
+export function previewLine(s: BattleSummary): string {
+  if (s.state === 'live' || s.state === 'upcoming') return `${s.question} Pick a side.`;
+  if (s.winner) return `${s.question} Result: ${s.winner}${s.goLive || s.groupOf || s.line !== undefined ? '' : ' won'}.`;
+  return `${s.question} The result is being settled from the Twitch evidence.`;
+}
+
 export async function getBattleSummary(id: string): Promise<BattleSummary | null> {
   const n = id.replace(/^tw-/, '');
   try {

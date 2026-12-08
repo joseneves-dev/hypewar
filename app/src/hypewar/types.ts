@@ -59,6 +59,8 @@ export interface Market {
   winner?: Side; // settled markets, and markets whose result is in (dispute window)
   payoutAt?: number; // result in: when winning tickets can be cashed (end of the dispute window / on-chain end)
   marketPda?: string;
+  /** Taken off the site (My picks only): no page, no names, no line. */
+  removed?: boolean;
   evidence?: { label: string; sha256: string; memoSig?: string; t: number; file?: string }[];
 }
 

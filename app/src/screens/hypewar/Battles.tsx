@@ -10,7 +10,7 @@ import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { outcomeLabel, resultText, sideColor } from '../../components/hypewar/ArenaKit';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, RaceSpark, heatOf } from '../../components/hypewar/Bits';
-import { compact, multiplier, pct, musdc, scoreOf, isPeak, KIND_LABEL } from '../../hypewar/format';
+import { compact, multiplier, pct, musdc, scoreOf, isPeak, isBettingOpen, KIND_LABEL } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainPrices } from '../../hypewar/useChainPrices';
@@ -23,6 +23,7 @@ import {
 import type { Market, Side } from '../../hypewar/types';
 
 /** Hero button text when betting is closed. */
+const DOWN = 'Can’t reach Hypewar right now — retrying…';
 const ctaFor = (m: Market) => (m.status === 'upcoming' ? 'Preview battle' : m.status === 'settled' ? 'See result & evidence' : 'Watch settlement');
 
 type Filter = 'all' | 'live' | 'upcoming' | 'settled';
@@ -66,17 +67,20 @@ export function Battles() {
   // Hero: always a real battle when there is one (live → upcoming → the latest settled, with its evidence),
   // so a first visit never dead-ends.
   const real = ALL.filter((m) => m.real);
+  // Picks close at 90% of a battle: a live battle in its last 10% can't be picked, so it never leads the page.
+  const open = (m: Market) => m.status === 'live' && (now === null || isBettingOpen(m, now));
+  const locked = (m: Market) => (m.status === 'live' && !open(m) ? 1 : 0);
   const featured =
-    [...real].filter((m) => m.status === 'live' && m.b && isPeak(m) && !lopsided(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
-    [...real].filter((m) => m.status === 'live' && m.b && isPeak(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
-    real.find((m) => m.status === 'live' && m.b) ?? real.find((m) => m.status === 'live') ??
+    [...real].filter((m) => open(m) && m.b && isPeak(m) && !lopsided(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
+    [...real].filter((m) => open(m) && m.b && isPeak(m)).sort((a, b) => a.endTs - b.endTs)[0] ??
+    real.find((m) => open(m) && m.b) ?? real.find(open) ?? real.find((m) => m.status === 'live') ??
     real.find((m) => m.status === 'upcoming') ?? real[0];
   const live = ALL.filter((m) => m.status === 'live');
   const realLive = real.filter((m) => m.status === 'live').length;
   const chainStats = useChainStats(); // counted from Solana, same as /stats
 
   const order: Record<Market['status'], number> = { live: 0, disputing: 1, review: 1, upcoming: 2, settled: 3, refunded: 4 };
-  const byRelevance = (a: Market, b: Market) => order[a.status] - order[b.status] || lopsided(a) - lopsided(b) || a.endTs - b.endTs;
+  const byRelevance = (a: Market, b: Market) => order[a.status] - order[b.status] || locked(a) - locked(b) || lopsided(a) - lopsided(b) || a.endTs - b.endTs;
   // The arena lists every event — head-to-head and over/under — filtered by type, length, status and search.
   const needle = q.trim().toLowerCase();
   const base = useMemo(() => ALL.filter((m) =>
@@ -90,15 +94,15 @@ export function Battles() {
       : byRelevance;
     return base.filter((m) => (filter === 'all' ? true : filter === 'settled' ? isFinished(m) : m.status === filter))
       .sort(filter === 'settled' ? (a, b) => b.endTs - a.endTs : cmp);
-  }, [base, filter, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [base, filter, sort, now === null ? 0 : Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setShown(PAGE), [kind, dur, sort, needle, filter]);
 
   const rails: Record<Rail, Market[]> = useMemo(() => ({
-    // Lopsided battles (one side 80 %+) go last: an empty-looking 99/1 card shouldn't lead a rail.
-    trending: [...live].sort((a, b) => lopsided(a) - lopsided(b) || heatOf(b) - heatOf(a) || b.traders - a.traders).slice(0, 10),
-    ending: [...live].sort((a, b) => lopsided(a) - lopsided(b) || a.endTs - b.endTs).slice(0, 10),
-    pots: ALL.filter((m) => m.volume > 0 && m.status === 'live').sort((a, b) => b.volume - a.volume).slice(0, 10),
-  }), [live, ALL]);
+    // Battles whose picks closed go last, then lopsided ones (one side 80 %+): an empty-looking 99/1 card shouldn't lead a rail.
+    trending: [...live].sort((a, b) => locked(a) - locked(b) || lopsided(a) - lopsided(b) || heatOf(b) - heatOf(a) || b.traders - a.traders).slice(0, 10),
+    ending: [...live].sort((a, b) => locked(a) - locked(b) || lopsided(a) - lopsided(b) || a.endTs - b.endTs).slice(0, 10),
+    pots: ALL.filter((m) => m.volume > 0 && m.status === 'live').sort((a, b) => locked(a) - locked(b) || b.volume - a.volume).slice(0, 10),
+  }), [live, ALL, now === null ? 0 : Math.floor(now / 60_000)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tabs: { id: Filter; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: base.length },
@@ -134,7 +138,7 @@ export function Battles() {
         <dl className="hw-intro__stats">
           <div className="hw-stat">
             <dt><IconFlame size={14} /> Real battles live</dt>
-            <dd className="ax-num">{realBattles.loaded ? realLive : '—'}</dd>
+            <dd className="ax-num">{realBattles.loaded && !(realBattles.failed && real.length === 0) ? realLive : '—'}</dd>
           </div>
           <div className="hw-stat">
             <dt><IconCoins size={14} /> Picked on-chain</dt>
@@ -152,7 +156,7 @@ export function Battles() {
       <div className="ax-dash-grid">
         {featured ? <FeaturedHero key={featured.id} m={featured} now={now} /> : (
           <section className="ax-card ax-col--8" aria-live="polite">
-            <div className="ax-card__body"><p className="hw-meta" style={{ margin: 0 }}>{realBattles.loaded ? 'No battles right now — new ones start when the big streamers go live. Check back tonight.' : 'Loading live battles from Twitch and Solana…'}</p></div>
+            <div className="ax-card__body"><p className="hw-meta" style={{ margin: 0 }}>{realBattles.failed ? DOWN : realBattles.loaded ? 'No battles right now — new ones start when the big streamers go live. Check back tonight.' : 'Loading live battles from Twitch and Solana…'}</p></div>
           </section>
         )}
 
@@ -166,7 +170,7 @@ export function Battles() {
             <span className="hw-chip"><IconShield size={14} /> Verifiable</span>
           </div>
           <div className="ax-card__body" style={{ paddingTop: 0 }}>
-            {real.length === 0 ? <p className="hw-meta">{realBattles.loaded ? 'No battles yet.' : 'Loading battles…'}</p> : (
+            {real.length === 0 ? <p className="hw-meta">{realBattles.failed ? DOWN : realBattles.loaded ? 'No battles yet.' : 'Loading battles…'}</p> : (
               <ol className="ax-ranklist hw-ranklist">
                 {receipts.map((m) => {
                   const resolved = m.evidence?.find((e) => e.label.startsWith('Resolved'));
@@ -261,7 +265,7 @@ export function Battles() {
             {list.length === 0 && (
               <div className="hw-empty">
                 <IconSwords size={28} />
-                <p>{realBattles.loaded ? 'Nothing matches — try another filter or clear the search.' : 'Loading events…'}</p>
+                <p>{realBattles.failed && ALL.length === 0 ? DOWN : realBattles.loaded ? 'Nothing matches — try another filter or clear the search.' : 'Loading events…'}</p>
               </div>
             )}
           </div>
@@ -312,6 +316,9 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
   const last = m.series[m.series.length - 1];
   const watching = last && isPeak(m) && m.status === 'live' ? last.a + (last.b ?? 0) : 0;
   const style = { '--hw-a': m.a.color, '--hw-b': (m.b ?? m.a).color } as CSSProperties;
+  // Live but in its last 10%: picks are closed, so the buttons say so instead of inviting a pick.
+  const canPick = m.status === 'live' && (now === null || isBettingOpen(m, now));
+  const cta = canPick ? null : m.status === 'live' ? 'Picks closed · watch the finish' : ctaFor(m);
 
   const renderSide = (side: Side) => {
     const c = side === 'a' ? m.a : m.b!;
@@ -326,9 +333,9 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         )}
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
-        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Pick ${c.displayName}` : `See ${m.question}`}>
+        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={canPick ? `Pick ${c.displayName}` : `${cta}: ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Pick{' '}<span className="hw-pick__name">{c.displayName}</span></> : ctaFor(m)}</span>
+          <span className="ax-text-truncate">{canPick ? <>Pick{' '}<span className="hw-pick__name">{c.displayName}</span></> : cta}</span>
         </Link>
       </div>
     );
@@ -343,9 +350,9 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
         <span className="hw-hero__metric" style={{ fontSize: 'var(--ax-text-lg)', fontWeight: 800, color: sideColor(m, side) }}>{side === 'a' ? '▲' : '▼'} {label}</span>
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
         <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
-        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={m.status === 'live' ? `Pick ${label}` : `${ctaFor(m)}: ${m.question}`}>
+        <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={canPick ? `Pick ${label}` : `${cta}: ${m.question}`}>
           <IconBolt size={16} />
-          <span className="ax-text-truncate">{m.status === 'live' ? <>Pick{' '}<span className="hw-pick__name">{outcomeLabel(m, side, true)}</span></> : ctaFor(m)}</span>
+          <span className="ax-text-truncate">{canPick ? <>Pick{' '}<span className="hw-pick__name">{outcomeLabel(m, side, true)}</span></> : cta}</span>
         </Link>
       </div>
     );

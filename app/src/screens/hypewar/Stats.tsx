@@ -44,7 +44,7 @@ export function StatsPage() {
     { label: 'Real battles', value: String(t.battles), sub: `${t.live} live · ${t.settled} settled on-chain`, icon: <IconFlame size={16} /> },
     { label: 'Wallets that picked', value: String(t.wallets), sub: `${t.faucetWallets} wallets took test funds`, icon: <IconUsers size={16} /> },
     { label: 'Picks & sales', value: String(t.trades), sub: 'pm-AMM swaps by users', icon: <IconCoins size={16} /> },
-    { label: 'Money in picks', value: musdc(t.volume), sub: `≈ ${musdc(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
+    { label: 'Picked (test mUSDC)', value: musdc(t.volume), sub: `≈ ${musdc(t.feesEst)} fees (2%)`, icon: <IconCoins size={16} /> },
     { label: 'Paid to winners', value: musdc(t.paidOut), sub: `${t.claims} claims`, icon: <IconTrophy size={16} /> },
   ] : [];
 

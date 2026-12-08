@@ -38,7 +38,7 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
       <Link href="/battles/tw-2">Ludwig vs Gotaga</Link>.
       <br /><br />
       Picks close when 90% of the battle has passed. An over/under whose peak passes the line is decided at once and
-      picks on it stop; exactly on the line counts as Under. After a result there is a 60-minute window before winners are
+      picks on it stop; exactly on the line counts as Under. After a result there is a 10-minute window before winners are
       paid (never before the on-chain market closes): if something looks wrong, use “Report this battle” or write to us.
       Ties, missing data and readings taken late go to review: we check the Twitch readings and set the result by hand. Each
       battle pays one side — there are no refunds or cancellations. Mistakes can happen; a result may be corrected before

@@ -227,7 +227,7 @@ export function TrustPanel({ m, now }: { m: Market; now: number | null }) {
           {isPeak(m) && <><dt>Peak</dt><dd>The highest single reading counts, up to 2 min after the end</dd></>}
           {m.threshold !== undefined && <><dt>The line</dt><dd>Exactly on the line counts as Under.{isPeak(m) ? ' A peak above it decides Over at once and picks close.' : ''}</dd></>}
           <dt>Tie / missing data</dt><dd>Goes to review — we check the Twitch readings and post the result</dd><dt>Last 10%</dt><dd>No new picks (the on-chain market closes at 90%)</dd>
-          <dt>Dispute window</dt><dd>60 min after the result, then winners are paid (never before the on-chain market closes)</dd>
+          <dt>Dispute window</dt><dd>10 min after the result, then winners are paid (never before the on-chain market closes)</dd>
           <dt>Creators</dt><dd>Not affiliated — real public Twitch numbers</dd>
         </dl>
       )}

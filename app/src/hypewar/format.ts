@@ -85,3 +85,14 @@ export function scoreOf(m: Market, side: Side): number | null {
   if (!pts.length) return null;
   return isPeak(m) ? Math.max(...pts.map(val)) : val(pts[pts.length - 1]);
 }
+
+export const MAX_STAKE = 10_000;
+/** Stake input: digits and one decimal point, at most 2 decimals, capped at MAX_STAKE. A comma is a decimal point: phone
+ *  keypads in Portuguese, French, German… type "2,5", which must not become 25. */
+export function cleanStake(raw: string): string {
+  let v = raw.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const dot = v.indexOf('.');
+  if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+  if (Number(v) > MAX_STAKE) v = String(MAX_STAKE);
+  return v;
+}

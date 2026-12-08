@@ -168,11 +168,12 @@ export async function fetchRemovedBattles(): Promise<Market[]> {
   const side = (name: string): ApiSide => ({ login: '', id: '', displayName: name, image: '' });
   const list = rows.map((x) => ({
     ...toMarket({
-      ...x, title: 'Removed battle', kind: x.two_sided ? 'live_battle' : 'over_under', rule: x.two_sided ? null : { threshold: 0 },
+      ...x, title: 'Removed battle', kind: x.two_sided ? 'live_battle' : 'over_under', rule: null,
       side_a: side(x.two_sided ? 'Side A' : 'Removed battle'), side_b: x.two_sided ? side('Side B') : null,
       dispute_until: null, end_memo_sig: null, override_reason: null,
     }),
     question: 'This battle was taken off the site. Your ticket still counts and can be claimed once it settles.',
+    removed: true,
   }));
   cache = [...cache.filter((m) => !list.some((x) => x.id === m.id)), ...list];
   return list;
@@ -190,14 +191,16 @@ async function fetchRealBattle(id: string): Promise<{ m: Market; complete: boole
   return { m, complete: Boolean(f[m.id]) && Boolean(b.resolve_sig) };
 }
 
-/** Real battles list, refreshed every `ms` while the tab is visible (null = until one read works). Empty (not an error) if the API is down. */
-export function useRealBattles(ms: number | null = 30_000): Market[] & { loaded?: boolean } {
-  const [list, setList] = useState<Market[] & { loaded?: boolean }>([]);
+/** Real battles list, refreshed every `ms` while the tab is visible (null = until one read works). A failed read keeps the
+ *  last list on screen and sets `failed` (until the next read works): with nothing loaded yet, the page says the server
+ *  can't be reached instead of "no battles". */
+export function useRealBattles(ms: number | null = 30_000): Market[] & { loaded?: boolean; failed?: boolean } {
+  const [list, setList] = useState<Market[] & { loaded?: boolean; failed?: boolean }>([]);
   useEffect(() => {
     let alive = true;
     const stop = startPoll((stopPoll) => {
-      fetchRealBattles().then((l) => { if (!alive) return; setList(Object.assign(l, { loaded: true })); if (ms === null) stopPoll(); })
-        .catch(() => alive && setList((p) => Object.assign([...p], { loaded: true })));
+      fetchRealBattles().then((l) => { if (!alive) return; setList(Object.assign(l, { loaded: true, failed: false })); if (ms === null) stopPoll(); })
+        .catch(() => alive && setList((p) => Object.assign([...p], { loaded: true, failed: true })));
     }, ms ?? RETRY_MS);
     return () => { alive = false; stop(); };
   }, [ms]);

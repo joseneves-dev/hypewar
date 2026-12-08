@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { BattleDetail } from '../../../../src/screens/hypewar/BattleDetail';
-import { getBattleSummary } from '../../../../src/hypewar/battleSummary';
+import { getBattleSummary, previewLine } from '../../../../src/hypewar/battleSummary';
 
 /** Real Twitch battles are "tw-<number>". */
 const isRealId = (id: string) => /^tw-\d+$/.test(id);
@@ -12,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const s = await getBattleSummary(id);
   const title = s ? s.title : 'Live Twitch battle';
   const description = s
-    ? `${s.question} Pick a side.`
+    ? previewLine(s)
     : 'A real Twitch streamer battle on Hypewar.';
   return {
     title,
