@@ -17,7 +17,8 @@ interface BattleSummary {
 export async function getBattleSummary(id: string): Promise<BattleSummary | null> {
   const n = id.replace(/^tw-/, '');
   try {
-    const r = await fetch(`${API}/battles`, { next: { revalidate: 60 }, headers: serverHeaders() });
+    // X's crawler gives up after a few seconds: a slow API means the plain preview, not a hung request.
+    const r = await fetch(`${API}/battles`, { next: { revalidate: 60 }, headers: serverHeaders(), signal: AbortSignal.timeout(5_000) });
     if (!r.ok) return null;
     const b = ((await r.json()) as ListBattle[]).find((x) => x.id === n);
     if (!b) return null;

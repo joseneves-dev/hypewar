@@ -67,6 +67,8 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         </div>
       </div>
     ),
-    size,
+    // ImageResponse defaults to "immutable, 1 year": a preview would show LIVE NOW long after the battle settled.
+    // A minute instead; the plain image (the API didn't answer) isn't kept at all.
+    { ...size, headers: { 'cache-control': s ? 'public, max-age=60, s-maxage=60, stale-while-revalidate=300' : 'no-store' } },
   );
 }

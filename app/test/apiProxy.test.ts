@@ -33,7 +33,8 @@ test('a read goes to the API with the secret and the visitor address; the answer
     parts('prices'), { target: 'https://api.example', secret: SECRET, fetch: api.f });
   assert.equal(r.status, 200);
   assert.equal(await r.text(), '{"a":1}');
-  assert.equal(r.headers.get('cache-control'), 'max-age=20');
+  // the same for every visitor: Vercel's CDN may keep it a few seconds
+  assert.equal(r.headers.get('cache-control'), 'public, max-age=0, s-maxage=10, stale-while-revalidate=30');
   assert.equal(r.headers.get('set-cookie'), null);
   assert.equal(api.seen[0].url, 'https://api.example/prices?addrs=a,b');
   const h = api.seen[0].init.headers as Record<string, string>;
@@ -80,3 +81,20 @@ test('visitor address: Vercel x-real-ip first, else the first x-forwarded-for ho
   assert.equal(visitorIp(new Headers({ 'x-forwarded-for': '2.2.2.2, 10.0.0.1' })), '2.2.2.2');
   assert.equal(visitorIp(new Headers()), '');
 });
+
+test('cache: successful reads only — proof files longer, errors and the test-money request never', async () => {
+  const { cacheFor } = await import('../src/hypewar/apiProxy');
+  assert.match(cacheFor('GET', 'battles', 200) ?? '', /s-maxage=10/);
+  assert.match(cacheFor('HEAD', 'stats', 200) ?? '', /s-maxage=10/);
+  assert.match(cacheFor('GET', 'evidence/2/1796420710591.json', 200) ?? '', /s-maxage=300/);
+  assert.equal(cacheFor('GET', 'battles', 429), null); // one visitor's rate limit must not be served to everyone
+  assert.equal(cacheFor('GET', 'battles/999', 404), null);
+  assert.equal(cacheFor('GET', 'battles', 502), null);
+  assert.equal(cacheFor('POST', 'faucet', 200), null);
+  // an error from the API carries no cache header through the forwarder
+  const api = fakeApi(() => new Response('{"error":"x"}', { status: 503 }));
+  const r = await forward(call('stats'), ['stats'], { fetch: api.f, secret: SECRET });
+  assert.equal(r.status, 503);
+  assert.equal(r.headers.get('cache-control'), null);
+});
+

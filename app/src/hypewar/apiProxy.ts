@@ -25,6 +25,19 @@ export const visitorIp = (h: Headers) => h.get('x-real-ip') || h.get('x-forwarde
 const MAX_BODY = 4 * 1024;
 const PASS_BACK = ['content-type', 'cache-control', 'retry-after', 'etag', 'last-modified'];
 
+/**
+ * Every read forwarded here is the same for every visitor, so Vercel's CDN may keep a successful answer briefly: 100
+ * visitors polling then cost a handful of function calls a minute, not thousands (free-plan limits, and a script
+ * looping on a read is answered from the cache). Proof files change rarely (a day's readings file grows by a line a
+ * minute). Never for errors (a 429 is one visitor's) or the test-money request.
+ */
+export function cacheFor(method: string, path: string, status: number): string | null {
+  if ((method !== 'GET' && method !== 'HEAD') || status !== 200) return null;
+  return path.startsWith('evidence/')
+    ? 'public, max-age=60, s-maxage=300, stale-while-revalidate=600'
+    : 'public, max-age=0, s-maxage=10, stale-while-revalidate=30';
+}
+
 export async function forward(
   req: Request,
   parts: string[],
@@ -43,10 +56,15 @@ export async function forward(
     headers['content-type'] = 'application/json';
   }
   const url = `${opts.target ?? API_TARGET}/${parts.map(encodeURIComponent).join('/')}${new URL(req.url).search}`;
-  const r = await (opts.fetch ?? fetch)(url, { method: req.method, headers, body, cache: 'no-store', signal: AbortSignal.timeout(55_000) })
+  // Reads answer in well under a second; a hung API must not keep a visitor (and a function) waiting the full minute.
+  // The test-money request can take ~40 s (a Solana transfer), so it keeps the long wait.
+  const wait = req.method === 'POST' ? 55_000 : 20_000;
+  const r = await (opts.fetch ?? fetch)(url, { method: req.method, headers, body, cache: 'no-store', signal: AbortSignal.timeout(wait) })
     .catch(() => null);
   if (!r) return Response.json({ error: 'the server didn’t answer — try again in a moment' }, { status: 502 });
   const out = new Headers();
   for (const h of PASS_BACK) { const v = r.headers.get(h); if (v) out.set(h, v); }
+  const cache = cacheFor(req.method, path, r.status);
+  if (cache) out.set('cache-control', cache);
   return new Response(req.method === 'HEAD' ? null : r.body, { status: r.status, headers: out });
 }
