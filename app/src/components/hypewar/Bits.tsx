@@ -229,10 +229,12 @@ export function Countdown({ m, now }: { m: Market; now: number | null }) {
   const locked = m.status === 'live' && now !== null && !isBettingOpen(m, now);
   const left = now === null ? '—' : timeLeft(target, now);
   const urgent = now !== null && m.status === 'live' && !locked && target - now < 15 * 60_000;
+  // Say which clock this is: a bare "1d 21h" read as the battle's end, which the battle page shows.
+  const ends = m.status === 'live' && now !== null ? `Battle ends in ${timeLeft(m.endTs, now)}` : undefined;
   return (
-    <span className={`ax-num hw-countdown${urgent ? ' hw-countdown--urgent' : ''}`}>
+    <span className={`ax-num hw-countdown${urgent ? ' hw-countdown--urgent' : ''}`} title={ends}>
       <IconClock size={13} />
-      {m.status === 'upcoming' ? `Starts in ${left}` : locked ? 'Picks closed' : m.status === 'live' ? left : 'Closed'}
+      {m.status === 'upcoming' ? `Starts in ${left}` : locked ? 'Picks closed' : m.status === 'live' ? `Picks close in ${left}` : 'Closed'}
     </span>
   );
 }
@@ -250,7 +252,7 @@ export function BigCountdown({ m, now }: { m: Market; now: number | null }) {
         ? [[String(d), 'days'], [String(Math.floor((s % 86400) / 3600)).padStart(2, '0'), 'hrs'], [String(Math.floor((s % 3600) / 60)).padStart(2, '0'), 'min']]
         : [[String(Math.floor(s / 3600)).padStart(2, '0'), 'hrs'], [String(Math.floor((s % 3600) / 60)).padStart(2, '0'), 'min'], [String(s % 60).padStart(2, '0'), 'sec']];
   const urgent = s !== null && m.status === 'live' && !locked && s < 15 * 60;
-  const label = m.status === 'upcoming' ? 'Starts in' : locked ? 'Picks closed · ends in' : m.status === 'live' ? 'Closes in' : 'Closed';
+  const label = m.status === 'upcoming' ? 'Starts in' : locked ? 'Picks closed · ends in' : m.status === 'live' ? 'Picks close in' : 'Closed';
   return (
     <div className={`hw-bigclock${urgent ? ' hw-bigclock--urgent' : ''}`} role="timer" aria-label={`${label} ${s === null ? '' : timeLeft(target, now ?? 0)}`}>
       <span className="hw-bigclock__label" aria-hidden="true">{label}</span>
