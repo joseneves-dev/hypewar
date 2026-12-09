@@ -112,7 +112,7 @@ test('cache bypass: extra query parameters are redirected to the clean URL, neve
   assert.equal(forwardedQuery('twitch/live', '?language=en&first=5&cb=9'), '?first=5&language=en');
   assert.equal(forwardedQuery('battles', '?x=1'), '');
   const api = fakeApi(() => Response.json([]));
-  for (const [path, to] of [['battles?x=123', '/api/hw/battles'], ['prices?addrs=a,b&r=7', '/api/hw/prices?addrs=a,b'], ['prices?addrs=a%2Cb', '/api/hw/prices?addrs=a,b']]) {
+  for (const [path, to] of [['battles?x=123', '/api/hw/battles'], ['prices?addrs=a,b&r=7', '/api/hw/prices?addrs=a,b'], ['prices?addrs=a%2Cb&r=7', '/api/hw/prices?addrs=a,b']]) {
     const r = await forward(call(path), parts(path), { fetch: api.f, secret: SECRET });
     assert.equal(r.status, 308, path);
     assert.equal(r.headers.get('location'), to, path);
@@ -120,4 +120,9 @@ test('cache bypass: extra query parameters are redirected to the clean URL, neve
   assert.equal(api.seen.length, 0);
   await forward(call('prices?addrs=a,b'), parts('prices'), { fetch: api.f, secret: SECRET });
   assert.equal(api.seen.length, 1); // the clean URL goes through
+  // Commas that arrive encoded are the same clean URL: forwarded, not redirected (a redirect there loops forever).
+  const enc = await forward(call('prices?addrs=a%2Cb'), parts('prices'), { fetch: api.f, secret: SECRET });
+  assert.equal(enc.status, 200);
+  assert.equal(api.seen.length, 2);
+  assert.ok(api.seen[1].url.endsWith('/prices?addrs=a,b'), api.seen[1].url);
 });
