@@ -1,7 +1,7 @@
 'use client';
 /* Hypewar — battle page as an arena: scoreboard hero, bet slip, race chart, hype meter, trust panel, crowd feed. */
 import '../../styles/hypewar-screens.css';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Scoreboard } from '../../components/hypewar/Scoreboard';
 import { BetSlip } from '../../components/hypewar/BetSlip';
@@ -17,13 +17,21 @@ import { mailto } from '../../hypewar/contact';
 import { battleUrl } from '../../hypewar/share';
 import type { Market, Side, Trade } from '../../hypewar/types';
 
-export function BattleDetail({ id }: { id: string }) {
+/** fallback: shown above the loading line until the live battle arrives (server-rendered heading).
+ *  about: server-rendered text under the arena ("About this battle"), there with or without JavaScript. */
+export function BattleDetail({ id, fallback, about }: { id: string; fallback?: ReactNode; about?: ReactNode }) {
   const isReal = id.startsWith('tw-');
   const real = useRealBattle(isReal ? id : '', 15_000);
   const m = isReal ? real.market ?? undefined : undefined;
   const now = useNow();
   if (isReal && real.loading && !m) {
-    return <p style={{ padding: 24, color: 'var(--ax-text-muted)' }}>{real.unreachable ? 'Can’t reach Hypewar right now. Trying again…' : 'Loading live battle…'}</p>;
+    return (
+      <>
+        {fallback}
+        <p style={{ padding: 24, color: 'var(--ax-text-muted)' }}>{real.unreachable ? 'Can’t reach Hypewar right now. Trying again…' : 'Loading live battle…'}</p>
+        {about}
+      </>
+    );
   }
   if (!m) {
     return (
@@ -33,10 +41,10 @@ export function BattleDetail({ id }: { id: string }) {
       </>
     );
   }
-  return <Arena m={m} now={now} />;
+  return <Arena m={m} now={now} about={about} />;
 }
 
-function Arena({ m: demo, now }: { m: Market; now: number | null }) {
+function Arena({ m: demo, now, about }: { m: Market; now: number | null; about?: ReactNode }) {
   // Real devnet market (if this battle was seeded): live price replaces the demo price.
   // The price only moves while trading is open: 10 s while live, 60 s before/after (to catch the resolve),
   // and one read once settled (the status change re-reads it).
@@ -89,6 +97,7 @@ function Arena({ m: demo, now }: { m: Market; now: number | null }) {
           <a className="hw-link" href={mailto(`Report: ${m.title} (${m.id})`, `Battle: ${battleUrl(m.id)}\n\nWhat’s wrong:\n`)}>Report this battle</a>
         </p>
       )}
+      {about}
     </div>
   );
 }
