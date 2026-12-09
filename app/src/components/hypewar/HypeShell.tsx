@@ -10,7 +10,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { WalletBar } from './WalletBar';
 import { BetaBanner } from './BetaBanner';
-import { IconCoins, IconFlame, IconPlus, IconShield, IconWallet } from '../../hypewar/icons';
+import { IconCoins, IconFlame, IconWallet } from '../../hypewar/icons';
 
 type NavItem = { href: string; label: string; icon: ReactNode; match: (path: string, filter: string | null) => boolean };
 
@@ -25,7 +25,6 @@ const NAV: NavItem[] = [
   { href: '/', label: 'Battles', icon: <IconFlame size={18} />, match: (p, f) => p === '/' && f !== 'live' || p.startsWith('/battles') },
   { href: '/?filter=live#arena', label: 'Live', icon: <LiveDotIcon />, match: (p, f) => p === '/' && f === 'live' },
   { href: '/portfolio', label: 'My picks', icon: <IconWallet size={18} />, match: (p) => p.startsWith('/portfolio') },
-  { href: '/verify', label: 'For creators', icon: <IconShield size={18} />, match: (p) => p.startsWith('/verify') },
   { href: '/stats', label: 'Stats', icon: <IconCoins size={18} />, match: (p) => p.startsWith('/stats') }, // in the mobile tabs too
 ];
 
@@ -42,7 +41,7 @@ function Logo() {
 function NavLinks({ variant }: { variant: 'top' | 'tabs' }) {
   const path = usePathname() || '/';
   const filter = useSearchParams()?.get('filter') ?? null;
-  const items = variant === 'tabs' ? [...NAV.slice(0, 3), NAV[4], { ...NAV[3], label: 'Creators' }] : NAV;
+  const items = NAV;
   return (
     <>
       {items.map((n) => {
@@ -72,10 +71,6 @@ export function HypeShell({ children }: { children: ReactNode }) {
             <Suspense fallback={null}><NavLinks variant="top" /></Suspense>
           </nav>
           <span className="hw-nav__spacer" />
-          <Link href="/create" className="ax-btn ax-btn--secondary ax-btn--sm hw-nav__start">
-            <IconPlus className="ax-btn__icon" />
-            <span className="ax-btn__label">Start a battle</span>
-          </Link>
           <WalletBar />
         </div>
       </header>
@@ -85,7 +80,6 @@ export function HypeShell({ children }: { children: ReactNode }) {
       <footer className="hw-foot">
         <span>© 2026 Hypewar · Solana devnet · test tokens only</span>
         <span className="hw-foot__links">
-          <Link href="/verify">For creators</Link>
           <Link href="/stats">Stats</Link>
           <Link href="/terms">Terms</Link>
           <Link href="/contact">Contact</Link>

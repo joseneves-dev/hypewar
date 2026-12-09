@@ -6,6 +6,7 @@
  */
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { Bricolage_Grotesque, Inter, JetBrains_Mono, Unbounded } from 'next/font/google';
 import { SolanaProviders } from '../src/components/hypewar/SolanaProviders';
 import '../src/styles/app.css';
 import '../src/styles/hypewar.css';
@@ -15,6 +16,13 @@ const CLEAR_OLD_SETTINGS =
   "try{Object.keys(localStorage).forEach(function(k){if(k.indexOf('ax:')===0)localStorage.removeItem(k)});" +
   // Beta strip dismissed before (BetaBanner.tsx): hide it before the first paint, no flash.
   "if(localStorage.getItem('hw:beta-v1'))document.documentElement.setAttribute('data-hw-beta-off','')}catch(e){}";
+
+// Fonts are downloaded at build time and served from this site: no render-blocking stylesheet from Google, and visitors'
+// addresses never reach Google. Each sets a CSS variable that the font tokens use (styles/tokens/_recipes.css, hypewar.css).
+const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--hw-font-inter' });
+const bricolage = Bricolage_Grotesque({ subsets: ['latin'], display: 'swap', axes: ['opsz'], variable: '--hw-font-bricolage' });
+const unbounded = Unbounded({ subsets: ['latin'], display: 'swap', variable: '--hw-font-unbounded' });
+const mono = JetBrains_Mono({ subsets: ['latin'], display: 'swap', variable: '--hw-font-jetbrains' });
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.hypewar.fun'),
@@ -41,16 +49,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" dir="ltr" data-ax-theme="dark" data-ax-accent="hype" suppressHydrationWarning>
+    <html lang="en" dir="ltr" className={`${inter.variable} ${bricolage.variable} ${unbounded.variable} ${mono.variable}`} data-ax-theme="dark" data-ax-accent="hype" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: CLEAR_OLD_SETTINGS }} />
-        {/* Google Fonts — Inter (sans) · Bricolage Grotesque (display) · Unbounded (hype/wordmark) · JetBrains Mono (mono) */}
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700;12..96,800&family=Unbounded:wght@600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap"
-          rel="stylesheet"
-        />
       </head>
       <body>
         <SolanaProviders>{children}</SolanaProviders>

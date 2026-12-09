@@ -22,6 +22,20 @@ export function allowed(method: string, path: string): boolean {
 /** The visitor's address as Vercel reports it (Vercel overwrites any x-forwarded-for the visitor sends). */
 export const visitorIp = (h: Headers) => h.get('x-real-ip') || h.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
 
+/** Query parameters the API reads, per path. The CDN keys its cache on the full URL, so a random `?x=…` would make every
+ *  request a miss that reaches the API (see cacheFor): a request with anything else is redirected to the clean URL. */
+const QUERY: Record<string, string[]> = { prices: ['addrs'], 'twitch/live': ['first', 'language'] };
+
+/** The query string forwarded for `path`: only the parameters the API reads, first value each, in a fixed order. */
+export function forwardedQuery(path: string, search: string): string {
+  const keep = QUERY[path];
+  if (!keep) return '';
+  const params = new URLSearchParams(search);
+  // Commas stay as they are: the pages send ?addrs=a,b,c, and the clean URL must be the one they already use.
+  const q = keep.flatMap((k) => { const v = params.get(k); return v === null ? [] : [`${k}=${encodeURIComponent(v).replace(/%2C/gi, ',')}`]; }).join('&');
+  return q ? `?${q}` : '';
+}
+
 const MAX_BODY = 4 * 1024;
 const PASS_BACK = ['content-type', 'cache-control', 'retry-after', 'etag', 'last-modified'];
 
@@ -55,7 +69,13 @@ export async function forward(
     if (body.length > MAX_BODY) return Response.json({ error: 'request too large' }, { status: 413 });
     headers['content-type'] = 'application/json';
   }
-  const url = `${opts.target ?? API_TARGET}/${parts.map(encodeURIComponent).join('/')}${new URL(req.url).search}`;
+  const incoming = new URL(req.url);
+  const query = forwardedQuery(path, incoming.search);
+  if (incoming.search !== query) {
+    // Not the clean URL (extra or repeated parameters): send the visitor there instead of past the cache to the API.
+    return new Response(null, { status: 308, headers: { location: `${incoming.pathname}${query}`, 'cache-control': 'public, max-age=3600' } });
+  }
+  const url = `${opts.target ?? API_TARGET}/${parts.map(encodeURIComponent).join('/')}${query}`;
   // Reads answer in well under a second; a hung API must not keep a visitor (and a function) waiting the full minute.
   // The test-money request can take ~40 s (a Solana transfer), so it keeps the long wait.
   const wait = req.method === 'POST' ? 55_000 : 20_000;

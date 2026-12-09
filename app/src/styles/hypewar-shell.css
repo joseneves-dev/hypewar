@@ -20,7 +20,7 @@
 }
 .hw-nav__logo { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; flex: none; }
 .hw-nav__word {
-  font-family: 'Unbounded', var(--ax-font-display); font-weight: 800; font-size: 17px; letter-spacing: .06em;
+  font-family: var(--hw-font-hype); font-weight: 800; font-size: 17px; letter-spacing: .06em;
   background: linear-gradient(90deg, #A78BFA, #FF3D8E 55%, #FBBF24);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
@@ -65,7 +65,7 @@
   .hw-main > * { --ax-page-pad: var(--ax-space-4); padding-block: var(--ax-space-4); }
   .hw-foot { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .hw-tabs {
-    display: grid; grid-template-columns: repeat(5, 1fr);
+    display: grid; grid-template-columns: repeat(4, 1fr);
     position: fixed; inset-inline: 0; bottom: 0; z-index: 50;
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     background: color-mix(in oklab, var(--ax-canvas) 84%, transparent);

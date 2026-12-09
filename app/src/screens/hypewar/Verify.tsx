@@ -35,11 +35,11 @@ export function Verify() {
   return (
     <div className="hx-page">
       <header className="hx-pagehead">
-        <span className="hx-pagehead__eyebrow"><IconShield size={14} /> Creator verification</span>
+        <span className="hx-pagehead__eyebrow"><IconShield size={14} /> Creator verification · preview, not live yet</span>
         <h1 className="hx-pagehead__title">Get verified, get paid</h1>
-        <p className="hx-pagehead__sub">Prove the channel is yours in about a minute. Verified creators launch battles and earn half of every trading fee on them.</p>
+        <p className="hx-pagehead__sub">Planned: prove the channel is yours in about a minute, then launch battles and earn half of their trading fees.</p>
       <div className="ax-alert ax-alert--info" role="note" style={{ margin: 0 }}>
-        <b>Preview.</b> This is the creator opt-in flow (code in your bio, checked through the official Twitch API). It is simulated in this build — nothing is checked or written on-chain yet.
+        <b>Preview.</b> This is the creator opt-in flow (code in your bio, checked through the official Twitch API). It is simulated in this build: the wallet shown is a placeholder, nothing is checked or written on-chain, and no fees are paid yet.
       </div>
 
       </header>
