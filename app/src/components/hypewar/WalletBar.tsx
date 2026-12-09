@@ -48,12 +48,18 @@ export function WalletBar() {
   const [keyShown, setKeyShown] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    // Escape closes it and puts focus back on the wallet button (keyboard users aren't left on a removed element).
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); toggle.current?.focus(); } };
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('keydown', esc);
+    // Opening moves focus into the panel, to its first control.
+    ref.current?.querySelector<HTMLElement>('[role="dialog"] button, [role="dialog"] a')?.focus();
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [open]);
 
   const faucet = async () => {
@@ -89,7 +95,7 @@ export function WalletBar() {
   const addr = publicKey.toBase58();
   return (
     <div ref={ref} style={{ position: 'relative' }}>
-      <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog" style={{ whiteSpace: 'nowrap', gap: 8 }}>
+      <button ref={toggle} type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog" style={{ whiteSpace: 'nowrap', gap: 8 }}>
         {wallet?.adapter.icon && <img src={wallet.adapter.icon} alt="" width={16} height={16} />}
         <span className="ax-num" style={{ fontFamily: 'var(--ax-font-mono)' }}>{balance === null ? '…' : balance.toLocaleString('en-US', { maximumFractionDigits: 2 })} mUSDC</span>
         <span style={{ opacity: 0.6 }}>{addr.slice(0, 4)}…{addr.slice(-4)}</span>

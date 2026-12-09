@@ -110,7 +110,10 @@ export function Battles() {
     { id: 'upcoming', label: 'Upcoming', count: base.filter((m) => m.status === 'upcoming').length },
     { id: 'settled', label: 'Finished', count: base.filter(isFinished).length },
   ];
-  const kinds: [Kind, string][] = [['all', 'All types'], ['battle', 'Head-to-head'], ['line', 'Over / under'], ...(ALL.some((m) => m.kind === 'go_live') ? [['golive', 'Go-live'] as [Kind, string]] : []), ...(ALL.some((m) => m.kind === 'group_leg') ? [['group', 'Top peak'] as [Kind, string]] : [])];
+  const hasGoLive = ALL.some((m) => m.kind === 'go_live');
+  const hasGroup = ALL.some((m) => m.kind === 'group_leg');
+  const kinds = useMemo<[Kind, string][]>(() => [['all', 'All types'], ['battle', 'Head-to-head'], ['line', 'Over / under'],
+    ...(hasGoLive ? [['golive', 'Go-live'] as [Kind, string]] : []), ...(hasGroup ? [['group', 'Top peak'] as [Kind, string]] : [])], [hasGoLive, hasGroup]);
   useEffect(() => { if (kind !== 'all' && !kinds.some(([k]) => k === kind)) setKind('all'); }, [kind, kinds]);
   const durs: [Dur, string][] = [['any', 'Any length'], ['day', '1 day'], ['week', '1 week'], ['month', '1 month']];
   const sorts: [Sort, string][] = [['ending', 'Ending soon'], ['pot', 'Biggest pot'], ['newest', 'Newest']];

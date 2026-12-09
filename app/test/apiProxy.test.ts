@@ -30,7 +30,7 @@ test('forwards only what the pages need', () => {
 test('a read goes to the API with the secret and the visitor address; the answer comes back as is', async () => {
   const api = fakeApi(() => new Response('{"a":1}', { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'max-age=20', 'set-cookie': 'x=1' } }));
   const r = await forward(call('prices?addrs=a,b', { headers: { 'x-real-ip': '203.0.113.7', 'x-hw-proxy': 'visitor-made-this-up' } }),
-    parts('prices'), { target: 'https://api.example', secret: SECRET, fetch: api.f });
+    parts('prices'), { target: 'https://api.example', secret: SECRET, fetch: api.f, trustProxy: true });
   assert.equal(r.status, 200);
   assert.equal(await r.text(), '{"a":1}');
   // the same for every visitor: Vercel's CDN may keep it a few seconds
@@ -77,9 +77,16 @@ test('no secret configured (local dev): forwards without one', async () => {
 });
 
 test('visitor address: Vercel x-real-ip first, else the first x-forwarded-for hop', () => {
-  assert.equal(visitorIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' })), '1.1.1.1');
-  assert.equal(visitorIp(new Headers({ 'x-forwarded-for': '2.2.2.2, 10.0.0.1' })), '2.2.2.2');
-  assert.equal(visitorIp(new Headers()), '');
+  assert.equal(visitorIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' }), true), '1.1.1.1');
+  assert.equal(visitorIp(new Headers({ 'x-forwarded-for': '2.2.2.2, 10.0.0.1' }), true), '2.2.2.2');
+  assert.equal(visitorIp(new Headers(), true), '');
+});
+
+test('visitor address: without a trusted proxy (not on Vercel, no TRUST_PROXY=1) the headers are ignored', async () => {
+  assert.equal(visitorIp(new Headers({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' }), false), '');
+  const api = fakeApi(() => Response.json([]));
+  await forward(call('battles', { headers: { 'x-real-ip': '6.6.6.6' } }), ['battles'], { fetch: api.f, secret: SECRET, trustProxy: false });
+  assert.equal((api.seen[0].init.headers as Record<string, string>)['x-hw-client-ip'], '');
 });
 
 test('cache: successful reads only — proof files longer, errors and the test-money request never', async () => {

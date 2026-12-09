@@ -262,7 +262,15 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
         </div>
       ) : (
         <form className="hx-slip__form" onSubmit={submit}>
-          <div className="hx-pick" role="radiogroup" aria-label="Pick a side">
+          <div className="hx-pick" role="radiogroup" aria-label="Pick a side" onKeyDown={(e) => {
+            // Radio keys: arrows move the pick (and focus) between the two sides; Tab leaves the group.
+            const to: Side | null = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 'a' : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 'b' : null;
+            if (!to || !open) return;
+            e.preventDefault();
+            picked.current = true;
+            setSide(to);
+            e.currentTarget.querySelector<HTMLButtonElement>(`[data-side="${to}"]`)?.focus();
+          }}>
             {(['a', 'b'] as Side[]).map((s) => {
               const p = priceOf(m, s);
               const on = side === s;
@@ -273,6 +281,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  tabIndex={on ? 0 : -1}
+                  data-side={s}
                   disabled={!open}
                   className={`hx-pick__btn${on ? ' is-on' : ''}`}
                   style={{ '--pc': sideColor(m, s) } as CSSProperties}

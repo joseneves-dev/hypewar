@@ -19,8 +19,14 @@ export function allowed(method: string, path: string): boolean {
   return method === 'POST' && path === 'faucet';
 }
 
-/** The visitor's address as Vercel reports it (Vercel overwrites any x-forwarded-for the visitor sends). */
-export const visitorIp = (h: Headers) => h.get('x-real-ip') || h.get('x-forwarded-for')?.split(',')[0]?.trim() || '';
+/** Whether a proxy in front of this server sets the address headers: on Vercel (VERCEL=1, which overwrites any
+ *  x-real-ip / x-forwarded-for the visitor sends) or when TRUST_PROXY=1 says so. Anywhere else (Docker, a bare
+ *  `next start`) a visitor could write them and pick their own address for the API's per-address limits. */
+export const proxyTrusted = () => Boolean(process.env.VERCEL) || process.env.TRUST_PROXY === '1';
+
+/** The visitor's address as the trusted proxy reports it; '' when there is none (the API then uses this server's). */
+export const visitorIp = (h: Headers, trusted = proxyTrusted()) =>
+  trusted ? h.get('x-real-ip') || h.get('x-forwarded-for')?.split(',')[0]?.trim() || '' : '';
 
 /** Query parameters the API reads, per path. The CDN keys its cache on the full URL, so a random `?x=…` would make every
  *  request a miss that reaches the API (see cacheFor): a request with anything else is redirected to the clean URL. */
@@ -55,11 +61,11 @@ export function cacheFor(method: string, path: string, status: number): string |
 export async function forward(
   req: Request,
   parts: string[],
-  opts: { target?: string; secret?: string; fetch?: typeof fetch } = {},
+  opts: { target?: string; secret?: string; fetch?: typeof fetch; trustProxy?: boolean } = {},
 ): Promise<Response> {
   const path = parts.join('/');
   if (!allowed(req.method, path)) return Response.json({ error: 'not found' }, { status: 404 });
-  const headers: Record<string, string> = { 'x-hw-client-ip': visitorIp(req.headers) };
+  const headers: Record<string, string> = { 'x-hw-client-ip': visitorIp(req.headers, opts.trustProxy) };
   const secret = opts.secret ?? process.env.API_PROXY_SECRET;
   if (secret) headers['x-hw-proxy'] = secret;
   let body: string | undefined;
