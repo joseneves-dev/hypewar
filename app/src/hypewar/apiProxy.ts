@@ -77,7 +77,10 @@ export async function forward(
   }
   const incoming = new URL(req.url);
   const query = forwardedQuery(path, incoming.search);
-  if (incoming.search !== query) {
+  // A comma may reach us encoded (%2C) however the page sent it — the platform can normalise the URL. Redirecting
+  // that to the comma form looped forever (the browser asks again, arrives as %2C again), so every multi-market
+  // /prices call failed and the home page showed every card at 50/50 (tw-29). Treat both spellings as the clean URL.
+  if (incoming.search.replace(/%2C/gi, ',') !== query) {
     // Not the clean URL (extra or repeated parameters): send the visitor there instead of past the cache to the API.
     return new Response(null, { status: 308, headers: { location: `${incoming.pathname}${query}`, 'cache-control': 'public, max-age=3600' } });
   }
