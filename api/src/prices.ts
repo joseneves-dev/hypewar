@@ -37,6 +37,12 @@ function yesPrice(a: Account): number | null {
 /** Drop a market's cached price (after the house traded on it), so the next request reads the new one. */
 export function forgetPrice(addr: string): void { cache.delete(addr); }
 
+/** A Market account's fields, or null when the account is missing or isn't a pm-AMM Market. */
+function decodeMarket(data: Buffer | undefined): Account | null {
+  if (!data) return null;
+  try { return client.program.coder.accounts.decode("market", data) as Account; } catch { return null; }
+}
+
 /** The chain read in progress: requests arriving while it runs wait for it instead of each reading the same accounts
  *  (they share the rate-limited public RPC with the worker's memos and resolves). */
 let refreshing: Promise<void> | null = null;
@@ -59,8 +65,15 @@ async function refresh(stale: string[]): Promise<void> {
   for (let i = 0; i < stale.length; i += 100) {
     const chunk = stale.slice(i, i + 100);
     try {
-      const accs = (await client.program.account.market.fetchMultiple(chunk.map((x) => new PublicKey(x)))) as (Account | null)[];
-      chunk.forEach((addr, k) => { const a = accs[k]; cache.set(addr, { at: Date.now(), p: a ? yesPrice(a) : null, resolved: Boolean(a?.resolved) }); });
+      // Raw reads, decoded one by one: Anchor's fetchMultiple throws for the whole batch when a single account doesn't
+      // decode as a Market, which left every card in that batch at the 50/50 default on the home page.
+      const infos = await connection.getMultipleAccountsInfo(chunk.map((x) => new PublicKey(x)));
+      const bad = chunk.filter((_, k) => infos[k] && !decodeMarket(infos[k]!.data));
+      if (bad.length) console.warn(`[prices] ${bad.length} account(s) aren't pm-AMM markets: ${bad.slice(0, 3).join(", ")}`);
+      chunk.forEach((addr, k) => {
+        const a = decodeMarket(infos[k]?.data);
+        cache.set(addr, { at: Date.now(), p: a ? yesPrice(a) : null, resolved: Boolean(a?.resolved) });
+      });
     } catch (e) {
       console.warn(`[prices] batch read failed: ${(e as Error).message.slice(0, 120)}`); // keep the last cached values
     }
