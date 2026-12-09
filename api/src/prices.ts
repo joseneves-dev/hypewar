@@ -34,6 +34,9 @@ function yesPrice(a: Account): number | null {
   return Number.isFinite(p) ? Math.min(0.99, Math.max(0.01, p)) : null;
 }
 
+/** Drop a market's cached price (after the house traded on it), so the next request reads the new one. */
+export function forgetPrice(addr: string): void { cache.delete(addr); }
+
 /** The chain read in progress: requests arriving while it runs wait for it instead of each reading the same accounts
  *  (they share the rate-limited public RPC with the worker's memos and resolves). */
 let refreshing: Promise<void> | null = null;

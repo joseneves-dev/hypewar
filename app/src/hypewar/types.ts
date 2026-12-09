@@ -55,6 +55,8 @@ export interface Market {
   /** Picks closed early because the result looked decided (Hypewar's estimate ≥ 95%): the house's liquidity was taken
    *  out, so the pool price is meaningless — priceA then shows the live estimate; p = the estimate at closing time. */
   picksClosed?: { at: number; p: number };
+  /** The house traded its own pool to Hypewar's estimate (at = last time), so the price isn't just the opening odds. */
+  houseRepriced?: { at: number; p: number };
   liquidity: number; // USDC
   series: MetricPoint[];
   trades: Trade[];
