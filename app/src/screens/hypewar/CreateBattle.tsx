@@ -116,11 +116,11 @@ export function CreateBattle() {
   return (
     <div className="hx-page">
       <header className="hx-pagehead">
-        <span className="hx-pagehead__eyebrow"><IconBolt size={14} /> For verified creators</span>
+        <span className="hx-pagehead__eyebrow"><IconBolt size={14} /> For verified creators · preview, not live yet</span>
         <h1 className="hx-pagehead__title">Start a battle</h1>
-        <p className="hx-pagehead__sub">Call out a rival, give your chat something to root for, and earn half of every trading fee. Opens 10 minutes after launch.</p>
+        <p className="hx-pagehead__sub">Planned: call out a rival, give your chat something to root for, and earn half of every trading fee.</p>
       <div className="ax-alert ax-alert--info" role="note" style={{ margin: 0 }}>
-        <b>Preview.</b> Self-serve battle creation for verified creators is coming next. Today, real battles are created by the Hypewar team (pm-AMM market + live Twitch data); this page shows the creator flow without sending anything on-chain.
+        <b>Preview.</b> Self-serve battle creation for verified creators is coming next. Today, real battles are created by the Hypewar team (pm-AMM market + live Twitch data); this page shows the planned creator flow with example creators and sends nothing on-chain.
       </div>
 
       </header>

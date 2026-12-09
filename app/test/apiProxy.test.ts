@@ -98,3 +98,19 @@ test('cache: successful reads only — proof files longer, errors and the test-m
   assert.equal(r.headers.get('cache-control'), null);
 });
 
+
+test('cache bypass: extra query parameters are redirected to the clean URL, never sent to the API', async () => {
+  const { forwardedQuery } = await import('../src/hypewar/apiProxy');
+  assert.equal(forwardedQuery('prices', '?addrs=a,b&x=1'), '?addrs=a,b');
+  assert.equal(forwardedQuery('twitch/live', '?language=en&first=5&cb=9'), '?first=5&language=en');
+  assert.equal(forwardedQuery('battles', '?x=1'), '');
+  const api = fakeApi(() => Response.json([]));
+  for (const [path, to] of [['battles?x=123', '/api/hw/battles'], ['prices?addrs=a,b&r=7', '/api/hw/prices?addrs=a,b'], ['prices?addrs=a%2Cb', '/api/hw/prices?addrs=a,b']]) {
+    const r = await forward(call(path), parts(path), { fetch: api.f, secret: SECRET });
+    assert.equal(r.status, 308, path);
+    assert.equal(r.headers.get('location'), to, path);
+  }
+  assert.equal(api.seen.length, 0);
+  await forward(call('prices?addrs=a,b'), parts('prices'), { fetch: api.f, secret: SECRET });
+  assert.equal(api.seen.length, 1); // the clean URL goes through
+});

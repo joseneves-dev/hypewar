@@ -4,7 +4,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { ConnectionProvider, WalletProvider } from '@solana/wallet-adapter-react';
 import { WalletModalProvider } from '@solana/wallet-adapter-react-ui';
-import '@solana/wallet-adapter-react-ui/styles.css';
+import '../../styles/wallet-adapter.css'; // the package's styles minus their Google Fonts import
 import { RPC_URL } from '../../hypewar/chain';
 import { GuestWalletAdapter } from '../../hypewar/guestWallet';
 import { GuestAutoFund } from '../../hypewar/usePlayNow';

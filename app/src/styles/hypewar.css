@@ -40,10 +40,10 @@
 /* Display face with personality for headings (Inter stays the body face).
    A customizer-picked font still wins: recipes' [data-ax-font] rule applies. */
 :root:not([data-ax-font]) {
-  --ax-font-display: "Bricolage Grotesque", "Space Grotesk", var(--ax-font-sans);
+  --ax-font-display: var(--hw-font-bricolage, "Bricolage Grotesque"), "Space Grotesk", var(--ax-font-sans);
 }
 :root {
-  --hw-font-hype: "Unbounded", var(--ax-font-display);
+  --hw-font-hype: var(--hw-font-unbounded, "Unbounded"), var(--ax-font-display);
   --hw-brand: linear-gradient(100deg, #8B5CF6 0%, #EC4899 48%, #F59E0B 100%);
   --hw-live: linear-gradient(90deg, #D90F3F 0%, #D6166C 100%);
   --hw-fire: linear-gradient(90deg, #FFB020 0%, #FF6A3D 100%);
