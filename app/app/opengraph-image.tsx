@@ -22,7 +22,7 @@ export default function Image() {
             Who will <span style={{ color: PINK, margin: '0 22px' }}>outhype</span> who?
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 40, color: '#e2e8f0' }}>
-            <span>Pick a side in real Twitch streamer battles.</span>
+            <span>Pick a side in real creator battles.</span>
             <span style={{ color: CYAN }}>Peak viewers tonight · followers gained this week</span>
           </div>
         </div>

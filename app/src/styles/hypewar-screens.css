@@ -585,7 +585,7 @@
   border: 1px solid color-mix(in oklab, var(--c) 45%, transparent);
 }
 .hx-race__lead b { color: var(--ax-text-strong); }
-.hx-race__legend { display: flex; gap: var(--ax-space-4); padding: 0 var(--ax-space-5) var(--ax-space-4); font-size: var(--ax-text-sm); font-weight: 600; color: var(--ax-text); }
+.hx-race__legend { display: flex; gap: var(--ax-space-4); padding: 0 var(--ax-space-5) var(--ax-space-4); font-size: var(--ax-text-sm); font-weight: 600; color: var(--ax-text-strong); }
 .hx-race__legend span { display: inline-flex; align-items: center; gap: 8px; }
 .hx-race__legend i { width: 18px; height: 4px; border-radius: 4px; background: var(--c); box-shadow: 0 0 10px var(--c); }
 
@@ -965,7 +965,7 @@
 }
 .hx-feed__item:hover { background: var(--ax-fill-hover); }
 .hx-feed__item.is-mine { background: color-mix(in oklab, var(--c) 14%, transparent); animation: hx-rise 0.4s both; }
-.hx-feed__text { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: var(--ax-text-sm); color: var(--ax-text); }
+.hx-feed__text { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: var(--ax-text-sm); color: var(--ax-text-strong); }
 .hx-feed__who { font-family: var(--ax-font-mono); font-weight: 600; color: var(--ax-text-strong); }
 .hx-feed__text b { color: var(--ax-text-strong); }
 .hx-feed__meta { display: inline-flex; align-items: center; gap: 4px; font-size: var(--ax-text-xs); color: var(--ax-text-subtle); flex-wrap: wrap; }
@@ -1422,7 +1422,7 @@
   box-shadow: 0 6px 16px -10px color-mix(in oklab, var(--pc) 90%, transparent), inset 0 -3px 0 color-mix(in oklab, var(--pc) 20%, transparent);
 }
 .hx-code__dash { font-family: var(--ax-font-mono); font-size: var(--ax-text-xl); font-weight: 800; color: var(--ax-text-subtle); }
-.hx-howto { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ax-space-2); font-size: var(--ax-text-sm); color: var(--ax-text); }
+.hx-howto { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ax-space-2); font-size: var(--ax-text-sm); color: var(--ax-text-strong); }
 .hx-howto li { display: flex; align-items: center; gap: var(--ax-space-3); }
 .hx-howto li > span { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; font-size: var(--ax-text-xs); font-weight: 800; color: var(--ax-accent); background: var(--ax-accent-wash); }
 .hx-howto code { font-family: var(--ax-font-mono); padding: 1px 6px; border-radius: 6px; background: var(--ax-surface-subtle); color: var(--ax-text-strong); }
@@ -1513,3 +1513,9 @@
 .hx-report { margin: var(--ax-space-6) 0 0; text-align: center; font-size: var(--ax-text-sm); color: var(--ax-text-muted); }
 .hx-share__cap { font-size: var(--ax-text-sm); color: var(--ax-text-muted); }
 .hx-share__url { width: min(320px, 70vw); font-size: var(--ax-text-xs); }
+
+/* Battle page: the question while the live battle loads, and the server-rendered "About this battle" text. */
+.hx-seo-title { margin: 0; padding: var(--ax-space-6) var(--ax-space-6) 0; font-size: var(--ax-text-xl); line-height: 1.25; }
+.hx-about { max-width: 72ch; margin: var(--ax-space-8) auto 0; padding: 0 var(--ax-space-4); font-size: var(--ax-text-sm); color: var(--ax-text-muted); line-height: 1.6; }
+.hx-about__title { margin: 0 0 var(--ax-space-2); font-size: var(--ax-text-base); color: var(--ax-text-strong); }
+.hx-about p { margin: 0 0 var(--ax-space-2); }

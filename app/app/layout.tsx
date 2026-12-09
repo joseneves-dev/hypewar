@@ -26,14 +26,14 @@ const mono = JetBrains_Mono({ subsets: ['latin'], display: 'swap', variable: '--
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.hypewar.fun'),
-  openGraph: { siteName: 'Hypewar', type: 'website', title: 'Hypewar — creator battles on Solana', description: 'Who will outhype who? Pick a side in real Twitch streamer battles.' },
-  twitter: { card: 'summary_large_image' },
+  openGraph: { siteName: 'Hypewar', type: 'website', locale: 'en_US', title: 'Hypewar — creator battles', description: 'Who will outhype who? Pick a side in real creator rivalries. Free to play with test tokens, no real money.' },
+  twitter: { card: 'summary_large_image', site: '@hypewarfun' },
   title: {
-    default: 'Hypewar — creator battles on Solana',
+    default: 'Hypewar — creator battles: who will outhype who?',
     template: '%s · Hypewar',
   },
   description:
-    'Hypewar — prediction markets on creator battles. Pick a side, settled on-chain with public evidence. Who will outhype who?',
+    'Pick a side in real creator rivalries: which streamer gets more live viewers tonight, or more followers this week. Results settled from public evidence. Free to play with test tokens, no real money.',
   icons: { icon: '/favicon.svg' },
 };
 
