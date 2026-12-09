@@ -5,11 +5,12 @@
  * Over/under markets (kind over_under) have one channel and a line (rule.threshold).
  * Ids are "tw-<db id>". Live price comes from the chain (useChainMarket).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { API_URL } from './chain';
 import type { Creator, Market, MarketStatus, MetricPoint } from './types';
 import { startPoll } from './poll';
 import { fetchStats } from './useChainStats';
+import { useNow } from './useNow';
 
 interface ApiSide { login: string; id: string; displayName: string; image: string }
 /** raw_path / sha256 / memo_sig only on memo-anchored readings (the API slims the rest; all are at /markets/:id/snapshots). */
@@ -119,6 +120,19 @@ function toMarket(b: ApiBattle): Market {
   };
 }
 
+/**
+ * A battle's status by the clock: toMarket works out upcoming / live / ended from the time of the fetch, and the next
+ * fetch can be 30 s away. A status the API decided (settled, review, result proposed) is left alone.
+ */
+export function onClock(m: Market, now: number): Market {
+  if (m.status !== 'upcoming' && m.status !== 'live') return m;
+  const status = now < m.startTs ? 'upcoming' : now < m.endTs ? 'live' : 'disputing';
+  return status === m.status ? m : { ...m, status };
+}
+
+/** How many starts and ends have passed: changes only when some battle's clock status does, so lists re-map then. */
+const boundaries = (list: Market[], now: number) => list.reduce((n, m) => n + Number(now >= m.startTs) + Number(now >= m.endTs), 0);
+
 let cache: Market[] = [];
 /** ms = null hooks retry this often until one read succeeds. */
 const RETRY_MS = 30_000;
@@ -206,7 +220,10 @@ export function useRealBattles(ms: number | null = 30_000): Market[] & { loaded?
     }, ms ?? RETRY_MS);
     return () => { alive = false; stop(); };
   }, [ms]);
-  return list;
+  const now = useNow(5_000);
+  const tick = now === null ? -1 : boundaries(list, now);
+  return useMemo(() => (now === null ? list : Object.assign(list.map((m) => onClock(m, now)), { loaded: list.loaded, failed: list.failed })),
+    [list, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** One real battle with its snapshot series, refreshed every `ms` while the tab is visible, until settled with its
@@ -232,5 +249,8 @@ export function useRealBattle(id: string, ms = 20_000): { market: Market | null;
     }, ms);
     return () => { alive = false; stop(); };
   }, [id, ms]);
-  return { market, loading, unreachable };
+  const now = useNow(5_000);
+  const tick = now === null || !market ? -1 : boundaries([market], now);
+  const shown = useMemo(() => (market && now !== null ? onClock(market, now) : market), [market, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { market: shown, loading, unreachable };
 }

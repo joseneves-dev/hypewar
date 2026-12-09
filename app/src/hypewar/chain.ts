@@ -3,7 +3,6 @@
 import { Buffer } from 'buffer';
 import { Connection, PublicKey } from '@solana/web3.js';
 import { PmAmmClient, i80f48ToNumber, priceFromReserves } from '@pm-amm/sdk';
-import onchain from './onchain.json';
 
 // The SDK and web3.js expect Node's Buffer in the browser.
 if (typeof window !== 'undefined' && !(window as unknown as { Buffer?: unknown }).Buffer) {
@@ -16,13 +15,14 @@ export const API_URL = '/api/hw';
 export const PROGRAM_ID = new PublicKey('GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y');
 export const USDC_MINT = new PublicKey('3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ'); // devnet mock USDC, 6 dp
 
-/** Early demo battle id -> its pm-AMM market address on devnet (a fixed list from the first seeding). */
-export const ONCHAIN: Record<string, string> = onchain as Record<string, string>;
-
-let readClient: PmAmmClient | null = null;
+/** Read-only client, one per connection (the page's wallet-adapter connection, or a default one). */
+const readClients = new WeakMap<Connection, PmAmmClient>();
+let defaultConnection: Connection | null = null;
 export function readOnlyClient(connection?: Connection): PmAmmClient {
-  if (!readClient) readClient = PmAmmClient.readOnly(connection ?? new Connection(RPC_URL, 'confirmed'), PROGRAM_ID, USDC_MINT);
-  return readClient;
+  const conn = connection ?? (defaultConnection ??= new Connection(RPC_URL, 'confirmed'));
+  let c = readClients.get(conn);
+  if (!c) readClients.set(conn, (c = PmAmmClient.readOnly(conn, PROGRAM_ID, USDC_MINT)));
+  return c;
 }
 
 export type MarketAccount = NonNullable<Awaited<ReturnType<PmAmmClient['fetchMarket']>>>;

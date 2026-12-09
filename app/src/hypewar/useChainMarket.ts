@@ -2,18 +2,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { useConnection } from '@solana/wallet-adapter-react';
-import { ONCHAIN, readOnlyClient, yesPrice, type MarketAccount } from './chain';
+import { readOnlyClient, yesPrice, type MarketAccount } from './chain';
 import type { Market } from './types';
 import { startPoll } from './poll';
 
 /**
- * Live pm-AMM state for a battle's devnet market (its market PDA, or the ONCHAIN address of an early demo id).
+ * Live pm-AMM state for a battle's devnet market (its market PDA).
  * Polls every `ms` while the tab is visible (default 10 s — the public devnet RPC rate-limits; null = until one read works).
  * Returns the market with priceA replaced by the on-chain price when available.
  */
 export function useChainMarket(m: Market | undefined, ms: number | null = 10_000) {
   const { connection } = useConnection();
-  const address = m ? (ONCHAIN[m.id] ?? (m.real ? m.marketPda : undefined)) : undefined;
+  const address = m?.real ? m.marketPda : undefined;
   const [account, setAccount] = useState<MarketAccount | null>(null);
   const [error, setError] = useState<string | null>(null);
 

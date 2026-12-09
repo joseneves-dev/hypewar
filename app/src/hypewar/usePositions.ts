@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PublicKey } from '@solana/web3.js';
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
-import { ONCHAIN, PROGRAM_ID, readOnlyClient, yesPrice, type MarketAccount } from './chain';
+import { PROGRAM_ID, readOnlyClient, yesPrice, type MarketAccount } from './chain';
 import type { Side } from './types';
 import { readPositions, type ChainPosition, type PositionReaders } from './positions';
 import { fetchRealBattles, fetchRemovedBattles } from './realBattles';
@@ -67,12 +67,12 @@ function getPaid(wallet: string, market: string, side: Side): number | null {
 
 export const refreshPositions = () => window.dispatchEvent(new Event('hw:positions'));
 
-/** Every market this site knows (seeded demo markets + real battles), id → market address.
+/** Every market this site knows (real battles, listed or removed), id → market address.
  *  A failed battle list throws: without it real tickets would silently vanish from "My bets". */
 async function knownMarkets(): Promise<Record<string, string>> {
   // Removed battles too, so a ticket bought before a battle was taken down stays in My bets.
   const [real, removed] = await Promise.all([fetchRealBattles(), fetchRemovedBattles()]);
-  return { ...ONCHAIN, ...Object.fromEntries([...real, ...removed].filter((m) => m.marketPda).map((m) => [m.id, m.marketPda!])) };
+  return Object.fromEntries([...real, ...removed].filter((m) => m.marketPda).map((m) => [m.id, m.marketPda!]));
 }
 
 export function usePositions() {
@@ -105,7 +105,7 @@ export function usePositions() {
           const out: Record<string, MarketAccount | null> = {};
           for (let i = 0; i < addresses.length; i += 100) { // ≤100 accounts per RPC call
             const chunk = addresses.slice(i, i + 100);
-            const accs = await readOnlyClient().program.account.market.fetchMultiple(chunk.map((x) => new PublicKey(x)));
+            const accs = await readOnlyClient(connection).program.account.market.fetchMultiple(chunk.map((x) => new PublicKey(x)));
             chunk.forEach((x, k) => { out[x] = (accs[k] as MarketAccount | null) ?? null; });
           }
           return out;

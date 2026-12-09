@@ -1,11 +1,11 @@
 'use client';
 /* Live on-chain prices for every market on a page, in a few API calls (GET /prices, 60 per call), refreshed every 30 s while the tab is visible. */
 import { useEffect, useMemo, useState } from 'react';
-import { API_URL, ONCHAIN } from './chain';
+import { API_URL } from './chain';
 import type { Market } from './types';
 import { startPoll } from './poll';
 
-const addressOf = (m: Market) => ONCHAIN[m.id] ?? (m.real ? m.marketPda : undefined);
+const addressOf = (m: Market) => (m.real ? m.marketPda : undefined);
 
 /** Returns the markets with priceA replaced by the on-chain price where one exists. */
 export function useChainPrices(markets: Market[]): Market[] {
