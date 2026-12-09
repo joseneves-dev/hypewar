@@ -27,6 +27,6 @@ export function useChainPrices(markets: Market[]): Market[] {
   return useMemo(() => markets.map((m) => {
     const a = addressOf(m);
     const p = a ? prices[a]?.p : null;
-    return typeof p === 'number' ? { ...m, priceA: p } : m;
+    return typeof p === 'number' && !m.picksClosed ? { ...m, priceA: p } : m;
   }), [markets, prices]);
 }

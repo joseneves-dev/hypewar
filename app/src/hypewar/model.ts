@@ -7,8 +7,8 @@
  * - lead: how far A is ahead now. Peak viewers → difference of the peaks so far;
  *   follower gain → difference of followers gained since the start.
  * - drift (follower gain only): the gain-rate difference over the battle so far, projected to the end,
- *   weighted by how much of the battle we've seen, capped at ±1σ√t, with the rate's own uncertainty
- *   (±50%) added to the spread — so a trend from the first hours can't claim 98% on its own.
+ *   weighted by how much of the battle we've seen, with the rate's own uncertainty (±50%) added to the
+ *   spread — so a trend from the first hours can't claim 98% on its own.
  * - σ: volatility of the A−B difference per √second, measured from the snapshots
  *   (falls back to a prior when there are too few readings).
  * With lots of time left a lead is uncertain (≈50%); near the end the same lead is decisive.
@@ -18,6 +18,11 @@
  *    fitted to 191 channel-hours of our own Twitch readings (67 channels, Dec 2026), see that function.
  *  - follower gain: Φ((gain + drift·t − line) / σ√t), with σ scaled by the line (a realistic gain size).
  * opts.widen (> 1) widens σ, e.g. for opening odds from a single reading.
+ * Recalibrated 9 Dec 2026 against the settled battles + 3.5 days of readings (log-loss in brackets, before → after):
+ *  - follower gain: σ floor 0.25 → 0.10 of the prior, no cap on the projected trend (0.288 → 0.235; 72 h 0.445 → 0.332);
+ *  - head-to-head peaks: spread uses at most 6 h of time left, and a side that hasn't streamed yet in the battle
+ *    keeps a floor chance (it can still go live and win) (22 settled: 0.254 → 0.220; 72 h 0.439 → 0.299);
+ *  - over/under: each later day counts 0.35 of a fresh chance (21 settled: 0.452 → 0.367).
  *
  * NOTE: keep in sync with api/src/model.ts (same file).
  */
@@ -40,7 +45,7 @@ export function normCdf(z: number): number {
  * fat-tailed, slow-growing σ fitted to our readings: σ = (0.09 + 0.40·ln k) · h^0.25 (h = hours left in a
  * stream, at most 6). Measured vs fitted, within 1 h: ≥1.1× 47% (46%), ≥1.25× 18% (21%), ≥1.5× 10% (11%), ≥2× 6% (6%);
  * within 2 h: ≥1.25× 30% (30%). Each further full day (multi-day battles) is one more stream whose peak is
- * log-normal around 1.15 × ref with σ 0.3 (assumption: typical day-to-day spread of a streamer's peak).
+ * log-normal around 1.15 × ref with σ 0.3, weighted 0.35 (after day 1 only 1 of 23 multi-day lines was crossed).
  * Offline now: today counts as nothing; only the later days.
  */
 export function peakOverProbability(ref: number, line: number, tLeftSec: number, liveNow: boolean): number {
@@ -56,7 +61,7 @@ export function peakOverProbability(ref: number, line: number, tLeftSec: number,
   const days = liveNow
     ? (tLeftSec >= 18 * 3600 ? Math.floor((tLeftSec - 18 * 3600) / DAY_SEC) + 1 : 0)
     : Math.max(0, Math.floor((tLeftSec - SESSION_SEC) / DAY_SEC)) + Math.min(1, Math.floor(tLeftSec / (12 * 3600)));
-  const pDay = 1 - normCdf(Math.log(k / 1.15) / 0.3);
+  const pDay = 0.35 * (1 - normCdf(Math.log(k / 1.15) / 0.3));
   return 1 - (1 - pToday) * (1 - pDay) ** days;
 }
 
@@ -154,7 +159,7 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
   if (incs.length >= 3) {
     const mean = incs.reduce((s, x) => s + x, 0) / incs.length;
     const sd = Math.sqrt(incs.reduce((s, x) => s + (x - mean) ** 2, 0) / (incs.length - 1));
-    sigma = Math.max(sd, priorSigma(metric, scale) * 0.25); // never fully trust a calm sample
+    sigma = Math.max(sd, priorSigma(metric, scale) * (metric === "peak_viewers" ? 0.25 : 0.1)); // never fully trust a calm sample
     // Head-to-head peaks: a peak already reached is locked in, so the gap moves less than the raw readings do.
     // Backtest mid-battle (same data): ×0.5 cut log-loss 0.202 → 0.18 and fixed under-confidence
     // (said 30% → happened 11%; now 30% → 24–27%).
@@ -163,12 +168,10 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
 
   // Projected trend (follower gain): rates change with time of day and stream schedules, so
   //  - trust it in proportion to how much of the battle we've seen: w = elapsed / (elapsed + time left),
-  //  - cap it at ±1σ√t,
   //  - and add the uncertainty of the rate itself (±50% of the raw projection) to the spread.
   const elapsedSec = Math.max(0, (last.t - first.t) / 1000);
   const w = elapsedSec + tLeftSec > 0 ? elapsedSec / (elapsedSec + tLeftSec) : 1;
-  const driftCap = sigma * Math.sqrt(tLeftSec);
-  const expectedLead = lead + Math.max(-driftCap, Math.min(driftCap, drift * tLeftSec * w));
+  const expectedLead = lead + drift * tLeftSec * w;
   const rateSd = 0.5 * Math.abs(drift) * tLeftSec;
 
   sigma *= widen;
@@ -181,7 +184,16 @@ export function fairProbability(series: ModelPoint[], metric: ModelMetric, endMs
     if (lead > 0) p = 1;
     else p = peakOverProbability(ref, line, tLeftSec, last.a > 0);
   } else if (tLeftSec <= 0) p = expectedLead > 0 ? 1 : expectedLead < 0 ? 0 : 0.5;
+  else if (metric === "peak_viewers") p = normCdf(expectedLead / (sigma * Math.sqrt(Math.min(tLeftSec, 6 * 3600)))); // a peak is set within a stream
   else p = normCdf(expectedLead / Math.sqrt(sigma * sigma * tLeftSec + rateSd * rateSd));
+  if (metric === "peak_viewers" && line === undefined && tLeftSec > 0) {
+    // A side that hasn't streamed yet in this battle isn't a side with 0 viewers: it can still go live and win.
+    // Floor = 0.35 × chance it goes live in the time left, fading as the battle goes on without it.
+    const mA = Math.max(...pts.map((x) => x.a)), mB = Math.max(...pts.map((x) => x.b));
+    const floor = 0.35 * Math.min(0.98, 1 - Math.exp(-tLeftSec / (16 * 3600))) * Math.exp(-elapsedSec / (96 * 3600));
+    if (mB <= 0 && mA > 0) p = Math.min(p, 1 - floor);
+    if (mA <= 0 && mB > 0) p = Math.max(p, floor);
+  }
   p = Math.min(0.98, Math.max(0.02, p));
   return { p, lead, expectedLead, sigma, tLeftSec, points: pts.length };
 }

@@ -145,6 +145,19 @@ const countedEndReading = (m: { kind?: string; end_ts: Date }, at?: number) => (
  * live): the house's liquidity must come out, or anyone calling pm-AMM directly could buy the known winner at the
  * pool's old price. A minute of margin: a withdrawal racing the on-chain end would only fail and be retried.
  */
+/**
+ * Close picks early when the result already looks decided: Hypewar's estimate gives one side ≥ 95% (backtest 9 Dec:
+ * ≥ 90% calls held 91–100% of the time on the recalibrated model; 95% leaves margin). Not for group legs or
+ * go-live (the estimate isn't good enough there), and only while on-chain trading is still open for more than a minute.
+ * pm-AMM can't pause a market or set its price, so closing = taking the house's liquidity out.
+ */
+export const DECIDED_P = 0.95;
+export function looksDecided(m: { kind: string; status: string; start_ts: Date; end_ts: Date }, p: number | null | undefined, nowMs: number): boolean {
+  if (m.kind === "group_leg" || m.kind === "go_live" || m.status !== "open") return false;
+  if (typeof p !== "number" || !Number.isFinite(p)) return false;
+  return (p >= DECIDED_P || p <= 1 - DECIDED_P) && tradingEndOf(m) > nowMs + 60_000;
+}
+
 export function needsLpPull(m: { kind: string; status: string; start_ts: Date; end_ts: Date }, nowMs: number): boolean {
   return m.kind !== "group_leg" && (m.status === "proposed" || m.status === "review") && tradingEndOf(m) > nowMs + 60_000;
 }

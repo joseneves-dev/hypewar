@@ -12,7 +12,7 @@ import { IconInfo } from '../../hypewar/icons';
 /** Model probability for side A (Over for an over/under) from the API, or null when there's none. */
 function modelOdds(m: Market): number | null {
   const ou = m.kind === 'over_under' && m.threshold !== undefined;
-  if ((!m.b && !ou && m.kind !== 'go_live' && m.kind !== 'group_leg') || m.status !== 'live') return null;
+  if ((!m.b && !ou && m.kind !== 'go_live' && m.kind !== 'group_leg') || m.status !== 'live' || m.picksClosed) return null;
   return m.model?.p ?? null;
 }
 
@@ -23,6 +23,7 @@ export function ModelOdds({ m }: { m: Market }) {
   const edge = model - crowd; // >0: model likes A more than the crowd does
   const fav: 'a' | 'b' = edge > 0 ? 'a' : 'b';
   const big = Math.abs(edge) >= 0.08;
+  const noPicks = m.picksKnown && m.traders === 0; // the market still shows the odds it opened at
   const row = (label: string, p: number, tone: string) => (
     <div style={{ display: 'grid', gridTemplateColumns: '88px 1fr 48px', alignItems: 'center', gap: 10 }}>
       <span style={{ fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-muted)', fontWeight: 600 }}>{label}</span>
@@ -41,9 +42,11 @@ export function ModelOdds({ m }: { m: Market }) {
           <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill" title="Win chance for the left side">{outcomeLabel(m, 'a')}</span>
         </div>
         {row(m.b ? 'Model' : m.kind === 'go_live' ? 'Model · chance they go live' : m.kind === 'group_leg' ? 'Model · chance of the top peak' : 'Model · chance of Over', model, 'var(--ax-text-strong)')}
-        {row('Crowd', crowd, 'var(--ax-text-muted)')}
+        {row(noPicks ? 'Opening odds' : 'Crowd', crowd, 'var(--ax-text-muted)')}
         <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
-          {big
+          {noPicks
+            ? <>Nobody has picked yet, so the market still shows the odds it opened at. They move only when someone picks.</>
+            : big
             ? <>The model rates <b>{outcomeLabel(m, fav)}</b> {Math.round(Math.abs(edge) * 100)} points higher than the crowd.</>
             : <>Crowd and model agree within {Math.max(1, Math.round(Math.abs(edge) * 100))} points.</>}
         </p>

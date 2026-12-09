@@ -104,7 +104,7 @@ export function BattleCard({ m, now, variant = 'default', link = true }: { m: Ma
             </span>
             <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)', justifyContent: 'flex-end' }}>
               <span className="hw-meta" title="Traders"><IconUsers size={14} /><span className="ax-num">{m.traders}</span></span>
-              {live && (
+              {live && !m.picksClosed && (
                 <span className="hw-meta" title="Best payout per 1 mUSDC staked (underdog)">
                   <span className="ax-num">{multiplier(Math.min(m.priceA, 1 - m.priceA)).toFixed(2)}x</span>
                 </span>

@@ -291,3 +291,18 @@ test("who peaks highest: a leg's end reading just past the window counts", () =>
   assert.equal(decideGroup(grp, legs, 15 * 60_000).winner, 0);
   assert.equal(decideGroup(grp, legs, 15 * 60_000, late.getTime()).winner, 1);
 });
+
+test("looksDecided: closes picks only when the estimate is ≥ 95% either way, on open 1v1/over-under battles with trading left", async () => {
+  const { looksDecided } = await import("../src/outcome.ts");
+  const now = Date.UTC(2026, 11, 9, 12, 0);
+  const m = { kind: "live_battle", status: "open", start_ts: new Date(now - 3600_000), end_ts: new Date(now + 3 * 3600_000) };
+  assert.equal(looksDecided(m, 0.97, now), true);
+  assert.equal(looksDecided(m, 0.03, now), true);
+  assert.equal(looksDecided(m, 0.9, now), false);
+  assert.equal(looksDecided(m, null, now), false);
+  assert.equal(looksDecided({ ...m, kind: "group_leg" }, 0.99, now), false);
+  assert.equal(looksDecided({ ...m, kind: "go_live" }, 0.99, now), false);
+  assert.equal(looksDecided({ ...m, status: "proposed" }, 0.99, now), false);
+  // Trading already over (last 10% of the battle): nothing to protect.
+  assert.equal(looksDecided({ ...m, end_ts: new Date(now + 60_000) }, 0.99, now), false);
+});

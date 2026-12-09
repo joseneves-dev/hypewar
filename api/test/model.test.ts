@@ -139,3 +139,34 @@ test("group odds: a peak in a minute the rival missed still counts; empty legs s
   assert.ok(Math.abs(g[2] - 1 / 3) < 1e-9 && g[0] > g[1]);
   assert.deepEqual(groupProbabilities([[{ t: 0, v: 30 }], [{ t: 0, v: 20 }], [{ t: 0, v: 10 }]], 1000, 2000), [1, 0, 0]);
 });
+
+// --- Recalibration of 9 Dec 2026 (stale opening odds: 27 of 60 open battles ≥30 points off) ---
+
+test("head-to-head peaks: a rival who hasn't streamed yet keeps a real chance (not 2%)", () => {
+  // 24 h battle, 60 min in: A live at 5,000, B never live yet.
+  const s = series(60, () => 5_000, () => 0);
+  const p = fairProbability(s, "peak_viewers", at(24 * 60), at(60))!.p;
+  assert.ok(p <= 0.75, `A should not be a near-lock while B can still go live (got ${p.toFixed(3)})`);
+  assert.ok(p >= 0.6, `A is still the favourite (got ${p.toFixed(3)})`);
+  // Once both have streamed, a big gap is decisive again.
+  const both = series(60, () => 5_000, () => 300);
+  assert.ok(fairProbability(both, "peak_viewers", at(24 * 60), at(60))!.p >= 0.95);
+});
+
+test("over/under: a far line over many days opens near even, not at the 80% cap", () => {
+  // RATIRL-like: live at 2,851, line 5,500, 30 days left — the old model said ~0.82.
+  const p = peakOverProbability(2_851, 5_500, 30 * 86_400, true);
+  assert.ok(p > 0.3 && p < 0.6, `got ${p.toFixed(3)}`);
+  // Within one stream nothing changed: a close line is still likely, a far one unlikely.
+  assert.ok(peakOverProbability(1_000, 1_050, 3 * 3600, true) > 0.5);
+  assert.ok(peakOverProbability(1_000, 3_000, 3 * 3600, true) < 0.1);
+});
+
+test("follower gain: a steady lead over days is trusted (Clix vs SypherPK, 2.5 days in, 2.5 left)", () => {
+  // 60 readings over 2.5 days: A gains ~2,400/day, B ~4,650/day, small noise.
+  const n = 60, span = 2.5 * 86_400_000;
+  const s: ModelPoint[] = Array.from({ length: n + 1 }, (_, i) => ({ t: T0 + (i * span) / n, a: 8_775_000 + Math.round(6_085 * i / n) + (i % 3) * 7, b: 7_269_000 + Math.round(11_642 * i / n) + (i % 2) * 9 }));
+  const p = fairProbability(s, "follower_gain", T0 + 2 * span, T0 + span)!.p;
+  // Old model: 0.42 (its σ floor allowed ~40k-follower swings over 2.5 days). Recalibrated: ~0.32, the backtest's value.
+  assert.ok(p < 0.36, `SypherPK leads by ~5,600 and gains faster: A should be the outsider (got ${p.toFixed(3)})`);
+});

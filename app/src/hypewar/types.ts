@@ -50,6 +50,11 @@ export interface Market {
   priceA: number; // pm-AMM YES price, 0..1
   volume: number; // USDC
   traders: number;
+  /** True once the pick counts (volume / traders) came back from the chain stats — so 0 really means "no picks yet". */
+  picksKnown?: boolean;
+  /** Picks closed early because the result looked decided (Hypewar's estimate ≥ 95%): the house's liquidity was taken
+   *  out, so the pool price is meaningless — priceA then shows the live estimate; p = the estimate at closing time. */
+  picksClosed?: { at: number; p: number };
   liquidity: number; // USDC
   series: MetricPoint[];
   trades: Trade[];

@@ -332,7 +332,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
           <span className="hw-hero__metric"><b className="ax-num">{compact(metricNow)}</b> {m.metricUnit} {isPeak(m) ? (m.status === 'live' ? 'peak' : 'final peak') : m.real && m.metricUnit === 'followers' ? 'gained' : 'now'}</span>
         )}
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
-        <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
+        {!m.picksClosed && <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>}
         <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={canPick ? `Pick ${c.displayName}` : `${cta}: ${m.question}`}>
           <IconBolt size={16} />
           <span className="ax-text-truncate">{canPick ? <>Pick{' '}<span className="hw-pick__name">{c.displayName}</span></> : cta}</span>
@@ -349,7 +349,7 @@ function FeaturedHero({ m, now }: { m: Market; now: number | null }) {
       <div className={`hw-hero__side hw-hero__side--${side}`} style={{ '--hw-c': sideColor(m, side) } as CSSProperties}>
         <span className="hw-hero__metric" style={{ fontSize: 'var(--ax-text-lg)', fontWeight: 800, color: sideColor(m, side) }}>{side === 'a' ? '▲' : '▼'} {label}</span>
         <span className="hw-hero__pct ax-num">{pct(p)}</span>
-        <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>
+        {!m.picksClosed && <span className="hw-hero__pays">pays <b className="ax-num">{multiplier(p).toFixed(2)}x</b></span>}
         <Link href={`/battles/${m.id}?side=${side}`} className="hw-pick hw-btn-pop" aria-label={canPick ? `Pick ${label}` : `${cta}: ${m.question}`}>
           <IconBolt size={16} />
           <span className="ax-text-truncate">{canPick ? <>Pick{' '}<span className="hw-pick__name">{outcomeLabel(m, side, true)}</span></> : cta}</span>

@@ -38,6 +38,6 @@ export function useChainMarket(m: Market | undefined, ms: number | null = 10_000
   }, [address, ms, refresh]);
 
   const price = account ? yesPrice(account) : null;
-  const market = m && price !== null ? { ...m, priceA: price, marketPda: address } : m && address ? { ...m, marketPda: address } : m;
+  const market = m && price !== null && !m.picksClosed ? { ...m, priceA: price, marketPda: address } : m && address ? { ...m, marketPda: address } : m;
   return { market, address, account, onchain: Boolean(address), live: price !== null, error, refresh };
 }

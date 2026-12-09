@@ -280,7 +280,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
                 >
                   {c ? <GlowAvatar c={c} size={40} /> : <span className="hx-pick__glyph" aria-hidden="true">{s === 'a' ? <IconTrendUp size={22} /> : <IconTrendDown size={22} />}</span>}
                   <span className="hx-pick__name">{outcomeLabel(m, s, true)}</span>
-                  <span className="hx-pick__odds ax-num">{multiplier(p).toFixed(2)}x</span>
+                  {!m.picksClosed && <span className="hx-pick__odds ax-num">{multiplier(p).toFixed(2)}x</span>}
                   <span className="hx-pick__pct ax-num">{pct(p)} chance</span>
                   {on && <span className="hx-pick__tick" aria-hidden="true"><IconCheck size={14} /></span>}
                 </button>
@@ -301,6 +301,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             </div>
           </div>
 
+          {!m.picksClosed && <>
           <div className="hx-win">
             <span className="hx-win__cap">Win</span>
             <b className="hx-win__val ax-num">{musdc(shares)}</b>
@@ -321,7 +322,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <dt>Fee (2%)</dt><dd className="ax-num">{musdc(fee)}</dd>
             <dt>Shares</dt><dd className="ax-num">{shares.toFixed(2)}</dd>
           </dl>
-          {usdc > 0 && shares > 0 && (usdc * (1 - SWAP_FEE)) / shares - price > 0.05 && (
+          </>}
+          {!m.picksClosed && usdc > 0 && shares > 0 && (usdc * (1 - SWAP_FEE)) / shares - price > 0.05 && (
             <p className="hx-slip__disclaimer" role="note" style={{ color: 'var(--ax-warning-500)' }}>
               Big pick for this pool: your stake moves the odds from {pct(price)} to about {pct((usdc * (1 - SWAP_FEE)) / shares)} on average. Smaller picks get a better price.
             </p>
@@ -329,7 +331,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
 
           <button type="submit" className={`hx-cta${phase === 'signing' ? ' is-busy' : ''}`} disabled={!open || usdc <= 0 || phase !== 'idle'} aria-busy={phase === 'signing'}>
             {!open ? (
-              <><IconLock size={18} /> {m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — picks closed' : 'Picks closed'}</>
+              <><IconLock size={18} /> {m.picksClosed ? 'Picks closed early' : m.status === 'upcoming' ? 'Opens at kick-off' : finalStretch ? 'Final stretch — picks closed' : 'Picks closed'}</>
             ) : phase === 'signing' ? (
               <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> {wallet && isGuest(wallet.adapter.name) ? 'Placing your pick on Solana…' : 'Confirm in your wallet…'}</>
             ) : real && !connected ? (
@@ -352,7 +354,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
                 : 'Get SOL for fees (free test SOL)'}</span>
             </button>
           )}
-          {m.status === 'live' && now !== null && <p className="hx-slip__disclaimer">Picks close at <b>{new Date(bettingClosesAt(m)).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is locked.</p>}
+          {m.picksClosed && <p className="hx-slip__disclaimer" role="note"><span>Picks closed early: the result already looked decided (Hypewar's estimate gave <b>{outcomeLabel(m, m.picksClosed.p >= 0.5 ? 'a' : 'b')}</b> {pct(Math.max(m.picksClosed.p, 1 - m.picksClosed.p))} on {new Date(m.picksClosed.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}), so nobody can pick a near-certain winner at stale odds. The battle still runs and settles from the Twitch readings as normal.</span></p>}
+          {m.status === 'live' && !m.picksClosed && now !== null && <p className="hx-slip__disclaimer">Picks close at <b>{new Date(bettingClosesAt(m)).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b> — the last 10% of the battle is locked.</p>}
           <p className="hx-slip__disclaimer"><IconInfo size={14} /> Each winning share pays 1 mUSDC. Odds move as people pick. Devnet test tokens only — <b>set your wallet to Solana Devnet</b>.</p>
         </form>
       )}

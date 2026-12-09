@@ -10,7 +10,7 @@ import type { CSSProperties } from 'react';
 import Link from 'next/link';
 import { useRealBattles } from '../../hypewar/realBattles';
 import type { Market, Side } from '../../hypewar/types';
-import { KIND_LABEL, PLATFORM, compact, multiplier, pct, isPeak, scoreOf, shortWhen } from '../../hypewar/format';
+import { KIND_LABEL, PLATFORM, compact, multiplier, oddsCaption, pct, isPeak, scoreOf, shortWhen } from '../../hypewar/format';
 import { IconFlame, IconTrophy } from '../../hypewar/icons';
 import { CreatorAvatar, CreatorName, DemoBadge, PlatformBadge } from './Bits';
 import {
@@ -270,16 +270,16 @@ export function TugOfWar({ m, compactMode = false }: { m: Market; compactMode?: 
         <span className="hx-tug__side">
           <b className="ax-num">{pct(a)}</b>
           <span>{outcomeLabel(m, 'a', compactMode)}</span>
-          {!compactMode && <span className="hx-mult ax-num">{multiplier(a).toFixed(2)}x</span>}
+          {!compactMode && !m.picksClosed && <span className="hx-mult ax-num">{multiplier(a).toFixed(2)}x</span>}
         </span>
-        {!compactMode && <span className="hx-tug__cap">Crowd odds</span>}
+        {!compactMode && <span className="hx-tug__cap" title={m.picksClosed ? "Hypewar's estimate when picks closed" : m.traders === 0 ? 'The odds move only when someone picks' : undefined}>{oddsCaption(m)}</span>}
         <span className="hx-tug__side hx-tug__side--b">
-          {!compactMode && <span className="hx-mult ax-num">{multiplier(1 - a).toFixed(2)}x</span>}
+          {!compactMode && !m.picksClosed && <span className="hx-mult ax-num">{multiplier(1 - a).toFixed(2)}x</span>}
           <span>{outcomeLabel(m, 'b', compactMode)}</span>
           <b className="ax-num">{pct(1 - a)}</b>
         </span>
       </div>
-      <div className="hx-tug__bar" role="img" aria-label={`${outcomeLabel(m, 'a')} ${pct(a)} pays ${multiplier(a).toFixed(2)}x; ${outcomeLabel(m, 'b')} ${pct(1 - a)} pays ${multiplier(1 - a).toFixed(2)}x`}>
+      <div className="hx-tug__bar" role="img" aria-label={m.picksClosed ? `Picks closed: ${outcomeLabel(m, 'a')} ${pct(a)}, ${outcomeLabel(m, 'b')} ${pct(1 - a)}` : `${outcomeLabel(m, 'a')} ${pct(a)} pays ${multiplier(a).toFixed(2)}x; ${outcomeLabel(m, 'b')} ${pct(1 - a)} pays ${multiplier(1 - a).toFixed(2)}x`}>
         <span className="hx-tug__a" />
         <span className="hx-tug__b" />
         <span className="hx-tug__knot" />

@@ -19,7 +19,7 @@ interface ApiBattle {
   kind?: string; rule?: { threshold?: number; group_pda?: string; leg?: number; legs?: string[]; names?: string[] } | null;
   side_a: ApiSide; side_b: ApiSide | null; start_ts: string; end_ts: string; status: string;
   outcome: 'yes' | 'no' | null; dispute_until: string | null; end_memo_sig: string | null; resolve_sig: string | null;
-  override_reason: string | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
+  override_reason: string | null; picks_closed_at?: string | null; picks_closed_p?: number | null; latest?: { a?: string; b?: string } | null; snapshots?: ApiSnapshot[];
   score?: Partial<Record<'a' | 'b', { max: number | string; first: number | string; last: number | string }>> | null;
   model?: { p: number; lead: number; tLeftSec: number } | null;
   live_since?: string | number | null; // go-live list view: first stream start ≤ deadline (unix s)
@@ -98,7 +98,9 @@ function toMarket(b: ApiBattle): Market {
     endTs: end,
     endReadingAt,
     status,
-    priceA: 0.5, // replaced by the on-chain price
+    // Picks closed early: the pool is empty, so show Hypewar's live estimate (else the on-chain price replaces 0.5).
+    priceA: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? (typeof b.model?.p === 'number' ? b.model.p : b.picks_closed_p) : 0.5,
+    picksClosed: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? { at: new Date(b.picks_closed_at).getTime(), p: b.picks_closed_p } : undefined,
     volume: 0,
     traders: 0,
     liquidity: 0,
@@ -132,7 +134,7 @@ function chainFlows() {
   return Promise.race([f, new Promise<Record<string, { volume: number; wallets: number }>>((r) => setTimeout(() => r({}), 1500))]);
 }
 const withFlows = (m: Market, f: Record<string, { volume: number; wallets: number }>): Market =>
-  f[m.id] ? { ...m, volume: f[m.id].volume, traders: f[m.id].wallets } : m;
+  f[m.id] ? { ...m, volume: f[m.id].volume, traders: f[m.id].wallets, picksKnown: true } : Object.keys(f).length ? { ...m, picksKnown: true } : m;
 
 /** GET /battles, shared for 5 s (the arena and a group's standings can ask at the same moment). */
 let listReq: { at: number; p: Promise<ApiBattle[]> } | null = null;

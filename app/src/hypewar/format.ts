@@ -63,7 +63,10 @@ export function sideLabel(m: Market, side: Side): string {
 /** Betting closes in the app for the last 10% of a battle (late bets on public data would drain the LP). */
 const CUTOFF_SHARE = 0.1;
 export const bettingClosesAt = (m: Market) => m.endTs - Math.max(60_000, (m.endTs - m.startTs) * CUTOFF_SHARE);
-export const isBettingOpen = (m: Market, now: number) => m.status === 'live' && now < bettingClosesAt(m);
+export const isBettingOpen = (m: Market, now: number) => m.status === 'live' && !m.picksClosed && now < bettingClosesAt(m);
+/** What the odds bar's caption should say: closed early, still at the opening price, or moved by picks. */
+export const oddsCaption = (m: Market) =>
+  m.picksClosed ? 'Picks closed early · Hypewar estimate' : m.picksKnown && m.traders === 0 && m.status === 'live' ? 'Opening odds · no picks yet' : 'Crowd odds';
 
 /** Peak-viewer battles are decided by each side's highest reading, not the latest one. */
 export const isPeak = (m: Market) => /peak/i.test(m.metric);

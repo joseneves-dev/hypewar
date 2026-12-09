@@ -10,7 +10,7 @@ import { config } from "./config.js";
 import { getFollowerTotal, getStreams, getStreamsById, getUsers } from "./twitch.js";
 import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
-import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, needsLpPull, tradingEndOf } from "./outcome.js";
+import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, looksDecided, needsLpPull, tradingEndOf } from "./outcome.js";
 import { withdrawAllLp } from "./lp.js";
 import { saveEvidence } from "./evidence.js";
 import { runLimited } from "./runLimited.js";
@@ -53,7 +53,10 @@ async function postMemo(text: string): Promise<string> {
 async function seedPriceBps(metric: Metric, loginA: string, loginB: string | null, battleSecs = 3600, line?: number): Promise<number> {
   const now = Date.now();
   const end = now + battleSecs * 1000;
-  const clamp = (p: number) => Math.round(Math.min(0.8, Math.max(0.2, p)) * 10_000);
+  // Opening odds stay inside 20–80% on long battles (one reading says little about days ahead), 10–90% on short
+  // ones (≤ 6 h), where the starting gap usually holds (backtest: 20–80% made 3 h openings worse, 0.334 → 0.398).
+  const cap = battleSecs <= 6 * 3600 ? 0.9 : 0.8;
+  const clamp = (p: number) => Math.round(Math.min(cap, Math.max(1 - cap, p)) * 10_000);
   if (metric !== "peak_viewers") return 5000;
   const r = await getStreams(loginB ? [loginA, loginB] : [loginA]).catch(() => null);
   if (!r) {
@@ -716,6 +719,30 @@ async function tick() {
       console.log(`[battles] ${m.id} decided before trading ended — liquidity pulled: ${sig ?? "none left"}`);
     } catch (e) { console.warn(`[battles] liquidity pull failed for ${m.id}: ${(e as Error).message}`); }
   }
+  // Picks closed early: open battles whose result already looks decided (Hypewar's estimate ≥ 95% for one side) while
+  // on-chain trading is still open. Nobody picks most battles, so their price stays at the opening odds; without this,
+  // anyone could buy the near-certain winner at that stale price from the house's liquidity. Every 10 min, at most 5
+  // per pass. Off switch: CLOSE_DECIDED=off.
+  if (process.env.CLOSE_DECIDED !== "off" && Date.now() - lastDecidedScan >= 10 * 60_000) {
+    lastDecidedScan = Date.now();
+    const { rows: open } = await pool.query<MarketRow>(
+      `SELECT m.* FROM markets m WHERE m.status = 'open' AND m.picks_closed_at IS NULL AND m.market_pda IS NOT NULL
+       AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now() ORDER BY m.end_ts`);
+    let closed = 0;
+    for (const m of open) {
+      if (closed >= 5) break;
+      if (tradingEndOf(m) <= Date.now() + 60_000) continue;
+      await endsDue();
+      const p = (await modelFor(m).catch(() => null))?.p;
+      if (!looksDecided(m, p, Date.now())) continue;
+      try {
+        const sig = await withdrawAllLp(new PublicKey(m.market_pda!));
+        await pool.query("UPDATE markets SET picks_closed_at = now(), picks_closed_p = $2 WHERE id = $1 AND picks_closed_at IS NULL", [m.id, p]);
+        closed++;
+        console.log(`[battles] ${m.id} looks decided (estimate ${(p! * 100).toFixed(0)}% for side A) — picks closed, liquidity pulled: ${sig ?? "none left"}`);
+      } catch (e) { console.warn(`[battles] picks-closed pull failed for ${m.id}: ${(e as Error).message}`); }
+    }
+  }
   // Settled markets whose liquidity hasn't been pulled back yet (a few per tick, in random order so a market that
   // keeps failing can't hold a slot forever).
   const { rows: settled } = await pool.query<MarketRow>(
@@ -727,6 +754,7 @@ async function tick() {
 }
 
 const TICK_TIMEOUT_MS = 5 * 60_000;
+let lastDecidedScan = 0;
 async function lockedTick() {
   const db = await pool.connect();
   let broken: Error | undefined;
