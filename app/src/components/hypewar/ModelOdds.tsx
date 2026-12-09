@@ -46,8 +46,8 @@ export function ModelOdds({ m }: { m: Market }) {
         <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
           {noPicks
             ? m.houseRepriced
-              ? <>Nobody has picked yet. The house keeps the market within 10 points of the model, so the odds follow the live numbers.</>
-              : <>Nobody has picked yet, so the market still shows the odds it opened at. The house moves them to the model once they drift 10 points away.</>
+              ? <>Nobody has picked yet. The house keeps the market within a few points of the model, so the odds follow the live numbers.</>
+              : <>Nobody has picked yet, so the market still shows the odds it opened at. The house moves them to the model once they drift a few points away.</>
             : big
             ? <>The model rates <b>{outcomeLabel(m, fav)}</b> {Math.round(Math.abs(edge) * 100)} points higher than the crowd.</>
             : <>Crowd and model agree within {Math.max(1, Math.round(Math.abs(edge) * 100))} points.</>}

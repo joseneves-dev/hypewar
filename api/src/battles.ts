@@ -804,7 +804,7 @@ async function tick() {
   }
   // House repricing: nobody picks most battles, so their price would stay at the opening odds while the live numbers
   // move (tw-29: tarik leading at 50/50), and anyone could buy the leader cheap from the house's liquidity. Every
-  // minute, an open battle whose price is REPRICE_GAP (10 points) or more off Hypewar's estimate gets a swap from the
+  // minute, an open battle whose price is REPRICE_GAP (4 points) or more off Hypewar's estimate gets a swap from the
   // house that moves it to the estimate, up to REPRICE_MAX_MUSDC per battle. Off switch: REPRICE=off.
   if (process.env.REPRICE !== "off" && scanDue) await repricePass(endsDue);
   // Settled markets whose liquidity hasn't been pulled back yet (a few per tick, in random order so a market that
@@ -822,7 +822,8 @@ async function repricePass(endsDue: () => Promise<void>) {
   const { rows: open } = await pool.query<MarketRow & { house_reprice_spent: number }>(
     `SELECT m.* FROM markets m WHERE m.status = 'open' AND m.picks_closed_at IS NULL AND m.market_pda IS NOT NULL
      AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now()`);
-  const live = open.filter((m) => tradingEndOf(m) > Date.now() + 120_000 && Number(m.house_reprice_spent) < REPRICE_MAX_MUSDC);
+  const live = open.filter((m) => tradingEndOf(m) > Date.now() + 120_000 && Number(m.house_reprice_spent) < REPRICE_MAX_MUSDC
+    && (repriceSkipUntil.get(m.id) ?? 0) <= Date.now());
   if (!live.length) return;
   const prices = await pricesFor(live.map((m) => m.market_pda)); // cached chain prices, to pick candidates cheaply
   const gaps: { m: (typeof live)[number]; p: number; gap: number }[] = [];
@@ -837,15 +838,29 @@ async function repricePass(endsDue: () => Promise<void>) {
     await endsDue();
     try {
       const t = await repriceMarket(m.market_pda, p, REPRICE_MAX_MUSDC - Number(m.house_reprice_spent));
-      if (!t) continue;
+      if (t === "empty") {
+        // The pool has no liquidity left (ours was pulled earlier), so it can't be traded and its price is only the
+        // opening odds: close picks so the page shows Hypewar's estimate instead (tw-73 sat at 50/50 at 98%).
+        await pool.query("UPDATE markets SET picks_closed_at = now(), picks_closed_p = $2 WHERE id = $1 AND picks_closed_at IS NULL", [m.id, p]);
+        console.log(`[battles] ${m.id} has no liquidity left — picks closed, showing the estimate (${(p * 100).toFixed(0)}% for side A)`);
+        continue;
+      }
+      if (!t) { repriceSkipUntil.set(m.id, Date.now() + REPRICE_BACKOFF_MS); continue; } // nothing to do: don't hold a slot
       forgetPrice(m.market_pda);
       await pool.query("UPDATE markets SET house_repriced_at = now(), house_repriced_p = $2, house_reprice_spent = house_reprice_spent + $3 WHERE id = $1",
         [m.id, p, t.amount / 1e6]);
       console.log(`[battles] ${m.id} repriced ${(t.priceBefore * 100).toFixed(0)}% → ${(t.priceAfter * 100).toFixed(0)}% (estimate ${(p * 100).toFixed(0)}%), house paid ${(t.amount / 1e6).toFixed(2)} mUSDC${t.capped ? " (budget reached)" : ""}: ${t.sig}`);
-    } catch (e) { console.warn(`[battles] reprice failed for ${m.id}: ${(e as Error).message.slice(0, 200)}`); }
+    } catch (e) {
+      // A market that keeps failing (e.g. the house wallet is short of mUSDC) waits, so it can't take a slot every pass.
+      repriceSkipUntil.set(m.id, Date.now() + REPRICE_BACKOFF_MS);
+      console.warn(`[battles] reprice failed for ${m.id}: ${(e as Error).message.slice(0, 200)}`);
+    }
   }
 }
 const REPRICE_PER_PASS = 5;
+const REPRICE_BACKOFF_MS = 10 * 60_000;
+/** Markets the last pass couldn't or didn't need to trade, and until when to leave them out. */
+const repriceSkipUntil = new Map<string, number>();
 
 const TICK_TIMEOUT_MS = 5 * 60_000;
 /** How often open battles are checked against Hypewar's estimate (repricing, and the optional early close), and how

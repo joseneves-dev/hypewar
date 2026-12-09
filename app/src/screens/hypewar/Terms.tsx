@@ -39,7 +39,7 @@ const SECTIONS: { title: string; body: ReactNode }[] = [
       <br /><br />
       Picks close when 90% of the battle has passed. An over/under whose peak passes the line is decided at once and
       picks on it stop; exactly on the line counts as Under. Hypewar provides the liquidity and also trades in its own
-      pools: when a battle’s odds drift 10 points or more from Hypewar’s live estimate, the house buys the cheap side to bring
+      pools: when a battle’s odds drift a few points from Hypewar’s live estimate, the house buys the cheap side to bring
       them back. After a result there is a 10-minute window before winners are
       paid (never before the on-chain market closes): if something looks wrong, use “Report this battle” or write to us.
       Ties, missing data and readings taken late go to review: we check the Twitch readings and set the result by hand. Each
