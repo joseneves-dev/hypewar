@@ -66,7 +66,7 @@ export const bettingClosesAt = (m: Market) => m.endTs - Math.max(60_000, (m.endT
 export const isBettingOpen = (m: Market, now: number) => m.status === 'live' && !m.picksClosed && now < bettingClosesAt(m);
 /** What the odds bar's caption should say: closed early, still at the opening price, or moved by picks. */
 export const oddsCaption = (m: Market) =>
-  m.picksClosed ? 'Picks closed early · Hypewar estimate' : m.picksKnown && m.traders === 0 && m.status === 'live' ? 'Opening odds · no picks yet' : 'Crowd odds';
+  m.picksClosed ? 'Picks closed early · Hypewar estimate' : m.picksKnown && m.traders === 0 && m.status === 'live' ? (m.houseRepriced ? 'Hypewar estimate · no picks yet' : 'Opening odds · no picks yet') : 'Crowd odds';
 
 /** Peak-viewer battles are decided by each side's highest reading, not the latest one. */
 export const isPeak = (m: Market) => /peak/i.test(m.metric);

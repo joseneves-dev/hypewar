@@ -42,10 +42,12 @@ export function ModelOdds({ m }: { m: Market }) {
           <span className="ax-badge ax-badge--soft ax-badge--neutral ax-badge--pill" title="Win chance for the left side">{outcomeLabel(m, 'a')}</span>
         </div>
         {row(m.b ? 'Model' : m.kind === 'go_live' ? 'Model · chance they go live' : m.kind === 'group_leg' ? 'Model · chance of the top peak' : 'Model · chance of Over', model, 'var(--ax-text-strong)')}
-        {row(noPicks ? 'Opening odds' : 'Crowd', crowd, 'var(--ax-text-muted)')}
+        {row(noPicks ? (m.houseRepriced ? 'Market' : 'Opening odds') : 'Crowd', crowd, 'var(--ax-text-muted)')}
         <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
           {noPicks
-            ? <>Nobody has picked yet, so the market still shows the odds it opened at. They move only when someone picks.</>
+            ? m.houseRepriced
+              ? <>Nobody has picked yet. The house keeps the market within 10 points of the model, so the odds follow the live numbers.</>
+              : <>Nobody has picked yet, so the market still shows the odds it opened at. The house moves them to the model once they drift 10 points away.</>
             : big
             ? <>The model rates <b>{outcomeLabel(m, fav)}</b> {Math.round(Math.abs(edge) * 100)} points higher than the crowd.</>
             : <>Crowd and model agree within {Math.max(1, Math.round(Math.abs(edge) * 100))} points.</>}

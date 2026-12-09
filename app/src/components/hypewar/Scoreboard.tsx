@@ -272,7 +272,7 @@ export function TugOfWar({ m, compactMode = false }: { m: Market; compactMode?: 
           <span>{outcomeLabel(m, 'a', compactMode)}</span>
           {!compactMode && !m.picksClosed && <span className="hx-mult ax-num">{multiplier(a).toFixed(2)}x</span>}
         </span>
-        {!compactMode && <span className="hx-tug__cap" title={m.picksClosed ? "Hypewar's estimate when picks closed" : m.traders === 0 ? 'The odds move only when someone picks' : undefined}>{oddsCaption(m)}</span>}
+        {!compactMode && <span className="hx-tug__cap" title={m.picksClosed ? "Hypewar's estimate when picks closed" : m.traders === 0 ? (m.houseRepriced ? 'The house moved the odds to Hypewar\'s live estimate' : 'The odds move with picks and with Hypewar\'s live estimate') : undefined}>{oddsCaption(m)}</span>}
         <span className="hx-tug__side hx-tug__side--b">
           {!compactMode && !m.picksClosed && <span className="hx-mult ax-num">{multiplier(1 - a).toFixed(2)}x</span>}
           <span>{outcomeLabel(m, 'b', compactMode)}</span>

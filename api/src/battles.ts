@@ -12,6 +12,8 @@ import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
 import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, looksDecided, needsLpPull, tradingEndOf } from "./outcome.js";
 import { withdrawAllLp } from "./lp.js";
+import { REPRICE_GAP, REPRICE_MAX_MUSDC, repriceMarket } from "./reprice.js";
+import { forgetPrice, pricesFor } from "./prices.js";
 import { saveEvidence } from "./evidence.js";
 import { runLimited } from "./runLimited.js";
 
@@ -775,12 +777,13 @@ async function tick() {
       console.log(`[battles] ${m.id} decided before trading ended — liquidity pulled: ${sig ?? "none left"}`);
     } catch (e) { console.warn(`[battles] liquidity pull failed for ${m.id}: ${(e as Error).message}`); }
   }
-  // Picks closed early: open battles whose result already looks decided (Hypewar's estimate ≥ 95% for one side) while
-  // on-chain trading is still open. Nobody picks most battles, so their price stays at the opening odds; without this,
-  // anyone could buy the near-certain winner at that stale price from the house's liquidity. Every minute
-  // (DECIDED_SCAN_SECONDS), at most DECIDED_PER_PASS per pass. Off switch: CLOSE_DECIDED=off.
-  if (process.env.CLOSE_DECIDED !== "off" && Date.now() - lastDecidedScan >= DECIDED_SCAN_MS) {
-    lastDecidedScan = Date.now();
+  // Picks closed early (OFF by default since house repricing; CLOSE_DECIDED=on turns it back on): open battles whose
+  // result already looks decided (Hypewar's estimate ≥ 95% for one side) while on-chain trading is still open get the
+  // house's liquidity pulled. Picks now stay open to the end like on Polymarket, and repricing (below) keeps the price
+  // at the estimate; results that are a known fact (line crossed, went live) are still pulled by the line watcher.
+  const scanDue = Date.now() - lastDecidedScan >= DECIDED_SCAN_MS;
+  if (scanDue) lastDecidedScan = Date.now();
+  if (process.env.CLOSE_DECIDED === "on" && scanDue) {
     const { rows: open } = await pool.query<MarketRow>(
       `SELECT m.* FROM markets m WHERE m.status = 'open' AND m.picks_closed_at IS NULL AND m.market_pda IS NOT NULL
        AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now() ORDER BY m.end_ts`);
@@ -799,6 +802,11 @@ async function tick() {
       } catch (e) { console.warn(`[battles] picks-closed pull failed for ${m.id}: ${(e as Error).message}`); }
     }
   }
+  // House repricing: nobody picks most battles, so their price would stay at the opening odds while the live numbers
+  // move (tw-29: tarik leading at 50/50), and anyone could buy the leader cheap from the house's liquidity. Every
+  // minute, an open battle whose price is REPRICE_GAP (10 points) or more off Hypewar's estimate gets a swap from the
+  // house that moves it to the estimate, up to REPRICE_MAX_MUSDC per battle. Off switch: REPRICE=off.
+  if (process.env.REPRICE !== "off" && scanDue) await repricePass(endsDue);
   // Settled markets whose liquidity hasn't been pulled back yet (a few per tick, in random order so a market that
   // keeps failing can't hold a slot forever).
   const { rows: settled } = await pool.query<MarketRow>(
@@ -809,9 +817,39 @@ async function tick() {
   }
 }
 
+/** One repricing pass (see tick): at most REPRICE_PER_PASS swaps, the biggest gaps first. */
+async function repricePass(endsDue: () => Promise<void>) {
+  const { rows: open } = await pool.query<MarketRow & { house_reprice_spent: number }>(
+    `SELECT m.* FROM markets m WHERE m.status = 'open' AND m.picks_closed_at IS NULL AND m.market_pda IS NOT NULL
+     AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now()`);
+  const live = open.filter((m) => tradingEndOf(m) > Date.now() + 120_000 && Number(m.house_reprice_spent) < REPRICE_MAX_MUSDC);
+  if (!live.length) return;
+  const prices = await pricesFor(live.map((m) => m.market_pda)); // cached chain prices, to pick candidates cheaply
+  const gaps: { m: (typeof live)[number]; p: number; gap: number }[] = [];
+  for (const m of live) {
+    const price = prices[m.market_pda]?.p;
+    const p = (await modelFor(m).catch(() => null))?.p;
+    if (typeof price !== "number" || typeof p !== "number" || !Number.isFinite(p)) continue;
+    if (Math.abs(p - price) >= REPRICE_GAP) gaps.push({ m, p, gap: Math.abs(p - price) });
+  }
+  gaps.sort((x, y) => y.gap - x.gap);
+  for (const { m, p } of gaps.slice(0, REPRICE_PER_PASS)) {
+    await endsDue();
+    try {
+      const t = await repriceMarket(m.market_pda, p, REPRICE_MAX_MUSDC - Number(m.house_reprice_spent));
+      if (!t) continue;
+      forgetPrice(m.market_pda);
+      await pool.query("UPDATE markets SET house_repriced_at = now(), house_repriced_p = $2, house_reprice_spent = house_reprice_spent + $3 WHERE id = $1",
+        [m.id, p, t.amount / 1e6]);
+      console.log(`[battles] ${m.id} repriced ${(t.priceBefore * 100).toFixed(0)}% → ${(t.priceAfter * 100).toFixed(0)}% (estimate ${(p * 100).toFixed(0)}%), house paid ${(t.amount / 1e6).toFixed(2)} mUSDC${t.capped ? " (budget reached)" : ""}: ${t.sig}`);
+    } catch (e) { console.warn(`[battles] reprice failed for ${m.id}: ${(e as Error).message.slice(0, 200)}`); }
+  }
+}
+const REPRICE_PER_PASS = 5;
+
 const TICK_TIMEOUT_MS = 5 * 60_000;
-/** How often open battles are checked for a result that already looks decided (was every 10 min: a battle could be
- *  bought at a stale price from the house's liquidity for that long), and how many may be closed per pass. */
+/** How often open battles are checked against Hypewar's estimate (repricing, and the optional early close), and how
+ *  many may be closed per pass. */
 const DECIDED_SCAN_MS = Number(process.env.DECIDED_SCAN_SECONDS ?? 60) * 1000;
 const DECIDED_PER_PASS = 10;
 let lastDecidedScan = 0;
