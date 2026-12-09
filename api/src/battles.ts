@@ -7,7 +7,7 @@ import { createMemoInstruction } from "@solana/spl-memo";
 import { inTx, pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
 import { config } from "./config.js";
-import { getFollowerTotal, getStreams, getStreamsById, getUsers } from "./twitch.js";
+import { getFollowerTotal, getStreams, getStreamsById, getUsers, type TwitchStream } from "./twitch.js";
 import { CU, randomU48 } from "@pm-amm/sdk";
 import { fairProbability, type ModelPoint, goLiveProbability, groupProbabilities } from "./model.js";
 import { END_GRACE_MS, TRADING_SHARE, decideGroup, decideOutcome, endReadingLate, isNothingToClaim, isPmAmmResolve, lineOf, looksDecided, needsLpPull, tradingEndOf } from "./outcome.js";
@@ -170,34 +170,51 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   const startPriceBps = goLive ? Math.round(Math.min(0.8, Math.max(0.2, goLiveProbability(Math.round(opts.minutes * 60), false))) * 10_000) : await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line);
   const battleSecs = Math.round(opts.minutes * 60);
   const start = new Date();
-  // A 429 while the SDK reads accounts (before anything is sent) is safe to retry; anything later is not
-  // (the transaction may have landed — a retry would open a duplicate market).
-  const createMarket = async (input: Parameters<typeof client.send.createMarket>[0]) => {
-    for (let attempt = 0; ; attempt++) {
-      try { return await client.send.createMarket(input); } catch (e) {
-        const msg = String((e as Error).message);
-        if (attempt >= 3 || !/failed to get info about account[\s\S]*429/.test(msg)) throw e;
-        await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
-      }
-    }
-  };
-  const res = await createMarket({
-    name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : goLive ? `HW golive ${ua.login}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32),
-    // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`.
-    durationSecs: Math.max(300, Math.round(battleSecs * TRADING_SHARE)),
-    initialPriceBps: startPriceBps,
-    depositUsdc: opts.liquidity,
-  });
-  const pda = String(res.marketPda);
   const end = new Date(start.getTime() + battleSecs * 1000);
+  // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`. Same start as the DB row, so
+  // the on-chain end and tradingEndOf() agree (the SDK's createMarket took its own clock, seconds after `start`).
+  const endTs = Math.floor(start.getTime() / 1000) + Math.max(300, Math.round(battleSecs * TRADING_SHARE));
+  const marketId = randomU48();
+  const pda = client.marketPda(marketId).toBase58();
   const title = ub ? `${ua.display_name} vs ${ub.display_name}` : goLive ? `${ua.display_name} goes live` : `${ua.display_name} over ${opts.line!.toLocaleString("en-US")} ${opts.metric === "peak_viewers" ? "peak viewers" : "followers gained"}`;
+  const kind = goLive ? "go_live" : ou ? "over_under" : "live_battle";
+  // Saved as a 'draft' BEFORE anything is sent (same as groups): if the send fails, times out after landing, or a
+  // redeploy stops it half-way, the DB still knows the market and its PDA, and the worker opens or drops the draft
+  // once the chain says whether it exists (reconcileDrafts) — the house's liquidity is never in a market nobody tracks.
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status)
-     VALUES ($1, $2, $3, 'twitch', $4, $5, $6, $7, $8, $9, false, 'open') RETURNING id`,
-    [pda, goLive ? "go_live" : ou ? "over_under" : "live_battle", title, opts.metric, side(ua), ub ? side(ub) : null,
+     VALUES ($1, $2, $3, 'twitch', $4, $5, $6, $7, $8, $9, false, 'draft') RETURNING id`,
+    [pda, kind, title, opts.metric, side(ua), ub ? side(ub) : null,
       goLive ? { type: "go_live" } : ou ? { type: "threshold", threshold: opts.line, base: opts.metric === "peak_viewers" ? "peak" : "delta_abs" } : { type: opts.metric === "peak_viewers" ? "peak" : "delta_abs" },
       start, end],
   );
+  const authority = client.walletPubkey();
+  const ixs = async () => [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: CU.HEAVY }),
+    await client.ix.initializeMarket({
+      authority, marketId, endTs, initialPriceBps: startPriceBps,
+      name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : goLive ? `HW golive ${ua.login}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32),
+    }),
+    await client.ix.depositLiquidity({ signer: authority, market: new PublicKey(pda), amount: Math.floor(opts.liquidity * 1e6) }),
+  ];
+  // A 429 while building the instructions (account reads, nothing sent) is retried. A send is never retried here: the
+  // worker settles that from the chain, and a second send for the same market id could only fail anyway.
+  let built: TransactionInstruction[] | undefined;
+  for (let attempt = 0; !built; attempt++) {
+    try { built = await ixs(); } catch (e) {
+      if (attempt >= 3 || !/429/.test(String((e as Error).message))) {
+        await pool.query("DELETE FROM markets WHERE id = $1 AND status = 'draft'", [rows[0].id]); // nothing was sent
+        throw e;
+      }
+      await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
+    }
+  }
+  try {
+    await withTimeout(client.sendIxs(built), 90_000, "create market");
+  } catch (e) {
+    throw new Error(`market ${pda} may or may not exist on-chain (saved as draft ${rows[0].id}; the worker opens it if it landed) — check before creating it again: ${(e as Error).message}`);
+  }
+  await pool.query("UPDATE markets SET status = 'open' WHERE id = $1 AND status = 'draft'", [rows[0].id]);
   const id = rows[0].id;
   // The market is live now: a failed start snapshot must not look like a failed creation (a retry would open a
   // duplicate market and lock liquidity twice). The worker keeps snapshotting it every minute anyway.
@@ -370,10 +387,20 @@ export async function setGroupWinner(groupPda: string, leg: number, reason: stri
 }
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
-async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean; onDecided?: () => Promise<void> } = {}) {
+type Streams = { body: { data: TwitchStream[] }; raw: string; url: string };
+async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean; onDecided?: () => Promise<void>; streams?: Streams } = {}) {
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE id = $1", [marketId]);
   const m = rows[0];
   if (!m) throw new Error(`market ${marketId} not found`);
+  // A reading that could decide the market early only while it is still open (the line watcher and the tick can both
+  // reach it; the second must not post another end memo).
+  if (opts.endIf && m.status !== "open") throw new Error(`market ${marketId} is no longer open`);
+  // Live streams already read by the line watcher (one Helix call for many markets): this market's entries only.
+  const streamsFor = async (ids: string[]): Promise<Streams> => {
+    if (!opts.streams) return getStreamsById(ids);
+    const data = opts.streams.body.data.filter((x) => ids.includes(x.user_id));
+    return { body: { data }, raw: JSON.stringify({ data }), url: opts.streams.url };
+  };
   const t = new Date();
 
   let values: { a: number; b?: number };
@@ -382,14 +409,14 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
   let source: string;
   if (m.metric === "goes_live") {
     // Value = the live stream's start time (unix s), 0 when offline — settles on Twitch's own started_at.
-    const r = await getStreamsById([m.side_a.id]);
+    const r = await streamsFor([m.side_a.id]);
     const s = r.body.data.find((x) => x.user_id === m.side_a.id);
     values = { a: s ? Math.floor(new Date(s.started_at).getTime() / 1000) : 0 };
     raw = r.raw;
     source = r.url;
   } else if (m.metric === "peak_viewers") {
     // By channel id (stored at creation), so a streamer renaming mid-battle still reads; offline = 0.
-    const r = await getStreamsById(sb ? [m.side_a.id, sb.id] : [m.side_a.id]);
+    const r = await streamsFor(sb ? [m.side_a.id, sb.id] : [m.side_a.id]);
     const v = (id: string) => r.body.data.find((s) => s.user_id === id)?.viewer_count ?? 0;
     values = sb ? { a: v(m.side_a.id), b: v(sb.id) } : { a: v(m.side_a.id) };
     raw = r.raw;
@@ -621,6 +648,34 @@ async function takeDueEndReadings(handled: Set<string>) {
     console.warn(`[battles] end of ${jobs[i].key.startsWith("g:") ? `group ${jobs[i].key.slice(2)}` : jobs[i].key} failed: ${(e as Error).message}`));
 }
 
+/**
+ * Battles saved as a draft whose creation didn't finish (send failed or timed out, or a redeploy stopped it): once the
+ * transaction can no longer be pending, the chain decides. Market there → open it (the worker reads, settles and
+ * recovers its liquidity as usual; a late first reading sends it to review). Not there 15 minutes on → drop the draft
+ * (nothing was created). Group legs are left alone: their drafts are kept for manual cancel + recovery.
+ */
+async function reconcileDrafts() {
+  const { rows } = await pool.query<MarketRow & { created_at: Date }>(
+    `SELECT * FROM markets WHERE status = 'draft' AND kind <> 'group_leg' AND market_pda IS NOT NULL
+     AND created_at < now() - interval '3 minutes' ORDER BY created_at LIMIT 5`);
+  if (!rows.length) return;
+  const { client } = await resolverClient();
+  for (const m of rows) {
+    try {
+      const onchain = await withTimeout(client.fetchMarket(new PublicKey(m.market_pda)), 20_000, "fetch market");
+      if (onchain) {
+        await pool.query("UPDATE markets SET status = 'open' WHERE id = $1 AND status = 'draft'", [m.id]);
+        console.log(`[battles] ${m.id}: draft found on-chain (${m.market_pda}) — opened`);
+      } else if (Date.now() - m.created_at.getTime() > 15 * 60_000) {
+        await pool.query("DELETE FROM markets WHERE id = $1 AND status = 'draft'", [m.id]);
+        console.log(`[battles] ${m.id}: draft never created on-chain — dropped`);
+      }
+    } catch (e) {
+      console.warn(`[battles] draft check failed for ${m.id}: ${(e as Error).message}`);
+    }
+  }
+}
+
 /** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
 async function tick() {
   const now = new Date();
@@ -632,6 +687,7 @@ async function tick() {
     await takeDueEndReadings(handled).catch((e) => console.warn(`[battles] end readings check failed: ${(e as Error).message}`));
   };
   await endsDue();
+  await reconcileDrafts().catch((e) => console.warn(`[battles] draft check failed: ${(e as Error).message}`));
   const { rows: all } = await pool.query<MarketRow>("SELECT * FROM markets WHERE status IN ('open','proposed','review') AND market_pda IS NOT NULL ORDER BY end_ts");
   // Battles that just ended first (any the end-reading pass above skipped, e.g. go-live still in its grace period),
   // while resolves and claims of older battles (slow on-chain calls) can wait for the end of the tick.
@@ -721,16 +777,16 @@ async function tick() {
   }
   // Picks closed early: open battles whose result already looks decided (Hypewar's estimate ≥ 95% for one side) while
   // on-chain trading is still open. Nobody picks most battles, so their price stays at the opening odds; without this,
-  // anyone could buy the near-certain winner at that stale price from the house's liquidity. Every 10 min, at most 5
-  // per pass. Off switch: CLOSE_DECIDED=off.
-  if (process.env.CLOSE_DECIDED !== "off" && Date.now() - lastDecidedScan >= 10 * 60_000) {
+  // anyone could buy the near-certain winner at that stale price from the house's liquidity. Every minute
+  // (DECIDED_SCAN_SECONDS), at most DECIDED_PER_PASS per pass. Off switch: CLOSE_DECIDED=off.
+  if (process.env.CLOSE_DECIDED !== "off" && Date.now() - lastDecidedScan >= DECIDED_SCAN_MS) {
     lastDecidedScan = Date.now();
     const { rows: open } = await pool.query<MarketRow>(
       `SELECT m.* FROM markets m WHERE m.status = 'open' AND m.picks_closed_at IS NULL AND m.market_pda IS NOT NULL
        AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now() ORDER BY m.end_ts`);
     let closed = 0;
     for (const m of open) {
-      if (closed >= 5) break;
+      if (closed >= DECIDED_PER_PASS) break;
       if (tradingEndOf(m) <= Date.now() + 60_000) continue;
       await endsDue();
       const p = (await modelFor(m).catch(() => null))?.p;
@@ -754,21 +810,25 @@ async function tick() {
 }
 
 const TICK_TIMEOUT_MS = 5 * 60_000;
+/** How often open battles are checked for a result that already looks decided (was every 10 min: a battle could be
+ *  bought at a stale price from the house's liquidity for that long), and how many may be closed per pass. */
+const DECIDED_SCAN_MS = Number(process.env.DECIDED_SCAN_SECONDS ?? 60) * 1000;
+const DECIDED_PER_PASS = 10;
 let lastDecidedScan = 0;
-async function lockedTick() {
+
+/** Run `fn` only if this process gets the session advisory lock `lockId` (one runner across API instances). */
+async function withTryLock(lockId: number, what: string, fn: () => Promise<void>) {
   const db = await pool.connect();
   let broken: Error | undefined;
-  const onErr = (e: Error) => { broken = e; console.warn(`[battles] lock connection error: ${e.message}`); };
-  db.on("error", onErr); // a dropped connection mid-tick must not crash the process
+  const onErr = (e: Error) => { broken = e; console.warn(`[battles] ${what} lock connection error: ${e.message}`); };
+  db.on("error", onErr); // a dropped connection mid-run must not crash the process
   try {
-    const { rows } = await db.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_ID]);
+    const { rows } = await db.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [lockId]);
     if (!rows[0].ok) return;
-    const slow = setTimeout(() => console.warn(`[battles] tick still running after ${TICK_TIMEOUT_MS / 60_000} min`), TICK_TIMEOUT_MS);
     try {
-      await tick(); // the lock is held until the work really finishes (no overlapping ticks)
+      await fn(); // the lock is held until the work really finishes (no overlapping runs)
     } finally {
-      clearTimeout(slow);
-      await db.query("SELECT pg_advisory_unlock($1)", [LOCK_ID]).catch((e) => { broken = e; });
+      await db.query("SELECT pg_advisory_unlock($1)", [lockId]).catch((e) => { broken = e; });
     }
   } finally {
     db.off("error", onErr);
@@ -776,7 +836,52 @@ async function lockedTick() {
   }
 }
 
+async function lockedTick() {
+  await withTryLock(LOCK_ID, "tick", async () => {
+    const slow = setTimeout(() => console.warn(`[battles] tick still running after ${TICK_TIMEOUT_MS / 60_000} min`), TICK_TIMEOUT_MS);
+    try { await tick(); } finally { clearTimeout(slow); }
+  });
+}
+
+/**
+ * Line watcher. A peak over/under is decided the moment the viewer count passes the line, and a go-live market the
+ * moment the stream starts — both public on Twitch in real time. The worker's regular readings come every 1–5 minutes,
+ * so in between anyone calling pm-AMM directly could buy the known winner from the house's liquidity at the old price.
+ * Every WATCH_SECONDS (15 s) this reads every such market still trading in one Helix call per 100 channels; a market
+ * that crossed gets its deciding reading right away (liquidity pulled first, then the end memo and the proposed
+ * result — the same path as the worker's own reading). Runs beside the tick, under a lock of its own: a tick can take
+ * minutes. Off switch: WATCH_SECONDS=0.
+ */
+const WATCH_MS = Number(process.env.WATCH_SECONDS ?? 15) * 1000;
+const WATCH_LOCK_ID = 7_310_446;
+async function watchLines() {
+  const { rows } = await pool.query<MarketRow>(
+    `SELECT * FROM markets WHERE status = 'open' AND market_pda IS NOT NULL AND hidden_at IS NULL AND end_ts > now()
+     AND ((kind = 'over_under' AND metric = 'peak_viewers') OR kind = 'go_live') ORDER BY end_ts`);
+  const trading = rows.filter((m) => tradingEndOf(m) > Date.now() + 5_000); // after that nobody can trade
+  for (let i = 0; i < trading.length; i += 100) {
+    const chunk = trading.slice(i, i + 100);
+    const streams = await getStreamsById([...new Set(chunk.map((m) => m.side_a.id))]);
+    for (const m of chunk) {
+      const s = streams.body.data.find((x) => x.user_id === m.side_a.id);
+      const decides = crossesLine(m);
+      if (!s || !decides) continue;
+      const v = m.kind === "go_live" ? Math.floor(new Date(s.started_at).getTime() / 1000) : s.viewer_count;
+      if (!decides({ a: v })) continue;
+      try {
+        const snap = await snapshotMarket(m.id, { endIf: decides, onDecided: () => pullNow(m), streams });
+        if (snap.memo !== "end") continue;
+        console.log(`[battles] ${m.id} decided between readings (${snap.values.a}) — ${snap.lpPulled ? "liquidity pulled" : "liquidity pull failed, retried by the worker"}`);
+        await propose(m, snap, false);
+      } catch (e) {
+        console.warn(`[battles] line watcher failed for ${m.id}: ${(e as Error).message}`);
+      }
+    }
+  }
+}
+
 let running = false;
+let watching = false;
 let stopping = false;
 let tickStartedAt = 0;
 let lastTickEndedAt = Date.now();
@@ -789,7 +894,7 @@ const STUCK_TICK_MS = 45 * 60_000;
 export async function stopWorker(maxWaitMs: number) {
   stopping = true;
   const until = Date.now() + maxWaitMs;
-  while (running && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  while ((running || watching) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
 }
 
 export function startWorker(intervalMs = 60_000) {
@@ -804,6 +909,15 @@ export function startWorker(intervalMs = 60_000) {
     if (!stopping) setTimeout(loop, Math.max(1_000, intervalMs - (Date.now() - started)));
   };
   loop();
+  if (WATCH_MS > 0) {
+    const watch = async () => {
+      if (stopping) return;
+      watching = true;
+      try { await withTryLock(WATCH_LOCK_ID, "line watcher", watchLines); } catch (e) { console.warn(`[battles] line watcher error: ${(e as Error).message}`); } finally { watching = false; }
+      if (!stopping) setTimeout(watch, WATCH_MS);
+    };
+    setTimeout(watch, WATCH_MS);
+  }
   // Last resort for a hung tick: no end readings would be taken until someone noticed. Exit with an error so Railway
   // restarts the service; the new worker picks up where this one stopped (every step is safe to repeat).
   setInterval(() => {
