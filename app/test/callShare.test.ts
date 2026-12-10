@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BattleSummary } from '../src/hypewar/battleSummary';
 import {
-  callFromTicket, callHeadline, callLabel, callPath, callStatus, callUrl, parseCall, pickShareText, winShareText,
+  xFitsAt, callFromTicket, callHeadline, callLabel, callPath, callStatus, callUrl, parseCall, pickShareText, winShareText,
 } from '../src/hypewar/callShare';
 
 const BETTING = /\b(bet|bets|betting|wager\w*|odds|gambl\w*|stake\w*|payout)\b/i;
@@ -16,13 +16,15 @@ const base: BattleSummary = {
 
 test('call: parses side, whole-percent at and one-decimal x', () => {
   assert.deepEqual(parseCall(new URLSearchParams('side=a&at=34&x=2.9')), { side: 'a', at: 34, x: 2.9 });
-  assert.deepEqual(parseCall({ side: 'b', at: '40.6', x: '2.94' }), { side: 'b', at: 41, x: 2.9 });
+  assert.deepEqual(parseCall({ side: 'b', at: '40.6', x: '2.44' }), { side: 'b', at: 41, x: 2.4 });
   assert.deepEqual(parseCall({ side: ['a', 'b'], at: ['12'] }), { side: 'a', at: 12 });
 });
 
 test('call: clamps at to 1–99 and x to 1–100', () => {
-  assert.deepEqual(parseCall({ side: 'a', at: '0', x: '0.2' }), { side: 'a', at: 1, x: 1 });
-  assert.deepEqual(parseCall({ side: 'a', at: '100', x: '5000' }), { side: 'a', at: 99, x: 100 });
+  assert.deepEqual(parseCall({ side: 'a', at: '0', x: '0.2' }), { side: 'a', at: 1 }); // x 1 can't come from 1%
+  assert.deepEqual(parseCall({ side: 'a', x: '0.2' }), { side: 'a', x: 1 });
+  assert.deepEqual(parseCall({ side: 'a', at: '100', x: '5000' }), { side: 'a', at: 99 }); // x 100 can't come from 99%
+  assert.deepEqual(parseCall({ side: 'a', x: '5000' }), { side: 'a', x: 100 });
   assert.deepEqual(parseCall({ side: 'a', at: '0.4' }), { side: 'a', at: 1 });
 });
 
@@ -88,4 +90,25 @@ test('call: share text names the pick, challenges, and stays free of betting and
   }
   assert.match(pick, /Can you beat me\?/);
   assert.match(pick, /test tokens/);
+});
+
+test('call: an x that does not fit at is dropped (an edited link), at is kept', () => {
+  assert.deepEqual(parseCall({ side: 'a', at: '60', x: '100' }), { side: 'a', at: 60 });
+  assert.deepEqual(parseCall({ side: 'b', at: '10', x: '1' }), { side: 'b', at: 10 });
+  assert.deepEqual(parseCall({ side: 'a', at: '1', x: '100' }), { side: 'a', at: 1, x: 100 }); // 1% really pays ~100x
+  assert.deepEqual(parseCall({ side: 'a', at: '50', x: '2' }), { side: 'a', at: 50, x: 2 });
+  assert.equal(callPath('tw-42', { side: 'a', at: 60, x: 100 }), '/battles/tw-42/call?side=a&at=60');
+  assert.equal(xFitsAt(34, 2.9), true);
+  assert.equal(xFitsAt(34, 4), false);
+  assert.equal(xFitsAt(34, 2), false);
+  assert.equal(xFitsAt(99, 1), true);
+});
+
+test('call: every real ticket keeps its x', () => {
+  for (let spent = 1; spent <= 200; spent += 0.37) {
+    for (let back = 0.5; back <= 500; back *= 1.013) {
+      const c = callFromTicket('a', spent, back);
+      if (c.at !== undefined && c.x !== undefined) assert.ok(xFitsAt(c.at, c.x), `${spent} → ${back}: ${JSON.stringify(c)}`);
+    }
+  }
 });

@@ -29,17 +29,28 @@ const num = (v: string | undefined): number | undefined => {
 };
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** The call in a share URL's query, or null without a valid side. A bad or missing at / x is just left out. */
+/**
+ * Does a return of `x` fit a pick made at `at`%? A real pick returns about 100/at (at is the average price paid, fees
+ * included), give or take at's rounding to a whole percent and x's to one decimal: allow 15% either way around that.
+ * So "at 1% → 100x" and "at 34% → 2.9x" fit; "at 1% → 1x" and "at 60% → 100x" don’t.
+ */
+export function xFitsAt(at: number, x: number): boolean {
+  const hi = (100 / Math.max(at - 0.5, 0.5)) * 1.15 + 0.05;
+  const lo = (100 / (at + 0.5)) * 0.85 - 0.05;
+  return x >= 1 && x >= lo && x <= hi;
+}
+
+/** The call in a share URL's query, or null without a valid side. A bad or missing at / x is just left out, and so is
+ *  an x that doesn't fit at (someone edited the link): the card never shows a return the price couldn't give. */
 export function parseCall(p: Params): Call | null {
   const side = first(p, 'side');
   if (side !== 'a' && side !== 'b') return null;
-  const at = num(first(p, 'at'));
-  const x = num(first(p, 'x'));
-  return {
-    side,
-    ...(at === undefined ? {} : { at: clamp(Math.round(at), 1, 99) }),
-    ...(x === undefined ? {} : { x: clamp(Math.round(x * 10) / 10, 1, 100) }),
-  };
+  const atN = num(first(p, 'at'));
+  const xN = num(first(p, 'x'));
+  const at = atN === undefined ? undefined : clamp(Math.round(atN), 1, 99);
+  let x = xN === undefined ? undefined : clamp(Math.round(xN * 10) / 10, 1, 100);
+  if (at !== undefined && x !== undefined && !xFitsAt(at, x)) x = undefined;
+  return { side, ...(at === undefined ? {} : { at }), ...(x === undefined ? {} : { x }) };
 }
 
 /** A call from what the player paid for what they got: at = the average price, x = tokens back per token in. */
