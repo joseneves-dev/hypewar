@@ -16,6 +16,7 @@ import { REPRICE_GAP, REPRICE_MAX_MUSDC, repriceMarket } from "./reprice.js";
 import { forgetPrice, pricesFor } from "./prices.js";
 import { saveEvidence } from "./evidence.js";
 import { runLimited } from "./runLimited.js";
+import { claimDecision, type DecisionClaim } from "./decisionClaim.js";
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
 export { EVIDENCE_DIR } from "./evidence.js";
@@ -390,7 +391,11 @@ export async function setGroupWinner(groupPda: string, leg: number, reason: stri
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
 type Streams = { body: { data: TwitchStream[] }; raw: string; url: string };
-async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean; onDecided?: () => Promise<void>; streams?: Streams } = {}) {
+async function snapshotMarket(marketId: string, opts: {
+  memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean; onDecided?: () => Promise<void>; streams?: Streams;
+  /** The end reading's claim, taken by the caller (endReading): no end memo once it is lost. */
+  heldClaim?: DecisionClaim;
+} = {}) {
   const { rows } = await pool.query<MarketRow>("SELECT * FROM markets WHERE id = $1", [marketId]);
   const m = rows[0];
   if (!m) throw new Error(`market ${marketId} not found`);
@@ -434,38 +439,32 @@ async function snapshotMarket(marketId: string, opts: { memo?: "start" | "end"; 
   const hash = sha256(doc);
   const decidedEarly = !opts.memo && Boolean(opts.endIf?.(values));
   const memo = opts.memo ?? (decidedEarly ? "end" : undefined);
-  // Decided early: claim the market first, atomically, so only one of the line watcher and the tick pulls the
-  // liquidity, posts the end memo and proposes. Released if anything below fails (the next reading retries).
+  // Decided early: claim the market first (see decisionClaim.ts), so only one of the line watcher and the tick, on
+  // any instance, pulls the liquidity, posts the end memo and proposes. Released if anything below fails (the next
+  // reading retries); on success the caller releases it once the result is proposed.
   const claim = decidedEarly ? await claimDecision(m.id) : null;
-  if (decidedEarly && !claim) throw new AlreadyDeciding(m.id);
+  if (claim === "closed") throw new AlreadyDeciding(m.id);
+  if (claim === "busy") {
+    // Another runner is deciding it right now. This reading is still a plain reading of an open market: record it
+    // (no memo, no liquidity pull), so the battle's data has no gap if that runner is slow.
+    console.warn(`[battles] ${m.id} decision claimed by another runner — recording this reading without deciding`);
+    return recordSnapshot(m, {}, { t, values, doc, hash, memo: undefined, decidedEarly: false, line, claim: null });
+  }
   try {
     return await recordSnapshot(m, opts, { t, values, doc, hash, memo, decidedEarly, line, claim });
   } catch (e) {
-    if (claim) await releaseDecision(m.id, claim).catch((re) => console.warn(`[battles] ${m.id} decision claim release failed: ${(re as Error).message}`));
+    await claim?.release();
     throw e;
   }
 }
 
-/** Early decisions claimed by another runner are skipped quietly (see claimDecision). */
+/** The market is no longer open by the time its deciding reading could be claimed: nothing to decide. */
 class AlreadyDeciding extends Error {
-  constructor(id: string) { super(`market ${id} is already being decided`); }
-}
-/** A claim older than this was abandoned (process died between claim and proposal): another runner may take it. */
-const DECISION_CLAIM_TTL = "10 minutes";
-/** Claim an open market's early decision: one conditional UPDATE, so of two runners exactly one gets it. Returns the
- *  claim's timestamp (ms precision, so the JS Date round-trips and the release only clears that same claim), or null if the market is taken or no longer open. */
-async function claimDecision(id: string): Promise<Date | null> {
-  const { rows } = await pool.query<{ deciding_at: Date }>(
-    `UPDATE markets SET deciding_at = date_trunc('milliseconds', clock_timestamp()) WHERE id = $1 AND status = 'open'
-     AND (deciding_at IS NULL OR deciding_at < now() - $2::interval) RETURNING deciding_at`, [id, DECISION_CLAIM_TTL]);
-  return rows[0]?.deciding_at ?? null;
-}
-async function releaseDecision(id: string, claim: Date) {
-  await pool.query("UPDATE markets SET deciding_at = NULL WHERE id = $1 AND status = 'open' AND deciding_at = $2", [id, claim]);
+  constructor(id: string) { super(`market ${id} is no longer open`); }
 }
 
-/** An early decision: the deciding reading (claimed, see snapshotMarket), then the proposed result. If the proposal
- *  fails the claim is released so the next reading retries. Null when another runner holds the claim. */
+/** An early decision: the deciding reading (claimed, see snapshotMarket), then the proposed result. The claim is
+ *  released afterwards either way (a failed proposal is retried by the next reading). Null when the market closed. */
 async function decideEarly(m: MarketRow, opts: Parameters<typeof snapshotMarket>[1]) {
   let snap: Awaited<ReturnType<typeof snapshotMarket>>;
   try {
@@ -474,20 +473,20 @@ async function decideEarly(m: MarketRow, opts: Parameters<typeof snapshotMarket>
     if (e instanceof AlreadyDeciding) return null;
     throw e;
   }
-  if (snap.memo === "end") {
-    try {
+  try {
+    if (snap.memo === "end") {
+      if (snap.claim?.lost()) throw new Error(`market ${m.id}: decision claim lost before proposing (the next reading retries)`);
       await propose(m, snap, false);
-    } catch (e) {
-      if (snap.claim) await releaseDecision(m.id, snap.claim).catch(() => {});
-      throw e;
     }
+  } finally {
+    await snap.claim?.release();
   }
   return snap;
 }
 
 async function recordSnapshot(
-  m: MarketRow, opts: { onDecided?: () => Promise<void> },
-  r: { t: Date; values: { a: number; b?: number }; doc: string; hash: string; memo: "start" | "end" | undefined; decidedEarly: boolean; line: number | undefined; claim?: Date | null },
+  m: MarketRow, opts: { onDecided?: () => Promise<void>; heldClaim?: DecisionClaim },
+  r: { t: Date; values: { a: number; b?: number }; doc: string; hash: string; memo: "start" | "end" | undefined; decidedEarly: boolean; line: number | undefined; claim?: DecisionClaim | null },
 ) {
   const { t, values, doc, hash, memo, decidedEarly, line } = r;
   // A reading anchored on Solana keeps a file of its own; the rest go into the battle's file for the day.
@@ -500,6 +499,8 @@ async function recordSnapshot(
   if (decidedEarly && opts.onDecided) {
     lpPulled = await opts.onDecided().then(() => true, (e) => { console.warn(`[battles] ${m.id} liquidity pull failed: ${(e as Error).message}`); return false; });
   }
+  // The claim's connection dropped during the pull: another runner may hold the market now. No end memo from here.
+  if ((r.claim ?? opts.heldClaim)?.lost()) throw new Error(`market ${m.id}: decision claim lost before the end memo`);
   if (memo) {
     // b= for battles, line= for over/unders, neither for go-live and group legs.
     const other = values.b !== undefined ? `:b=${values.b}` : line !== undefined ? `:line=${line}` : "";
@@ -669,22 +670,33 @@ async function pullNow(m: MarketRow) {
 async function endReading(m: MarketRow) {
   // Same claim as an early decision: a line crossed (or a stream started) right at the end must not get two end memos.
   const claim = await claimDecision(m.id);
-  if (!claim) return; // the line watcher is deciding it, or it's no longer open
+  if (claim === "closed") return; // decided meanwhile
+  if (claim === "busy") {
+    // Held by a live runner (a dead one's lock is freed by Postgres), normally a decision that started just before
+    // the end. Loud, because if it is stuck this battle's end reading is not being taken; retried next pass.
+    console.error(`[battles] ${m.id} END READING SKIPPED: its decision is claimed by another runner (since ${await decidingSince(m.id)}) — retrying next pass`);
+    return;
+  }
   try {
     let end: { hash: string; memoSig: string | null; takenAt?: Date };
     try {
-      end = await snapshotMarket(m.id, { memo: "end" });
+      end = await snapshotMarket(m.id, { memo: "end", heldClaim: claim });
     } catch (e) {
       if (!endReadingLate(m, Date.now())) throw e; // retry next tick while still inside the window
       console.warn(`[battles] ${m.id} end snapshot failed after grace: ${(e as Error).message} — sending to review`);
       end = { hash: "unavailable", memoSig: null };
     }
+    if (claim.lost()) throw new Error(`market ${m.id}: decision claim lost before proposing (retried next pass)`);
     // Late = the reading was TAKEN too long after the end (not just that this tick started late).
     await propose(m, end, !end.takenAt || endReadingLate(m, end.takenAt.getTime()));
-  } catch (e) {
-    await releaseDecision(m.id, claim).catch(() => {});
-    throw e;
+  } finally {
+    await claim.release();
   }
+}
+
+async function decidingSince(id: string): Promise<string> {
+  const { rows } = await pool.query<{ deciding_at: Date | null }>("SELECT deciding_at FROM markets WHERE id = $1", [id]).catch(() => ({ rows: [] }));
+  return rows[0]?.deciding_at?.toISOString() ?? "unknown";
 }
 
 const END_READINGS_AT_ONCE = 5;

@@ -39,3 +39,21 @@ export async function inTx<T>(fn: (db: pg.PoolClient) => Promise<T>): Promise<T>
     db.release(broken);
   }
 }
+
+/**
+ * A connection of its own, outside the pool, for a session advisory lock held while slow work runs (minutes of
+ * on-chain calls): it doesn't take one of the pool's connections for that long, and closing it (or the process dying)
+ * frees the lock. Its error handler stays on for its whole life, so a drop never crashes the process.
+ */
+export async function connectDedicated(onError: (e: Error) => void): Promise<pg.Client> {
+  const client = new pg.Client({
+    connectionString: config.databaseUrl,
+    connectionTimeoutMillis: 10_000,
+    statement_timeout: 55_000,
+    query_timeout: 65_000,
+    keepAlive: true,
+  });
+  client.on("error", onError);
+  await client.connect();
+  return client;
+}
