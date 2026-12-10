@@ -742,12 +742,20 @@ async function reconcileDrafts() {
   }
 }
 
-/** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window. */
-async function tick() {
+/** The connection holding the worker's session lock broke: Postgres has dropped the lock, so another instance may
+ *  start a tick. The running one stops at its next step instead of working alongside it. */
+class LockLost extends Error {
+  constructor(what: string) { super(`${what} lock connection lost — stopping until the next run`); }
+}
+
+/** One tick of the worker: snapshot open markets, propose at end, resolve after the dispute window.
+ *  `lockLost`: true once the lock's connection broke — checked between steps (endsDue runs before each one). */
+async function tick(lockLost: () => boolean = () => false) {
   const now = new Date();
   const handled = new Set<string>();
   let lastEndCheck = 0;
   const endsDue = async () => {
+    if (lockLost()) throw new LockLost("tick");
     if (Date.now() - lastEndCheck < END_CHECK_EVERY_MS) return;
     lastEndCheck = Date.now();
     await takeDueEndReadings(handled).catch((e) => console.warn(`[battles] end readings check failed: ${(e as Error).message}`));
@@ -930,7 +938,7 @@ const DECIDED_PER_PASS = 10;
 let lastDecidedScan = 0;
 
 /** Run `fn` only if this process gets the session advisory lock `lockId` (one runner across API instances). */
-async function withTryLock(lockId: number, what: string, fn: () => Promise<void>) {
+async function withTryLock(lockId: number, what: string, fn: (lockLost: () => boolean) => Promise<void>) {
   const db = await pool.connect();
   let broken: Error | undefined;
   const onErr = (e: Error) => { broken = e; console.warn(`[battles] ${what} lock connection error: ${e.message}`); };
@@ -939,7 +947,7 @@ async function withTryLock(lockId: number, what: string, fn: () => Promise<void>
     const { rows } = await db.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [lockId]);
     if (!rows[0].ok) return;
     try {
-      await fn(); // the lock is held until the work really finishes (no overlapping runs)
+      await fn(() => broken !== undefined); // the lock is held until the work really finishes (no overlapping runs)
     } finally {
       await db.query("SELECT pg_advisory_unlock($1)", [lockId]).catch((e) => { broken = e; });
     }
@@ -950,9 +958,9 @@ async function withTryLock(lockId: number, what: string, fn: () => Promise<void>
 }
 
 async function lockedTick() {
-  await withTryLock(LOCK_ID, "tick", async () => {
+  await withTryLock(LOCK_ID, "tick", async (lockLost) => {
     const slow = setTimeout(() => console.warn(`[battles] tick still running after ${TICK_TIMEOUT_MS / 60_000} min`), TICK_TIMEOUT_MS);
-    try { await tick(); } finally { clearTimeout(slow); }
+    try { await tick(lockLost); } finally { clearTimeout(slow); }
   });
 }
 
@@ -967,7 +975,7 @@ async function lockedTick() {
  */
 const WATCH_MS = Number(process.env.WATCH_SECONDS ?? 15) * 1000;
 const WATCH_LOCK_ID = 7_310_446;
-async function watchLines() {
+async function watchLines(lockLost: () => boolean) {
   const { rows } = await pool.query<MarketRow>(
     `SELECT * FROM markets WHERE status = 'open' AND market_pda IS NOT NULL AND hidden_at IS NULL AND end_ts > now()
      AND ((kind = 'over_under' AND metric = 'peak_viewers') OR kind = 'go_live') ORDER BY end_ts`);
@@ -976,6 +984,7 @@ async function watchLines() {
     const chunk = trading.slice(i, i + 100);
     const streams = await getStreamsById([...new Set(chunk.map((m) => m.side_a.id))]);
     for (const m of chunk) {
+      if (lockLost()) throw new LockLost("line watcher");
       const s = streams.body.data.find((x) => x.user_id === m.side_a.id);
       const decides = crossesLine(m);
       if (!s || !decides) continue;
