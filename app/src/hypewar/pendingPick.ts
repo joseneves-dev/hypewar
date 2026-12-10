@@ -5,7 +5,8 @@
  */
 import type { Side } from './types';
 
-export interface PendingPick { side: Side; usdc: number; at: number }
+/** `shownRaw`: the shares (raw, 6 decimals) the slip showed when the fan tapped — the price they agreed to. */
+export interface PendingPick { side: Side; usdc: number; at: number; shownRaw?: number }
 /** What the slip knows right now. `funding` is GuestAutoFund's last state ('start' | 'done' | 'error' | null). */
 export interface PendingEnv {
   open: boolean; connected: boolean; guest: boolean; signer: boolean;
@@ -39,6 +40,25 @@ export function decidePending(p: PendingPick, e: PendingEnv): PendingDecision {
   // (or just landed and the balance hasn't been re-read yet).
   if (e.fundedBefore && e.funding === null) return { kind: 'cancel', reason: NOT_ENOUGH };
   return { kind: 'wait', step: 'funds' };
+}
+
+/** Does the slip still show the remembered pick? Placing it is only right when side and stake are what the fan tapped. */
+export function pendingMatches(p: PendingPick, side: Side, usdc: number): boolean {
+  return p.side === side && p.usdc === usdc;
+}
+
+/** How far the price may move against the fan between what they saw and what they get, before asking again. */
+export const SLIPPAGE = 0.03;
+
+/**
+ * The fresh quote against the shares the fan agreed to (`shownRaw`, 0 when nothing was shown): 'moved' when it is more
+ * than 3% worse (show the new payout and ask for a second tap), else the minimum shares to sign for — never more than
+ * 3% below what they saw, never above what the pool gives now.
+ */
+export function slippageCheck(shownRaw: number, q: { sharesRaw: number; minOut: number }): { kind: 'moved' } | { kind: 'ok'; minOut: number } {
+  if (!(shownRaw > 0)) return { kind: 'ok', minOut: q.minOut };
+  if (q.sharesRaw < shownRaw * (1 - SLIPPAGE)) return { kind: 'moved' };
+  return { kind: 'ok', minOut: Math.min(q.sharesRaw, Math.max(q.minOut, Math.floor(shownRaw * (1 - SLIPPAGE)))) };
 }
 
 export const PENDING_STEPS: { id: PendingStep; label: string }[] = [

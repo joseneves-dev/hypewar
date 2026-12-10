@@ -17,6 +17,16 @@ const PROGRAM_ERRORS: Record<number, string> = {
 };
 
 export const MAINNET_HINT = 'Your wallet is probably on Solana Mainnet. Switch it to Solana Devnet (Phantom / Solflare: Settings → Developer / Testnet mode) and try again. MetaMask has no Solana Devnet yet — use Phantom or Solflare.';
+/** The pm-AMM SDK chunk didn't download (offline, flaky network, or a new deploy replaced it). */
+export const SDK_LOAD_FAILED = 'Couldn’t load the Solana tools for this page — check your connection and tap again. If it keeps failing, reload the page.';
+
+/** A dynamic import (code chunk) that failed to load, as webpack / browsers report it. */
+export function isChunkLoadError(err: unknown): boolean {
+  const e = err as { name?: string; message?: string } | null;
+  if (!e) return false;
+  return e.name === 'ChunkLoadError' || /Loading chunk [\w-]+ failed|Loading CSS chunk|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i.test(e.message ?? '');
+}
+
 export const GENERIC_FAIL = 'The pick didn’t go through — try again in a moment.';
 
 /** `guest`: the in-browser guest wallet, which is always on devnet — never tell its owner to switch networks. */

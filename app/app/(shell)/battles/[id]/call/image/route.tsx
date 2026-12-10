@@ -4,11 +4,14 @@ import { CHALLENGE, callHeadline, callLabel, callStatus, parseCall } from '../..
 import { Avatar, CYAN, OG_BG, OG_FOOTNOTE, OG_SIZE, PINK, VIOLET, Chip, Wordmark, ogCache } from '../../../../../../src/hypewar/ogKit';
 
 /* The "I called it" preview image for /battles/<id>/call?side=…&at=…&x=… (an opengraph-image file can't read the query).
- * Win or pick comes from the battle's settled result, never from the URL. */
+ * Win or pick comes from the battle's settled result, never from the URL — read fresh (not Next's 60 s cache), and
+ * kept only briefly until the battle is settled, so a "Share win" right after the result gets the win card. */
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const call = parseCall(new URL(req.url).searchParams);
-  const s = /^tw-\d+$/.test(id) ? await getBattleSummary(id) : null;
+  const s = /^tw-\d+$/.test(id) ? await getBattleSummary(id, { fresh: true }) : null;
   const status = s && call ? callStatus(s, call.side) : null;
   const headline = s && call ? callHeadline(callLabel(s, call.side), call, status!) : null;
   const who = s && call ? (call.side === 'b' && s.b ? s.b : s.a) : null;
@@ -42,6 +45,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         </div>
       </div>
     ),
-    { ...OG_SIZE, headers: ogCache(Boolean(headline)) },
+    { ...OG_SIZE, headers: ogCache(Boolean(headline), s?.state !== 'settled') },
   );
 }

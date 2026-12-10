@@ -26,7 +26,8 @@ import { useLazyPmAmm } from '../../hypewar/useLazyPmAmm';
 import { refreshBalances, useMusdcBalance } from './WalletBar';
 import { addCost, refreshPositions } from '../../hypewar/stakes';
 import { SOL_SHORT, betErrorMessage } from '../../hypewar/betErrors';
-import { FUNDING_FAILED, NOT_ENOUGH, decidePending, stepStates, type PendingPick, type PendingStep } from '../../hypewar/pendingPick';
+import { FUNDING_FAILED, NOT_ENOUGH, decidePending, pendingMatches, slippageCheck, stepStates, type PendingPick, type PendingStep } from '../../hypewar/pendingPick';
+import { isChunkLoadError, SDK_LOAD_FAILED } from '../../hypewar/betErrors';
 
 // Battles are backed with ~100 test mUSDC: a 25 bet moves 50/50 to about 57%, a 100 bet would swing it to ~75%.
 const QUICK = [5, 10, 25, 50];
@@ -99,7 +100,11 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
   const closeToast = useCallback(() => setToast(false), []);
   const short = real && connected && balance !== null && usdc > balance;
 
-  const finish = (sig?: string, won = shares) => {
+  // The shares on screen (raw): the on-chain quote, or the estimate at the listed price before the first chain read.
+  const shownRaw = quote && quote.sharesRaw > 0 ? quote.sharesRaw : Math.floor(shares * 1e6);
+
+  const finish = (sig?: string, won = shares, pick: Pick<PendingPick, 'side' | 'usdc'> = { side, usdc }) => {
+    const { side, usdc } = pick;
     const id = sig ? `${sig.slice(0, 4)}…${sig.slice(-4)}` : `HW-${Math.floor(Date.now() / 1000).toString(36).toUpperCase().slice(-5)}`;
     setTicket({ side, usdc, win: won, id, sig });
     setPhase('done');
@@ -120,30 +125,34 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     // No wallet yet: one tap does it all — guest wallet (test key), test funds, then this pick (the effect below).
     // Phantom/Solflare via the link under the button. A tap while the guest wallet is still being funded waits too.
     if (!connected || (guest && guestFunding === 'start')) {
-      setPending({ side, usdc, at: Date.now() });
+      // The fan chose this side by tapping: from here a price arriving (chain read) must not move it to the favourite.
+      picked.current = true;
+      setPending({ side, usdc, at: Date.now(), shownRaw });
       setPendingStep(connected ? 'funds' : 'wallet');
       if (!connected) playNow();
       return;
     }
     if (!anchorWallet) return setVisible(true);
     if (short) return setError(NOT_ENOUGH);
-    await place();
+    await place({ side, usdc, shownRaw });
   };
 
-  /** Sign and send the pick on the slip (side + stake): from the button, or from a pending one-tap pick. */
-  const place = async () => {
+  /** Sign and send a pick: the one on the slip (the button), or a pending one-tap pick — its side, stake and the shares
+   *  shown when the fan tapped, never whatever the slip shows by the time the wallet is ready. */
+  const place = async (pick: Pick<PendingPick, 'side' | 'usdc' | 'shownRaw'> = { side, usdc, shownRaw }) => {
     if (!anchorWallet) return;
+    const { side, usdc } = pick;
     setError(null);
     setPhase('signing');
     const done = (sig: string, got: number) => {
       if (publicKey) addCost(publicKey.toBase58(), chain!.address!, side, usdc); // stake for My bets P/L
-      finish(sig, got);
+      finish(sig, got, pick);
       chain?.refresh?.();
       refreshBalances();
       refreshPositions();
       setSolCheck((n) => n + 1);
     };
-    let expected = shares;
+    let expected = (pick.shownRaw ?? 0) / 1e6;
     try {
       const lib = pm.lib ?? (await pm.load());
       const market = new PublicKey(chain!.address!);
@@ -155,17 +164,16 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
         setPhase('idle');
         return;
       }
-      // The user agreed to the shares on screen (the on-chain quote, or the estimate at the listed price before the
-      // first chain read): if the price has moved more than 3% against them since, show the new quote (the slip
-      // re-renders from the fresh reserves) and ask for a second click.
-      const shownRaw = quote && quote.sharesRaw > 0 ? quote.sharesRaw : Math.floor(shares * 1e6);
-      if (shownRaw > 0 && q.sharesRaw < shownRaw * 0.97) {
+      // The user agreed to the shares on screen when they tapped: if the price has moved more than 3% against them
+      // since, show the new quote (the slip re-renders from the fresh reserves) and ask for a second tap.
+      const shownRaw = pick.shownRaw ?? 0;
+      const slip = slippageCheck(shownRaw, q);
+      if (slip.kind === 'moved') {
         setError(`Price moved: you’d now get ${(q.sharesRaw / 1e6).toFixed(2)} shares (was ${(shownRaw / 1e6).toFixed(2)}). Check the new payout and confirm again.`);
         setPhase('idle');
         return;
       }
-      // Slippage is measured from what the user saw (never more than 3% below it).
-      const minOut = shownRaw > 0 ? Math.min(q.sharesRaw, Math.max(q.minOut, Math.floor(shownRaw * 0.97))) : q.minOut;
+      const minOut = slip.minOut;
       expected = q.sharesRaw / 1e6;
       const sig = await lib.signingClient(connection, anchorWallet).send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.round(usdc * 1e6), minOut);
       done(sig, expected);
@@ -177,7 +185,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
         const st = await connection.getSignatureStatus(sig, { searchTransactionHistory: true }).catch(() => null);
         if (st?.value && !st.value.err) return done(sig, expected);
         setError(st?.value?.err ? betErrorMessage(JSON.stringify(st.value.err), guest) : 'Not confirmed yet — check “My picks” in a minute before trying again.');
-      } else setError(betErrorMessage(msg, guest));
+      } else setError(isChunkLoadError(err) ? SDK_LOAD_FAILED : betErrorMessage(msg, guest));
       if (SOL_SHORT.test(msg)) setSolLow(true);
       setPhase('idle');
     }
@@ -201,8 +209,10 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     }
     setPending(null);
     if (d.kind === 'cancel') { if (d.reason) setError(d.reason); return; }
+    // The slip should still show the tapped pick (changing it drops the pending one): if it somehow doesn't, ask again.
+    if (!pendingMatches(pending, side, usdc)) { setError('Your pick changed while your wallet was set up — check it and tap again.'); return; }
     setAutoPlacing(true);
-    void placeRef.current().finally(() => setAutoPlacing(false));
+    void placeRef.current(pending).finally(() => setAutoPlacing(false));
   }, [pending, pendingTick, open, connected, guest, anchorWallet, guestFunding, balance, publicKey]);
   /** The fan changed the pick (side or stake): the remembered one-tap pick no longer stands. */
   const cancelPending = () => setPending(null);
@@ -373,7 +383,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
           </button>
           {auto && (
             <div className="hx-steps" role="status" aria-live="polite">
-              <ol className="hx-steps__list" aria-label={`${musdc(usdc, usdc % 1 ? 2 : 0)} on ${outcomeLabel(m, side, true)}`}>
+              <ol className="hx-steps__list" aria-label={`${musdc(pending?.usdc ?? usdc, (pending?.usdc ?? usdc) % 1 ? 2 : 0)} on ${outcomeLabel(m, pending?.side ?? side, true)}`}>
                 {stepStates(autoPlacing ? 'placing' : pendingStep).map((st) => (
                   <li key={st.id} className={`hx-steps__item is-${st.state}`} aria-current={st.state === 'current' ? 'step' : undefined}>
                     <span className="hx-steps__mark" aria-hidden="true">{st.state === 'done' ? <IconCheck size={12} /> : st.state === 'current' ? <span className="ax-spinner ax-spinner--sm" /> : null}</span>
@@ -389,6 +399,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
               <button type="button" className="hw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => setVisible(true)}>Connect it (Devnet)</button></p>
           )}
           {guestFunding === 'start' && !auto && <p role="status" className="hx-slip__disclaimer">Getting your test funds (1,000 mUSDC)…</p>}
+          {open && real && pm.failed && !error && <p role="status" className="hx-slip__disclaimer">Couldn’t load the Solana tools for this page — retrying. Check your connection; payouts shown are estimates until it loads.</p>}
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
           {open && real && connected && balance !== null && (balance < 1 || short || solLow) && guestFunding !== 'start' && !auto && (
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>

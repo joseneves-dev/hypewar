@@ -1,5 +1,6 @@
 /* Server-side battle summary for link previews, search metadata, the sitemap and the server-rendered battle text.
  * Uses the light /battles list. */
+import { cache } from 'react';
 import { API_TARGET as API, serverHeaders } from './apiProxy';
 
 export interface Side { login: string; displayName: string; image?: string }
@@ -27,16 +28,23 @@ export function previewLine(s: BattleSummary): string {
   return `${s.question} The result is being settled from the public evidence.`;
 }
 
-/** Every battle on the site (newest first, hidden ones left out), or null when the API didn't answer. Cached 60 s and
- *  shared by everything that renders in one request (metadata, page, image). */
-export async function fetchBattleList(): Promise<ListBattle[] | null> {
+async function readList(fresh: boolean): Promise<ListBattle[] | null> {
   try {
     // X's crawler gives up after a few seconds: a slow API means the plain preview, not a hung request.
-    const r = await fetch(`${API}/battles`, { next: { revalidate: 60 }, headers: serverHeaders(), signal: AbortSignal.timeout(5_000) });
+    const r = await fetch(`${API}/battles`, { ...(fresh ? { cache: 'no-store' as const } : { next: { revalidate: 60 } }), headers: serverHeaders(), signal: AbortSignal.timeout(5_000) });
     return r.ok ? ((await r.json()) as ListBattle[]) : null;
   } catch {
     return null;
   }
+}
+/** One uncached read per server render (metadata and page share it). */
+const freshList = cache(() => readList(true));
+
+/** Every battle on the site (newest first, hidden ones left out), or null when the API didn't answer. Cached 60 s and
+ *  shared by everything that renders in one request (metadata, page, image). `fresh`: skip Next's 60 s cache — for the
+ *  "I called it" card, whose win must show as soon as the API says the battle is settled (the API keeps it 20 s). */
+export async function fetchBattleList(opts: { fresh?: boolean } = {}): Promise<ListBattle[] | null> {
+  return opts.fresh ? freshList() : readList(false);
 }
 
 /**
@@ -67,10 +75,10 @@ export async function battleExists(id: string): Promise<'yes' | 'no' | 'unknown'
   }
 }
 
-export async function getBattleSummary(id: string): Promise<BattleSummary | null> {
+export async function getBattleSummary(id: string, opts: { fresh?: boolean } = {}): Promise<BattleSummary | null> {
   const n = id.replace(/^tw-/, '');
   try {
-    const list = await fetchBattleList();
+    const list = await fetchBattleList(opts);
     const b = list?.find((x) => String(x.id) === n);
     if (!b) return null;
     const peak = b.metric === 'peak_viewers';
