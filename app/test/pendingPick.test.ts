@@ -2,8 +2,8 @@
 // failures may tell the fan their wallet is on Mainnet (never the guest wallet, which is always on devnet).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FUNDING_FAILED, NOT_ENOUGH, PENDING_TIMEOUT_MS, decidePending, stepStates, type PendingEnv, type PendingPick } from '../src/hypewar/pendingPick';
-import { GENERIC_FAIL, MAINNET_HINT, betErrorMessage } from '../src/hypewar/betErrors';
+import { FUNDING_FAILED, NOT_ENOUGH, PENDING_TIMEOUT_MS, decidePending, pendingMatches, slippageCheck, stepStates, type PendingEnv, type PendingPick } from '../src/hypewar/pendingPick';
+import { GENERIC_FAIL, MAINNET_HINT, betErrorMessage, isChunkLoadError } from '../src/hypewar/betErrors';
 
 const pick: PendingPick = { side: 'a', usdc: 5, at: 1_000_000 };
 const env = (over: Partial<PendingEnv> = {}): PendingEnv => ({
@@ -59,4 +59,29 @@ test('other failures read the same for every wallet', () => {
     assert.match(betErrorMessage('insufficient lamports 10, need 2039280', guest), /out of SOL/);
     assert.match(betErrorMessage('429 Too Many Requests', guest), /devnet is busy/);
   }
+});
+
+test('a pending pick is placed only while the slip still shows it', () => {
+  assert.equal(pendingMatches(pick, 'a', 5), true);
+  assert.equal(pendingMatches(pick, 'b', 5), false); // the side flipped (e.g. to the favourite) after the tap
+  assert.equal(pendingMatches(pick, 'a', 10), false);
+});
+
+test('slippage is measured from the shares shown at the tap', () => {
+  // Shown 10 shares at the tap; the price has since moved: 9.8 is within 3%, 9.6 is not (ask again).
+  assert.deepEqual(slippageCheck(10e6, { sharesRaw: 9.8e6, minOut: 9.7e6 }), { kind: 'ok', minOut: 9.7e6 });
+  assert.deepEqual(slippageCheck(10e6, { sharesRaw: 9.6e6, minOut: 9.5e6 }), { kind: 'moved' });
+  // Better than shown: never sign for less than 3% under what the fan saw, nor more than the pool gives.
+  assert.deepEqual(slippageCheck(10e6, { sharesRaw: 11e6, minOut: 9e6 }), { kind: 'ok', minOut: 9.7e6 });
+  assert.deepEqual(slippageCheck(10e6, { sharesRaw: 9.75e6, minOut: 9e6 }), { kind: 'ok', minOut: 9.7e6 });
+  // Nothing shown: the quote's own minimum.
+  assert.deepEqual(slippageCheck(0, { sharesRaw: 9e6, minOut: 8.9e6 }), { kind: 'ok', minOut: 8.9e6 });
+});
+
+test('a failed SDK chunk download is told apart from a failed pick', () => {
+  const ce = new Error('Loading chunk 812 failed.\n(error: https://hypewar.fun/_next/static/chunks/812.js)'); ce.name = 'ChunkLoadError';
+  assert.equal(isChunkLoadError(ce), true);
+  assert.equal(isChunkLoadError(new TypeError('Failed to fetch dynamically imported module: https://x/y.js')), true);
+  assert.equal(isChunkLoadError(new Error('custom program error: 0x1770')), false);
+  assert.equal(isChunkLoadError(null), false);
 });
