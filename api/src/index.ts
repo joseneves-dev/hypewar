@@ -84,7 +84,7 @@ app.get("/health", async (c) => {
   let overdueError: string | undefined;
   const [sol, overdue] = await Promise.all([
     resolverSolCached(),
-    db ? withTimeout(overdueBattles(), OVERDUE_TIMEOUT_MS, "overdue count").catch((e) => {
+    db ? withTimeout(overdueBattlesCached(), OVERDUE_TIMEOUT_MS, "overdue count").catch((e) => {
       const timedOut = /timed out/.test((e as Error).message);
       overdueError = timedOut ? `could not count overdue battles (timed out after ${OVERDUE_TIMEOUT_MS / 1000} s)` : undefined;
       console.warn(`[health] overdue count failed: ${(e as Error).message}`);
@@ -97,6 +97,15 @@ app.get("/health", async (c) => {
 });
 
 const OVERDUE_TIMEOUT_MS = 2_000;
+/** /health is public: reuse one overdue count for 30 s (and share an in-flight one) so repeated hits can't tie up the pool. */
+let overdueCache: { at: number; p: Promise<{ proposed: number; review: number }> } | null = null;
+function overdueBattlesCached(): Promise<{ proposed: number; review: number }> {
+  if (overdueCache && Date.now() - overdueCache.at < 30_000) return overdueCache.p;
+  const p = overdueBattles();
+  overdueCache = { at: Date.now(), p };
+  p.catch(() => { if (overdueCache?.p === p) overdueCache = null; });
+  return p;
+}
 /** Battles stuck after their end: proposed but not resolved on-chain long after they could be (dispute window and
  *  on-chain trading end both over — trading ends at 90% of the battle, at least 5 min after the start; see
  *  outcome.ts tradingEndOf), or waiting in review for an admin. */

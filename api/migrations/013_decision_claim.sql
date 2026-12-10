@@ -1,5 +1,4 @@
 -- Early decisions (peak over/under line crossed, go-live): the line watcher and the worker's tick can both see the
--- deciding reading. Whoever sets deciding_at first (conditional UPDATE while the market is open) pulls the liquidity,
--- posts the end memo and proposes; the other backs off. Cleared again if that path fails; a claim older than
--- 10 minutes counts as abandoned (process died mid-way), so the tick can retry.
+-- deciding reading. The decision itself is claimed with a session advisory lock on a dedicated connection
+-- (src/decisionClaim.ts), which Postgres frees if the process dies; deciding_at is only a marker of who is deciding.
 ALTER TABLE markets ADD COLUMN IF NOT EXISTS deciding_at timestamptz;
