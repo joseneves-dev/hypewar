@@ -15,7 +15,9 @@ import { getTopStreams } from "./twitch.js";
 import { knownMarkets, pricesFor } from "./prices.js";
 import { getStats } from "./stats.js";
 import { PublicKey } from "@solana/web3.js";
-import { tradingEndOf } from "./outcome.js";
+import { TRADING_SHARE, tradingEndOf } from "./outcome.js";
+import { resolverSolCached } from "./funds.js";
+import { PROPOSED_OVERDUE_MIN, REVIEW_OVERDUE_MIN, SOL_WARN_DEFAULT, healthWarnings } from "./healthCore.js";
 import { withdrawAllLp } from "./lp.js";
 
 const app = new Hono();
@@ -75,8 +77,29 @@ app.get("/health", async (c) => {
   const w = workerStatus();
   const worker = process.env.WORKER === "off" ? "off" : Date.now() - w.lastTickEndedAt > 15 * 60_000 ? "stalled" : "ok";
   const ok = db && worker !== "stalled";
-  return c.json({ ok, db, worker, programId: config.pmAmmProgramId.toBase58() }, ok ? 200 : 503);
+  // Extra facts and warnings: reported, never a reason for a non-200 (Railway restarts the service on one).
+  const [sol, overdue] = await Promise.all([
+    resolverSolCached(),
+    db ? overdueBattles().catch((e) => { console.warn(`[health] overdue count failed: ${(e as Error).message}`); return null; }) : null,
+  ]);
+  const solWarnBelow = Number(process.env.HEALTH_SOL_WARN ?? SOL_WARN_DEFAULT);
+  const warnings = healthWarnings({ resolverSol: sol.sol, resolverSolError: sol.error, overdue, solWarnBelow });
+  return c.json({ ok, db, worker, programId: config.pmAmmProgramId.toBase58(), resolverSol: sol, overdue, warnings }, ok ? 200 : 503);
 });
+
+/** Battles stuck after their end: proposed but not resolved on-chain long after they could be (dispute window and
+ *  on-chain trading end both over — trading ends at 90% of the battle, at least 5 min after the start; see
+ *  outcome.ts tradingEndOf), or waiting in review for an admin. */
+async function overdueBattles(): Promise<{ proposed: number; review: number }> {
+  const { rows } = await pool.query<{ proposed: number; review: number }>(
+    `SELECT
+       count(*) FILTER (WHERE m.status = 'proposed' AND r.finalized_at IS NULL AND GREATEST(r.dispute_until,
+         m.start_ts + GREATEST(interval '300 seconds', (m.end_ts - m.start_ts) * ${TRADING_SHARE})) < now() - $1::interval)::int AS proposed,
+       count(*) FILTER (WHERE m.status = 'review' AND COALESCE(r.proposed_at, m.end_ts) < now() - $2::interval)::int AS review
+     FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.status IN ('proposed', 'review')`,
+    [`${PROPOSED_OVERDUE_MIN} minutes`, `${REVIEW_OVERDUE_MIN} minutes`]);
+  return rows[0];
+}
 
 /** Real battles with their latest values and resolution (newest first). Cached 20 s; when it expires, the first
  *  request rebuilds it and every request arriving meanwhile waits for that same rebuild (not one each). */
