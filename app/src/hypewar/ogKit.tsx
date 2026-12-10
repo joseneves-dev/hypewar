@@ -25,6 +25,9 @@ export function Chip({ text, color }: { text: string; color: string }) {
 
 export const OG_FOOTNOTE = 'Test tokens · Not affiliated with Twitch or streamers';
 
-/** ImageResponse defaults to "immutable, 1 year": a preview would keep showing a stale state. A minute instead; the
- *  plain image (the API didn't answer) isn't kept at all. */
-export const ogCache = (ok: boolean) => ({ 'cache-control': ok ? 'public, max-age=60, s-maxage=60, stale-while-revalidate=300' : 'no-store' });
+/** ImageResponse defaults to "immutable, 1 year": a preview would keep showing a stale state. A minute instead (10 s
+ *  when `short`: a state about to change, like a call card before the battle is settled); the plain image (the API
+ *  didn't answer) isn't kept at all. */
+export const ogCache = (ok: boolean, short = false) => ({
+  'cache-control': !ok ? 'no-store' : short ? 'public, max-age=0, s-maxage=10, stale-while-revalidate=10' : 'public, max-age=60, s-maxage=60, stale-while-revalidate=300',
+});
