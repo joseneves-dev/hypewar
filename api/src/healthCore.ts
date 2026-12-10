@@ -13,6 +13,8 @@ export interface HealthFacts {
   resolverSolError?: string;
   /** null = the count couldn't be read (DB error). */
   overdue: { proposed: number; review: number } | null;
+  /** Why the count is missing (e.g. it timed out): reported instead of the generic warning. */
+  overdueError?: string;
   solWarnBelow?: number;
 }
 
@@ -21,7 +23,7 @@ export function healthWarnings(f: HealthFacts): string[] {
   const floor = f.solWarnBelow ?? SOL_WARN_DEFAULT;
   if (f.resolverSol === null) w.push(f.resolverSolError ?? "resolver SOL balance unknown");
   else if (f.resolverSol < floor) w.push(`resolver SOL low: ${f.resolverSol.toFixed(3)} (warn below ${floor})`);
-  if (!f.overdue) w.push("could not count overdue battles");
+  if (!f.overdue) w.push(f.overdueError ?? "could not count overdue battles");
   else {
     if (f.overdue.proposed > 0) w.push(`${f.overdue.proposed} battle(s) proposed but not resolved on-chain ${PROPOSED_OVERDUE_MIN}+ min after they could be`);
     if (f.overdue.review > 0) w.push(`${f.overdue.review} battle(s) in review for ${REVIEW_OVERDUE_MIN}+ min — need an admin decision`);

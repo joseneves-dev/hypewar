@@ -20,6 +20,7 @@ import { resolverSolCached } from "./funds.js";
 import { startSlate, stopSlate } from "./slate.js";
 import { PROPOSED_OVERDUE_MIN, REVIEW_OVERDUE_MIN, SOL_WARN_DEFAULT, healthWarnings } from "./healthCore.js";
 import { withdrawAllLp } from "./lp.js";
+import { withTimeout } from "./solana.js";
 
 const app = new Hono();
 
@@ -79,15 +80,23 @@ app.get("/health", async (c) => {
   const worker = process.env.WORKER === "off" ? "off" : Date.now() - w.lastTickEndedAt > 15 * 60_000 ? "stalled" : "ok";
   const ok = db && worker !== "stalled";
   // Extra facts and warnings: reported, never a reason for a non-200 (Railway restarts the service on one).
+  // The overdue count is bounded: a slow DB must not make the healthcheck itself time out (Railway would restart).
+  let overdueError: string | undefined;
   const [sol, overdue] = await Promise.all([
     resolverSolCached(),
-    db ? overdueBattles().catch((e) => { console.warn(`[health] overdue count failed: ${(e as Error).message}`); return null; }) : null,
+    db ? withTimeout(overdueBattles(), OVERDUE_TIMEOUT_MS, "overdue count").catch((e) => {
+      const timedOut = /timed out/.test((e as Error).message);
+      overdueError = timedOut ? `could not count overdue battles (timed out after ${OVERDUE_TIMEOUT_MS / 1000} s)` : undefined;
+      console.warn(`[health] overdue count failed: ${(e as Error).message}`);
+      return null;
+    }) : null,
   ]);
   const solWarnBelow = Number(process.env.HEALTH_SOL_WARN ?? SOL_WARN_DEFAULT);
-  const warnings = healthWarnings({ resolverSol: sol.sol, resolverSolError: sol.error, overdue, solWarnBelow });
+  const warnings = healthWarnings({ resolverSol: sol.sol, resolverSolError: sol.error, overdue, overdueError, solWarnBelow });
   return c.json({ ok, db, worker, programId: config.pmAmmProgramId.toBase58(), resolverSol: sol, overdue, warnings }, ok ? 200 : 503);
 });
 
+const OVERDUE_TIMEOUT_MS = 2_000;
 /** Battles stuck after their end: proposed but not resolved on-chain long after they could be (dispute window and
  *  on-chain trading end both over — trading ends at 90% of the battle, at least 5 min after the start; see
  *  outcome.ts tradingEndOf), or waiting in review for an admin. */

@@ -27,3 +27,8 @@ test("health: overdue proposed and review battles each warn; unknown count warns
   assert.match(w[1], /^1 battle\(s\) in review/);
   assert.deepEqual(healthWarnings({ resolverSol: 5, overdue: null }), ["could not count overdue battles"]);
 });
+
+test("health: a timed-out overdue count reports its own warning", () => {
+  const w = healthWarnings({ resolverSol: 5, overdue: null, overdueError: "could not count overdue battles (timed out after 2 s)" });
+  assert.deepEqual(w, ["could not count overdue battles (timed out after 2 s)"]);
+});
