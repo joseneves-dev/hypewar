@@ -3,12 +3,15 @@
 // scripts/create-batch.ts by hand. OFF unless AUTO_SLATE=1.
 // Same creation path as POST /battles and create-batch (createBattle: channel checks, minimum followers, opening odds,
 // draft-before-send), same liquidity (100 mUSDC per head-to-head) and the same resolver balance floors.
-// Once per day across restarts and instances: the day's row in slate_runs is inserted before anything is created.
+// Once per day across restarts and instances: the day's row in slate_runs is claimed before anything is created (after
+// the Twitch and DB reads, so a failed read doesn't use up the day). A run that created nothing (crashed, Helix down,
+// no fair pairs, wallet low) leaves the day open and is retried 30+ min later that same day.
 import { pool } from "./db.js";
 import { createBattle } from "./battles.js";
 import { getTopStreams } from "./twitch.js";
 import { resolverFunds } from "./funds.js";
 import { fundsOk, pairChannels, slateDay } from "./slateCore.js";
+import { claimSlateDay, endSlateRun, slateDayState } from "./slateRuns.js";
 
 const env = (name: string, fallback: number) => {
   const v = Number(process.env[name] ?? fallback);
@@ -27,8 +30,10 @@ const CHECK_EVERY_MS = 5 * 60_000;
 /** Low funds: try again this much later the same day (someone may top the wallet up). */
 const LOW_FUNDS_RETRY_MS = 30 * 60_000;
 const GAP_MS = 10_000; // between creations, like create-batch
+/** A run that created nothing: look again this much later (its row is taken again once 30 min old, see slateRuns.ts). */
+const RETRY_EMPTY_MS = 30 * 60_000;
 
-let doneDay: string | null = null; // this process saw the day's slate recorded: no DB query until tomorrow
+let doneDay: string | null = null; // this process saw the day's slate done: no DB query until tomorrow
 let retryAt = 0;
 let slating = false;
 let stopping = false;
@@ -49,14 +54,15 @@ async function runSlate(day: string) {
     console.warn(`[slate] ${day}: resolver low (mUSDC ${f.usdc}, SOL ${f.sol.toFixed(3)}) — skipped, retrying in ${LOW_FUNDS_RETRY_MS / 60_000} min`);
     return;
   }
-  const claim = await pool.query("INSERT INTO slate_runs (day) VALUES ($1) ON CONFLICT (day) DO NOTHING RETURNING day", [day]);
-  doneDay = day;
-  if (!claim.rowCount) return; // another instance (or an earlier run of this one) has it
+  // Then everything that can fail before a battle exists (Helix down, DB blip), still before the claim: a failure
+  // here just retries at the next check instead of using up the day.
+  const streams = (await getTopStreams(100, SLATE.language)).body.data.map((s) => ({ id: s.user_id, login: s.user_login, viewers: s.viewer_count }));
+  const pairs = pairChannels(streams, { minViewers: SLATE.minViewers, maxRatio: SLATE.maxRatio, exclude: await busyChannels() });
+  if (!(await claimSlateDay(pool, day))) return; // another instance has it (check() looks again later)
   const created: string[] = [];
   let note = "";
+  let uncertain = false;
   try {
-    const streams = (await getTopStreams(100, SLATE.language)).body.data.map((s) => ({ id: s.user_id, login: s.user_login, viewers: s.viewer_count }));
-    const pairs = pairChannels(streams, { minViewers: SLATE.minViewers, maxRatio: SLATE.maxRatio, exclude: await busyChannels() });
     for (const [a, b] of pairs) {
       if (created.length >= SLATE.count || stopping) break;
       if (created.length) await new Promise((r) => setTimeout(r, GAP_MS));
@@ -71,18 +77,23 @@ async function runSlate(day: string) {
         const msg = (e as Error).message;
         console.warn(`[slate] ${day}: ${a.login} vs ${b.login} not created: ${msg.slice(0, 300)}`);
         // The market may exist on-chain (saved as a draft, the worker settles it): don't pile more sends on top.
-        if (/may or may not exist on-chain/.test(msg)) { note = "stopped after an uncertain create (see logs)"; break; }
+        if (/may or may not exist on-chain/.test(msg)) { uncertain = true; note = "stopped after an uncertain create (see logs)"; break; }
       }
     }
     if (!note && created.length < SLATE.count) note = `only ${created.length}/${SLATE.count}: not enough live channels with similar audiences`;
+    if (stopping && created.length < SLATE.count) note = `${note ? `${note}; ` : ""}interrupted by shutdown`;
   } catch (e) {
     note = `failed: ${(e as Error).message.slice(0, 200)}`;
     console.warn(`[slate] ${day}: ${note}`);
   } finally {
-    await pool.query("UPDATE slate_runs SET finished_at = now(), note = $2 WHERE day = $1", [day, note || null])
+    // Nothing created (and nothing possibly on-chain): leave the day open, so a later check today tries again.
+    const finished = created.length > 0 || uncertain;
+    if (finished) doneDay = day;
+    else retryAt = Date.now() + RETRY_EMPTY_MS;
+    await endSlateRun(pool, day, note || null, finished)
       .catch((e) => console.warn(`[slate] ${day}: could not record the run's end: ${(e as Error).message}`));
   }
-  console.log(`[slate] ${day}: ${created.length} battle(s) created${note ? ` — ${note}` : ""}`);
+  console.log(`[slate] ${day}: ${created.length} battle(s) created${note ? ` — ${note}` : ""}${created.length || uncertain ? "" : " — retrying later today"}`);
 }
 
 async function check() {
@@ -90,11 +101,12 @@ async function check() {
   if (!day || day === doneDay || Date.now() < retryAt || slating || stopping) return;
   slating = true;
   try {
-    const { rowCount } = await pool.query("SELECT 1 FROM slate_runs WHERE day = $1", [day]);
-    if (rowCount) { doneDay = day; return; }
+    const state = await slateDayState(pool, day);
+    if (state === "done") { doneDay = day; return; }
+    if (state === "wait") return; // a run may be in progress elsewhere; looked at again next check
     await runSlate(day);
   } catch (e) {
-    console.warn(`[slate] check failed: ${(e as Error).message}`);
+    console.warn(`[slate] check failed (retried at the next check): ${(e as Error).message}`);
   } finally {
     slating = false;
   }
