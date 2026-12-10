@@ -15,6 +15,8 @@ export interface BattleSummary {
   scoreA: number | null; scoreB: number | null; unit: string; state: 'live' | 'upcoming' | 'settling' | 'settled'; winner: string | null; startsAt: Date; endsAt: Date;
   /** Group battles: every creator in the group (this one included). */
   names: string[];
+  /** The side that won ('a' = the battle's "yes" outcome), once the battle is settled. */
+  winSide?: 'a' | 'b';
 }
 
 /** The line under a battle's title in a link preview: an invitation until the battle ends (a battle decided early still
@@ -96,7 +98,7 @@ export async function getBattleSummary(id: string): Promise<BattleSummary | null
       : goLive ? (b.outcome === 'yes' ? 'Went live' : 'Stayed offline')
       : line !== undefined ? (b.outcome === 'yes' ? 'Over' : 'Under')
       : b.outcome === 'yes' ? b.side_a.displayName : b.side_b?.displayName ?? null;
-    return { id: b.id, title: b.title, question, goLive, groupOf: names.length || undefined, liveNow: goLive && state === 'live' && Number(b.latest?.a ?? 0) > 0, a: b.side_a, b: b.side_b, line, peak, scoreA: val('a'), scoreB: line !== undefined ? null : val('b'), unit, state, winner, startsAt: new Date(b.start_ts), endsAt: end, names };
+    return { id: b.id, title: b.title, question, goLive, groupOf: names.length || undefined, liveNow: goLive && state === 'live' && Number(b.latest?.a ?? 0) > 0, a: b.side_a, b: b.side_b, line, peak, scoreA: val('a'), scoreB: line !== undefined ? null : val('b'), unit, state, winner, startsAt: new Date(b.start_ts), endsAt: end, names, ...(state === 'settled' && b.outcome ? { winSide: b.outcome === 'yes' ? 'a' as const : 'b' as const } : {}) };
   } catch {
     return null;
   }

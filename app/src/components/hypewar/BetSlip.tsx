@@ -10,7 +10,8 @@ import type { Market, Side, Trade } from '../../hypewar/types';
 import { SWAP_FEE, bettingClosesAt, cleanStake, estShares, isBettingOpen, multiplier, pct, priceOf, musdc, shortWhen } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconBolt, IconCheck, IconInfo, IconTrophy, IconWallet } from '../../hypewar/icons';
-import { battleUrl, xShareUrl } from '../../hypewar/share';
+import { xShareUrl } from '../../hypewar/share';
+import { callFromTicket, callUrl, pickShareText } from '../../hypewar/callShare';
 import { requestTestFunds } from '../../hypewar/faucet';
 import { X_HANDLE, X_URL } from '../../hypewar/contact';
 import { guestFundingState, isGuest, usePlayNow } from '../../hypewar/usePlayNow';
@@ -268,7 +269,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <a href={explorerTx(ticket.sig)} target="_blank" rel="noreferrer" style={{ fontSize: 'var(--ax-text-xs)' }}>View transaction on Solana Explorer ↗</a>
           )}
           <div className="hx-ticket__actions">
-            <a className="ax-btn ax-btn--primary ax-btn--sm" href={xShareUrl(`I picked ${outcomeLabel(m, ticket.side)} — ${musdc(ticket.usdc, ticket.usdc % 1 ? 2 : 0)} in free test tokens pays ${musdc(ticket.win)} if it hits. Who you got? 👀`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share my pick</a>
+            <a className="ax-btn ax-btn--primary ax-btn--sm" href={xShareUrl(pickShareText(outcomeLabel(m, ticket.side), callFromTicket(ticket.side, ticket.usdc, ticket.win)), callUrl(m.id, callFromTicket(ticket.side, ticket.usdc, ticket.win)))} target="_blank" rel="noreferrer">Share my pick</a>
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm" onClick={() => { setPhase('idle'); setTicket(null); }}>Pick again</button>
             <Link className="ax-btn ax-btn--ghost ax-btn--sm" href="/portfolio">View my picks</Link>
           </div>
