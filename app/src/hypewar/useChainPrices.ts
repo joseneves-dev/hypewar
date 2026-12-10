@@ -1,7 +1,7 @@
 'use client';
 /* Live on-chain prices for every market on a page, in a few API calls (GET /prices, 60 per call), refreshed every 30 s while the tab is visible. */
 import { useEffect, useMemo, useState } from 'react';
-import { API_URL } from './chain';
+import { API_URL } from './config';
 import type { Market } from './types';
 import { startPoll } from './poll';
 

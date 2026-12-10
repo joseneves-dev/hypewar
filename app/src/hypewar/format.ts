@@ -71,6 +71,15 @@ export const oddsCaption = (m: Market) =>
 /** Peak-viewer battles are decided by each side's highest reading, not the latest one. */
 export const isPeak = (m: Market) => /peak/i.test(m.metric);
 
+/**
+ * "3 Jan, 14:00" in the visitor's time zone — or, with utc (the server render and the first browser render, which must
+ * match it), "3 Jan, 14:00 UTC": the server doesn't know the visitor's zone, and differing text would break hydration.
+ */
+export function dayTime(ts: number, utc = false): string {
+  const s = new Date(ts).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...(utc ? { timeZone: 'UTC' } : {}) });
+  return utc ? `${s} UTC` : s;
+}
+
 /** "21:35" today, else "3 Jan, 14:00" — local time. */
 export function shortWhen(ts: number, now = Date.now()): string {
   const d = new Date(ts);

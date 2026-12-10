@@ -10,12 +10,12 @@ import Link from 'next/link';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { outcomeLabel, resultText, sideColor } from '../../components/hypewar/ArenaKit';
 import { BigCountdown, CreatorAvatar, CreatorName, HotBadge, LiveDot, Momentum, OddsBar, RaceSpark, heatOf } from '../../components/hypewar/Bits';
-import { compact, multiplier, pct, musdc, scoreOf, isPeak, isBettingOpen, KIND_LABEL } from '../../hypewar/format';
+import { compact, dayTime, multiplier, pct, musdc, scoreOf, isPeak, isBettingOpen, KIND_LABEL } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
-import { useRealBattles } from '../../hypewar/realBattles';
+import { useRealBattles, type InitialBattles } from '../../hypewar/realBattles';
 import { useChainPrices } from '../../hypewar/useChainPrices';
 import { useChainStats } from '../../hypewar/useChainStats';
-import { explorerTx } from '../../hypewar/chain';
+import { explorerTx } from '../../hypewar/config';
 import {
   IconArrowRight, IconBolt, IconCoins, IconEye, IconFlame, IconHourglass, IconRocket,
   IconShield, IconSwords, IconUsers,
@@ -39,7 +39,8 @@ const isFinished = (m: Market) => ['settled', 'refunded', 'disputing', 'review']
 /** A live battle with a clear favourite (80 %+): listed after the close ones, never the featured battle. */
 const lopsided = (m: Market) => Number(m.status === 'live' && Math.min(m.priceA, 1 - m.priceA) < 0.2);
 
-export function Battles() {
+/** initial: the battles the server read for the first HTML (cards in the page source); polling takes over in the browser. */
+export function Battles({ initial }: { initial?: InitialBattles | null } = {}) {
   const now = useNow();
   const [filter, setFilter] = useState<Filter>('all');
 
@@ -51,7 +52,7 @@ export function Battles() {
   const [shown, setShown] = useState(PAGE);
 
   // Real Twitch battles only (API + pm-AMM) — no fictional data anywhere on the page.
-  const realBattles = useRealBattles();
+  const realBattles = useRealBattles(30_000, initial);
   // A link to a section of this page (/#hw-how-title from the beta strip, /#arena from "Live") scrolls before the
   // battles load and push the section down: scroll to it again once they are in.
   useEffect(() => {
@@ -182,7 +183,7 @@ export function Battles() {
                       <span style={{ minWidth: 0 }}>
                         <Link href={`/battles/${m.id}`} className="ax-ranklist__label ax-text-truncate" style={{ display: 'block' }}>{m.title}</Link>
                         <span className="ax-ranklist__meta">
-                          {m.status === 'settled' && m.winner ? resultText(m, m.winner) : m.status === 'live' ? `Live · ends ${new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
+                          {m.status === 'settled' && m.winner ? resultText(m, m.winner) : m.status === 'live' ? `Live · ends ${dayTime(m.endTs, now === null)}` : m.status === 'upcoming' ? 'Starts soon' : m.status === 'review' ? 'Ended · in review' : 'Ended · in dispute window'}
                         </span>
                       </span>
                       <span className="ax-ranklist__value">

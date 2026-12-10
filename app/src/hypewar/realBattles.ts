@@ -6,7 +6,8 @@
  * Ids are "tw-<db id>". Live price comes from the chain (useChainMarket).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { API_URL } from './chain';
+import { dayTime } from './format';
+import { API_URL } from './config';
 import type { Creator, Market, MarketStatus, MetricPoint } from './types';
 import { startPoll } from './poll';
 import { fetchStats } from './useChainStats';
@@ -15,7 +16,7 @@ import { useNow } from './useNow';
 interface ApiSide { login: string; id: string; displayName: string; image: string }
 /** raw_path / sha256 / memo_sig only on memo-anchored readings (the API slims the rest; all are at /markets/:id/snapshots). */
 interface ApiSnapshot { side: 'a' | 'b'; value: string; taken_at: string; raw_path?: string; sha256?: string; memo_sig?: string | null }
-interface ApiBattle {
+export interface ApiBattle {
   id: string; market_pda: string; title: string; metric: 'peak_viewers' | 'follower_gain' | 'goes_live';
   kind?: string; rule?: { threshold?: number; group_pda?: string; leg?: number; legs?: string[]; names?: string[] } | null;
   side_a: ApiSide; side_b: ApiSide | null; start_ts: string; end_ts: string; status: string;
@@ -29,9 +30,11 @@ interface ApiBattle {
 const COLORS = ['var(--ax-viz-violet)', 'var(--ax-viz-cyan)'];
 const creator = (s: ApiSide, i: number): Creator => ({ handle: s.login, displayName: s.displayName, platform: 'twitch', verified: false, followers: 0, color: COLORS[i], image: s.image });
 
-function toMarket(b: ApiBattle): Market {
+/** `now` and `utc` pin the clock and the time zone: the home page's server-rendered list and the browser's first render
+ *  of it must produce the same text (see initialBattles). */
+export function toMarket(b: ApiBattle, { now = Date.now(), utc = false }: { now?: number; utc?: boolean } = {}): Market {
   const end = new Date(b.end_ts).getTime();
-  const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'review' ? 'review' : b.status === 'proposed' ? 'disputing' : Date.now() < new Date(b.start_ts).getTime() ? 'upcoming' : Date.now() < end ? 'live' : 'disputing';
+  const status: MarketStatus = b.status === 'resolved' ? 'settled' : b.status === 'review' ? 'review' : b.status === 'proposed' ? 'disputing' : now < new Date(b.start_ts).getTime() ? 'upcoming' : now < end ? 'live' : 'disputing';
   const snaps = b.snapshots ?? [];
   const line = b.kind === 'over_under' && typeof b.rule?.threshold === 'number' ? b.rule.threshold : undefined;
   const goLive = b.kind === 'go_live';
@@ -55,7 +58,7 @@ function toMarket(b: ApiBattle): Market {
     // List view (no snapshots): one point with the real score. Peak markets → the peak so far (not the latest
     // reading, which is 0 once a channel goes offline); follower over/under → followers gained (the line is a gain).
     // Timestamped inside the scoring window so scoreOf() keeps it after the end.
-    const t = Math.min(Date.now(), end);
+    const t = Math.min(now, end);
     const val = (s: 'a' | 'b') => {
       const sc = b.score?.[s];
       if (goLive) return b.live_since ? 1 : 0;
@@ -70,7 +73,7 @@ function toMarket(b: ApiBattle): Market {
   const endSnap = b.end_memo_sig ? memos.find((s) => s.memo_sig === b.end_memo_sig) : undefined;
   const endReadingAt = endSnap && new Date(endSnap.taken_at).getTime() <= end + 180_000 ? new Date(endSnap.taken_at).getTime() : undefined;
   const metric = goLive ? 'Goes live' : b.metric === 'peak_viewers' ? 'Peak live viewers' : 'Followers gained';
-  const at = new Date(end).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const at = dayTime(end, utc);
   const lineTxt = (line ?? 0).toLocaleString('en-US');
   return {
     id: `tw-${b.id}`,
@@ -116,7 +119,7 @@ function toMarket(b: ApiBattle): Market {
     marketPda: b.market_pda,
     evidence: [
       ...memos.filter((s, i, all) => new Date(s.taken_at).getTime() < end || !all.slice(i + 1).some((x) => new Date(x.taken_at).getTime() >= end)).map((s) => ({ label: new Date(s.taken_at).getTime() >= end ? 'End snapshot' : new Date(s.taken_at).getTime() - new Date(b.start_ts).getTime() < 5 * 60_000 ? 'Start snapshot' : 'End snapshot (line crossed)', sha256: `${(s.sha256 ?? "").slice(0, 6)}…${(s.sha256 ?? "").slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime(), file: s.raw_path /* /evidence/..., served by this site (next.config rewrites) */ })),
-      ...(b.resolve_sig ? [{ label: `Resolved ${b.outcome?.toUpperCase()} on-chain`, sha256: '—', memoSig: b.resolve_sig, t: Date.now() }] : []),
+      ...(b.resolve_sig ? [{ label: `Resolved ${b.outcome?.toUpperCase()} on-chain`, sha256: '—', memoSig: b.resolve_sig, t: now }] : []),
     ],
   };
 }
@@ -133,6 +136,17 @@ export function onClock(m: Market, now: number): Market {
 
 /** How many starts and ends have passed: changes only when some battle's clock status does, so lists re-map then. */
 const boundaries = (list: Market[], now: number) => list.reduce((n, m) => n + Number(now >= m.startTs) + Number(now >= m.endTs), 0);
+
+/** Battles read by the server for the first HTML (home page): the API rows and the time they were mapped at. */
+export interface InitialBattles { rows: ApiBattle[]; at: number }
+
+/** The server-read list as markets, the same on the server and in the browser's first render (same clock, times in UTC);
+ *  the browser's first poll replaces it at once (local times, live pots). Not "loaded" without rows: the page then
+ *  says "Loading…" as before rather than "no battles". */
+export function initialBattles(initial?: InitialBattles | null): Market[] & { loaded?: boolean; failed?: boolean } {
+  if (!initial?.rows.length) return [];
+  return Object.assign(initial.rows.map((b) => toMarket(b, { now: initial.at, utc: true })), { loaded: true });
+}
 
 let cache: Market[] = [];
 /** ms = null hooks retry this often until one read succeeds. */
@@ -211,8 +225,8 @@ async function fetchRealBattle(id: string): Promise<{ m: Market; complete: boole
 /** Real battles list, refreshed every `ms` while the tab is visible (null = until one read works). A failed read keeps the
  *  last list on screen and sets `failed` (until the next read works): with nothing loaded yet, the page says the server
  *  can't be reached instead of "no battles". */
-export function useRealBattles(ms: number | null = 30_000): Market[] & { loaded?: boolean; failed?: boolean } {
-  const [list, setList] = useState<Market[] & { loaded?: boolean; failed?: boolean }>([]);
+export function useRealBattles(ms: number | null = 30_000, initial?: InitialBattles | null): Market[] & { loaded?: boolean; failed?: boolean } {
+  const [list, setList] = useState<Market[] & { loaded?: boolean; failed?: boolean }>(() => initialBattles(initial));
   useEffect(() => {
     let alive = true;
     const stop = startPoll((stopPoll) => {

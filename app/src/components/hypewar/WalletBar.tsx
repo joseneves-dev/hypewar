@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
-import { USDC_MINT } from '../../hypewar/chain';
+import { USDC_MINT } from '../../hypewar/config';
 import { requestTestFunds } from '../../hypewar/faucet';
 import { IconBolt, IconCoins, IconWallet } from '../../hypewar/icons';
 import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
