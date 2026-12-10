@@ -37,6 +37,19 @@ export async function fetchBattleList(): Promise<ListBattle[] | null> {
   }
 }
 
+/**
+ * The battles the home page puts in its first HTML: every one still running or waiting for a result first (the API
+ * lists newest first), then the newest finished ones, `max` in all and in the API's order. The full list (up to 1000)
+ * would make the page several hundred KB; the browser's first poll brings the rest a moment later.
+ */
+export function homeBattles<T extends Pick<ListBattle, 'status'>>(list: readonly T[] | null, max = 60): T[] {
+  if (!list) return [];
+  const finished = (b: T) => b.status === 'resolved';
+  const keep = new Set(list.filter((b) => !finished(b)).slice(0, max));
+  for (const b of list) { if (keep.size >= max) break; if (finished(b)) keep.add(b); }
+  return list.filter((b) => keep.has(b));
+}
+
 /** Is there a battle with this id? 'unknown' when the API didn't answer: the page then renders as before (the browser
  *  retries) instead of telling search engines the battle is gone. */
 export async function battleExists(id: string): Promise<'yes' | 'no' | 'unknown'> {
