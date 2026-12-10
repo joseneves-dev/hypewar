@@ -15,7 +15,7 @@ import { useNow } from '../../hypewar/useNow';
 import { useRealBattles } from '../../hypewar/realBattles';
 import { useChainPrices } from '../../hypewar/useChainPrices';
 import { useChainStats } from '../../hypewar/useChainStats';
-import { explorerTx } from '../../hypewar/chain';
+import { explorerTx } from '../../hypewar/config';
 import {
   IconArrowRight, IconBolt, IconCoins, IconEye, IconFlame, IconHourglass, IconRocket,
   IconShield, IconSwords, IconUsers,

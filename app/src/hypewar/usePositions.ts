@@ -19,16 +19,12 @@ import type { Side } from './types';
 import { readPositions, type ChainPosition, type PositionReaders } from './positions';
 import { fetchRealBattles, fetchRemovedBattles } from './realBattles';
 import { startPoll } from './poll';
+import { costKey } from './stakes';
 
 
-/* ── locally tracked stake ── */
-const costKey = (wallet: string, market: string, side: Side) => `hw:cost:${wallet}:${market}:${side}`;
-export function addCost(wallet: string, market: string, side: Side, usdc: number) {
-  try {
-    const k = costKey(wallet, market, side);
-    localStorage.setItem(k, String((Number(localStorage.getItem(k)) || 0) + usdc));
-  } catch { /* storage unavailable */ }
-}
+/* ── locally tracked stake (stakes.ts) ── */
+export { addCost, refreshPositions } from './stakes';
+
 function getCost(wallet: string, market: string, side: Side): number | null {
   try {
     const v = localStorage.getItem(costKey(wallet, market, side));
@@ -65,7 +61,6 @@ function getPaid(wallet: string, market: string, side: Side): number | null {
   }
 }
 
-export const refreshPositions = () => window.dispatchEvent(new Event('hw:positions'));
 
 /** Every market this site knows (real battles, listed or removed), id → market address.
  *  A failed battle list throws: without it real tickets would silently vanish from "My bets". */

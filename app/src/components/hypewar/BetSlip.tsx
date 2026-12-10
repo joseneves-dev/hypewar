@@ -17,12 +17,13 @@ import { guestFundingState, isGuest, usePlayNow } from '../../hypewar/usePlayNow
 import { inAppBrowser } from '../../hypewar/guestWallet';
 import { Burst, GlowAvatar, HwToast, IconLock, IconTrendDown, IconTrendUp, outcomeLabel, sideColor } from './ArenaKit';
 import { PublicKey } from '@solana/web3.js';
-import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { useAnchorWallet, useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
-import { API_URL, explorerTx, type MarketAccount } from '../../hypewar/chain';
-import { quoteBuy, usePmAmm } from '../../hypewar/usePmAmm';
+import { explorerTx } from '../../hypewar/config';
+import type { MarketAccount } from '../../hypewar/chain';
+import { useLazyPmAmm } from '../../hypewar/useLazyPmAmm';
 import { refreshBalances, useMusdcBalance } from './WalletBar';
-import { addCost, refreshPositions } from '../../hypewar/usePositions';
+import { addCost, refreshPositions } from '../../hypewar/stakes';
 
 // Battles are backed with ~100 test mUSDC: a 25 bet moves 50/50 to about 57%, a 100 bet would swing it to ~75%.
 const QUICK = [5, 10, 25, 50];
@@ -94,9 +95,11 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     window.addEventListener('hw:guest-funding', on);
     return () => window.removeEventListener('hw:guest-funding', on);
   }, []);
-  const pmamm = usePmAmm();
+  const anchorWallet = useAnchorWallet();
   const balance = useMusdcBalance();
   const real = Boolean(chain?.address); // a real devnet market backs this battle
+  // The pm-AMM SDK (quotes, signing) is its own chunk: fetched once the slip is up, only for real markets.
+  const pm = useLazyPmAmm(real);
   // SOL for fees: read once per wallet (and after each pick / top-up), so a wallet that ran dry sees the button first.
   const [solLow, setSolLow] = useState(false);
   const [solCheck, setSolCheck] = useState(0);
@@ -109,7 +112,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
 
   const usdc = Math.max(0, Math.min(10_000, Number(amount) || 0));
   const price = priceOf(m, side);
-  const quote = useMemo(() => (real && chain?.account && usdc > 0 ? quoteBuy(chain.account, side, usdc) : null), [real, chain?.account, side, usdc]);
+  const quote = useMemo(() => (pm.lib && real && chain?.account && usdc > 0 ? pm.lib.quoteBuy(chain.account, side, usdc) : null), [pm.lib, real, chain?.account, side, usdc]);
   const shares = useMemo(() => (quote && quote.sharesRaw > 0 ? quote.sharesRaw / 1e6 : estShares(usdc, price)), [quote, usdc, price]);
   const profit = shares - usdc;
   const fee = usdc * SWAP_FEE;
@@ -139,7 +142,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       return;
     }
     if (!connected) return playNow(); // guest wallet (test key) + auto faucet; Phantom/Solflare via the link below
-    if (!pmamm) return setVisible(true);
+    if (!anchorWallet) return setVisible(true);
     if (guestFunding === 'start') return setError('Getting your test funds — one moment…');
     if (short) return setError('Not enough mUSDC — tap “Get test funds” below.');
     setPhase('signing');
@@ -153,10 +156,11 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
     };
     let expected = shares;
     try {
+      const lib = pm.lib ?? (await pm.load());
       const market = new PublicKey(chain!.address!);
       // Re-read reserves right before signing.
       const fresh = (await chain?.refresh?.()) ?? null;
-      const q = fresh ? quoteBuy(fresh, side, usdc) : null;
+      const q = fresh ? lib.quoteBuy(fresh, side, usdc) : null;
       if (!q || !(q.minOut > 0)) {
         setError('Couldn’t get a price quote from Solana — try again in a moment.');
         setPhase('idle');
@@ -174,7 +178,7 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       // Slippage is measured from what the user saw (never more than 3% below it).
       const minOut = shownRaw > 0 ? Math.min(q.sharesRaw, Math.max(q.minOut, Math.floor(shownRaw * 0.97))) : q.minOut;
       expected = q.sharesRaw / 1e6;
-      const sig = await pmamm.send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.round(usdc * 1e6), minOut);
+      const sig = await lib.signingClient(connection, anchorWallet).send.swap(market, side === 'a' ? 'usdcToYes' : 'usdcToNo', Math.round(usdc * 1e6), minOut);
       done(sig, expected);
     } catch (err) {
       const msg = (err as Error).message || String(err);

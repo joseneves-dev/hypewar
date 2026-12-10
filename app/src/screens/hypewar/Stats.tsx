@@ -6,7 +6,7 @@ import '../../styles/hypewar-screens.css';
  */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { API_URL, explorerAddr, explorerTx } from '../../hypewar/chain';
+import { API_URL, explorerAddr, explorerTx } from '../../hypewar/config';
 import { musdc } from '../../hypewar/format';
 import { IconCoins, IconFlame, IconTrophy, IconUsers } from '../../hypewar/icons';
 import { WhyPmAmm } from '../../components/hypewar/WhyPmAmm';

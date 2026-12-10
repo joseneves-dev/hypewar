@@ -6,7 +6,7 @@
  * Ids are "tw-<db id>". Live price comes from the chain (useChainMarket).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { API_URL } from './chain';
+import { API_URL } from './config';
 import type { Creator, Market, MarketStatus, MetricPoint } from './types';
 import { startPoll } from './poll';
 import { fetchStats } from './useChainStats';

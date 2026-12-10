@@ -1,6 +1,6 @@
 /* Test-funds request. The API serves one claim at a time and answers "busy" to the rest, so two visitors
  * tapping "Play now" together would see an error: wait a few seconds and ask again instead (up to ~45 s). */
-import { API_URL } from './chain';
+import { API_URL } from './config';
 
 export type FaucetReply = { ok: boolean; status: number; body: { error?: string; musdc?: boolean; sol?: boolean; notes?: string[] } };
 
