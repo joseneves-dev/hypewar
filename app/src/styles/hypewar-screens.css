@@ -768,6 +768,15 @@
 .hx-cta.is-busy { color: #fff; background: color-mix(in oklab, var(--sc) 55%, black); border: 0; }
 .hx-slip__disclaimer { display: flex; gap: 6px; margin: 0; font-size: var(--ax-text-xs); color: var(--ax-text-subtle); }
 .hx-slip__disclaimer svg { flex: none; margin-top: 1px; }
+/* one-tap first pick: setting up wallet → getting test tokens → placing pick */
+.hx-steps { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ax-space-3); }
+.hx-steps__list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: var(--ax-text-sm); }
+.hx-steps__item { display: flex; align-items: center; gap: 8px; color: var(--ax-text-subtle); }
+.hx-steps__item.is-current { color: var(--ax-text-strong); font-weight: 600; }
+.hx-steps__item.is-done { color: var(--ax-text-muted); }
+.hx-steps__mark { display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1px solid var(--ax-border); }
+.hx-steps__item.is-done .hx-steps__mark { border-color: transparent; background: color-mix(in oklab, var(--sc) 70%, transparent); color: #fff; }
+.hx-steps__item.is-current .hx-steps__mark { border-color: transparent; }
 
 /* ticket (success) */
 .hx-ticket {
@@ -1516,6 +1525,7 @@
 
 /* Battle page: the question while the live battle loads, and the server-rendered "About this battle" text. */
 .hx-seo-title { margin: 0; padding: var(--ax-space-6) var(--ax-space-6) 0; font-size: var(--ax-text-xl); line-height: 1.25; }
+.hx-callout { margin: var(--ax-space-4) var(--ax-space-4) 0; padding: var(--ax-space-3) var(--ax-space-4); border: 1px solid var(--ax-viz-pink); border-radius: var(--ax-radius-lg, 12px); font-size: var(--ax-text-sm); }
 .hx-about { max-width: 72ch; margin: var(--ax-space-8) auto 0; padding: 0 var(--ax-space-4); font-size: var(--ax-text-sm); color: var(--ax-text-muted); line-height: 1.6; }
 .hx-about__title { margin: 0 0 var(--ax-space-2); font-size: var(--ax-text-base); color: var(--ax-text-strong); }
 .hx-about p { margin: 0 0 var(--ax-space-2); }

@@ -47,7 +47,8 @@ function NavLinks({ variant }: { variant: 'top' | 'tabs' }) {
       {items.map((n) => {
         const on = n.match(path, filter);
         return (
-          <Link key={n.label} href={n.href} className={variant === 'top' ? `hw-nav__link${on ? ' is-on' : ''}` : `hw-tabs__item${on ? ' is-on' : ''}`} aria-current={on ? 'page' : undefined}>
+          // My picks loads the pm-AMM SDK: no prefetch in idle time on every page (hovering it still prefetches).
+          <Link key={n.label} href={n.href} prefetch={n.href === '/portfolio' ? false : undefined} className={variant === 'top' ? `hw-nav__link${on ? ' is-on' : ''}` : `hw-tabs__item${on ? ' is-on' : ''}`} aria-current={on ? 'page' : undefined}>
             {variant === 'tabs' && n.icon}
             {variant === 'top' && n.label === 'Live' && <span className="hw-nav__live" aria-hidden="true" />}
             <span>{n.label}</span>

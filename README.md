@@ -162,7 +162,7 @@ set, the API answers only those calls, admin calls and `/health`; everyone else 
 
 | Endpoint | |
 |---|---|
-| `GET /health` | API + database status |
+| `GET /health` | API, database and worker status; resolver SOL, overdue battles and `warnings` (still 200) |
 | `GET /battles`, `GET /battles/:id` | real battles, snapshots, model odds, resolution |
 | `GET /stats` | traction read from Solana: battles, user bets, unique wallets, volume, claims, LP deposited/returned/net (cached 5 min; page at `/stats`) |
 | `GET /prices?addrs=a,b` | on-chain prices for many markets (cached 60 s) |

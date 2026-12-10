@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
-import { USDC_MINT } from './chain';
+import { USDC_MINT } from './config';
 import { requestTestFunds } from './faucet';
 import { GUEST_WALLET_NAME } from './guestWallet';
 

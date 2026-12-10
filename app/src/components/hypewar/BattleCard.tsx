@@ -7,7 +7,7 @@
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
 import type { Market } from '../../hypewar/types';
-import { compact, isPeak, multiplier, pct, scoreOf, musdc } from '../../hypewar/format';
+import { compact, dayTime, isPeak, multiplier, pct, scoreOf, musdc } from '../../hypewar/format';
 import { IconTrophy, IconUsers } from '../../hypewar/icons';
 import { Countdown, CreatorAvatar, CreatorName, DemoBadge, HotBadge, KindBadge, Momentum, OddsBar, PlatformBadge, StatusBadge, heatOf } from './Bits';
 import { resultText } from './ArenaKit';
@@ -67,7 +67,7 @@ export function BattleCard({ m, now, variant = 'default', link = true }: { m: Ma
                   </span>
                 ) : m.kind === 'go_live' ? (
                   <span className="hw-bcard__target">
-                    {m.liveSince ? <>Live since <b className="ax-num">{new Date(m.liveSince).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</b></> : <>Offline · deadline <b className="ax-num">{new Date(m.endTs).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b></>}
+                    {m.liveSince ? <>Live since <b className="ax-num">{new Date(m.liveSince).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', ...(now === null ? { timeZone: 'UTC' } : {}) })}{now === null ? ' UTC' : ''}</b></> : <>Offline · deadline <b className="ax-num">{dayTime(m.endTs, now === null)}</b></>}
                   </span>
                 ) : <>
                 <span className="hw-bcard__target">

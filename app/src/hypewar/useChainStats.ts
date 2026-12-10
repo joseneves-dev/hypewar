@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { API_URL } from './chain';
+import { API_URL } from './config';
 
 interface ApiStats { totals: { volume: number; wallets: number }; markets: { id: string; volume: number; wallets: number }[] }
 

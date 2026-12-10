@@ -13,7 +13,8 @@ import Link from 'next/link';
 import { pct, priceOf, musdc } from '../../hypewar/format';
 import { useNow } from '../../hypewar/useNow';
 import { IconCoins, IconSwords, IconTrophy, IconWallet } from '../../hypewar/icons';
-import { battleUrl, xShareUrl } from '../../hypewar/share';
+import { xShareUrl } from '../../hypewar/share';
+import { callFromTicket, callUrl, winShareText } from '../../hypewar/callShare';
 import type { Market, Position } from '../../hypewar/types';
 import { TugOfWar } from '../../components/hypewar/Scoreboard';
 import {
@@ -260,7 +261,7 @@ function TicketCard({ r, now, claimed }: { r: Row; now: number | null; claimed: 
         ) : state === 'live' ? (
           <><span>Pays <b className="ax-num">{musdc(payout)}</b> if {outcomeLabel(m, p.side)} takes it</span><span className="ax-num hx-tix__price">at {pct(priceOf(m, p.side))}</span></>
         ) : won ? (
-          <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{musdc(payout)}</b>.</> : null}</span>{m.real && !m.removed && <a className="hw-link" style={{ marginInlineStart: "auto", fontSize: "var(--ax-text-xs)" }} href={xShareUrl(`Called it ✅ ${outcomeLabel(m, p.side)} won — ${r.costKnown ? `my ${musdc(p.cost, 0)} ` : ""}paid ${musdc(payout)} on Hypewar.`, battleUrl(m.id))} target="_blank" rel="noreferrer">Share win</a>}</>
+          <><IconTrophy size={16} /><span>{r.paid ? 'Paid out' : 'Called it'}. {payout > 0 ? <><b className="ax-num">{p.shares.toFixed(1)}</b> shares {r.paid ? 'paid' : 'pay'} <b className="ax-num">{musdc(payout)}</b>.</> : null}</span>{m.real && !m.removed && <a className="hw-link" style={{ marginInlineStart: "auto", fontSize: "var(--ax-text-xs)" }} href={xShareUrl(winShareText(outcomeLabel(m, p.side), callFromTicket(p.side, r.costKnown ? p.cost : 0, payout)), callUrl(m.id, callFromTicket(p.side, r.costKnown ? p.cost : 0, payout)))} target="_blank" rel="noreferrer">Share win</a>}</>
         ) : (
           <span>{outcomeLabel(m, p.side === 'a' ? 'b' : 'a')} took this one. Next battle is yours.</span>
         )}

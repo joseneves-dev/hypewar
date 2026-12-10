@@ -64,6 +64,8 @@ function Arena({ m: demo, now, about }: { m: Market; now: number | null; about?:
     if (v === 'a' || v === 'b') {
       setInitialSide(v);
       // Came from a "Back X" button: bring the bet slip into view if it starts below the fold (phones).
+      // Not on a shared call page (/battles/<id>/call): its "a friend shared their call" banner must stay in view.
+      if (window.location.pathname.endsWith('/call')) return;
       requestAnimationFrame(() => {
         const slip = document.querySelector('.hx-o-slip');
         if (slip && slip.getBoundingClientRect().top > window.innerHeight * 0.6) slip.scrollIntoView({ block: 'start', behavior: 'smooth' });
