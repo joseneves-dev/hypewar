@@ -17,6 +17,7 @@ import { getStats } from "./stats.js";
 import { PublicKey } from "@solana/web3.js";
 import { TRADING_SHARE, tradingEndOf } from "./outcome.js";
 import { resolverSolCached } from "./funds.js";
+import { startSlate, stopSlate } from "./slate.js";
 import { PROPOSED_OVERDUE_MIN, REVIEW_OVERDUE_MIN, SOL_WARN_DEFAULT, healthWarnings } from "./healthCore.js";
 import { withdrawAllLp } from "./lp.js";
 
@@ -370,7 +371,7 @@ const shutdown = async (sig: string) => {
   console.log(`[api] ${sig}: shutting down`);
   server.close();
   const until = Date.now() + 8_000;
-  await stopWorker(8_000);
+  await Promise.all([stopWorker(8_000), stopSlate(8_000)]);
   while (inflight > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
   process.exit(0);
 };
@@ -379,6 +380,7 @@ process.once("SIGINT", () => void shutdown("SIGINT"));
 if (process.env.WORKER !== "off") {
   startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
   startEvidenceCompaction();
+  startSlate(); // daily slate of battles, only with AUTO_SLATE=1
 }
 // Warm /stats so the first visitor after a deploy does not wait for a full pass over Solana.
 setTimeout(() => { void getStats(); }, 20_000).unref(); // starts the first pass; failures are logged inside
