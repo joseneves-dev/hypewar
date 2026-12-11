@@ -37,3 +37,12 @@ test("overall daily cap", () => {
   assert.equal(r.ok, false);
   assert.match((r as { error: string }).error, /daily limit/);
 });
+
+test("house fallback: sends only while the house keeps its floor", async () => {
+  const { houseCanSend, HOUSE_MUSDC } = await import("../src/faucetRules.ts");
+  assert.equal(HOUSE_MUSDC.amount, 100_000_000n); // 100 mUSDC by default
+  assert.equal(HOUSE_MUSDC.floor, 1_000_000_000n); // 1,000 mUSDC kept for battle liquidity
+  assert.equal(houseCanSend(1_100_000_000n, 100_000_000n, 1_000_000_000n), true); // lands exactly on the floor
+  assert.equal(houseCanSend(1_099_999_999n, 100_000_000n, 1_000_000_000n), false);
+  assert.equal(houseCanSend(5_000_000_000n, 0n, 0n), false); // nothing to send
+});

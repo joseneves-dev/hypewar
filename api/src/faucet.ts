@@ -1,5 +1,6 @@
 // Devnet faucet for judges and testers: 1,000 mUSDC (pm-AMM faucet) + a little SOL
-// for fees from the resolver wallet.
+// for fees from the resolver wallet. When the pm-AMM faucet is down (a third-party service; it was paused on 11 Dec
+// 2026), the house sends a smaller amount of its own mUSDC instead (HOUSE_MUSDC in faucetRules.ts).
 // Limits (stored in Postgres, so they survive restarts):
 //   - mUSDC: 1 claim per wallet per hour
 //   - SOL: sent with the claim, and again later ("top-up") when a wallet runs low — every first pick on a new battle
@@ -14,13 +15,14 @@
 // the sends happen outside it (one slow claim doesn't make everyone else wait).
 import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { inTx, pool } from "./db.js";
-import { connection, faucetMusdc, loadFaucetPayer, withTimeout } from "./solana.js";
-import { SOL_DRIP, planClaim, type FaucetCounts } from "./faucetRules.js";
+import { connection, faucetMusdc, loadFaucetPayer, sendHouseMusdc, withTimeout } from "./solana.js";
+import { HOUSE_MUSDC, SOL_DRIP, planClaim, toMusdc, type FaucetCounts } from "./faucetRules.js";
 
 const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 0.75) * LAMPORTS_PER_SOL;
 const FAUCET_LOCK = 7_310_444;
 
-export type FaucetResult = { ok: true; musdc: boolean; sol: boolean; notes: string[] } | { ok: false; status: number; error: string };
+/** `amount`: the mUSDC sent (1,000 from the pm-AMM faucet, less from the house), 0 when none. */
+export type FaucetResult = { ok: true; musdc: boolean; amount: number; sol: boolean; notes: string[] } | { ok: false; status: number; error: string };
 
 const inFlight = new Set<string>(); // one claim per wallet at a time (two at once could both get SOL)
 
@@ -72,17 +74,25 @@ export async function claimFaucet(wallet: string, ip: string | null): Promise<Fa
 
     const notes: string[] = [];
     let musdc = false;
+    let amount = 0;
     let sol = false;
     // The mUSDC request while the balance read finishes: the whole claim stays well under the website's 55 s wait.
-    const [m, b] = await Promise.all([
-      plan.musdc ? faucetMusdc(key).then(() => null, (e: Error) => e) : Promise.resolve(null),
-      balance,
-    ]);
+    // pm-AMM's faucet first; if it fails, the house's own mUSDC (a smaller amount, never under the house's floor).
+    const viaHouse = async (why: Error): Promise<number> => {
+      console.warn(`[faucet] mUSDC upstream failed, sending the house's: ${why.message}`);
+      return (await sendHouseMusdc(pk, HOUSE_MUSDC.amount, HOUSE_MUSDC.floor)) ? toMusdc(HOUSE_MUSDC.amount) : 0;
+    };
+    const sendMusdc = (): Promise<number | Error> =>
+      faucetMusdc(key).then(() => 1000, viaHouse).catch((e: Error) => e);
+    const [m, b] = await Promise.all([plan.musdc ? sendMusdc() : Promise.resolve(0), balance]);
     const bal = b.ok ? { status: "fulfilled" as const, value: b.v } : { status: "rejected" as const, reason: b.e };
     if (plan.musdc) {
-      if (!m) musdc = true;
-      else {
-        console.warn(`[faucet] mUSDC upstream failed: ${m.message}`);
+      if (typeof m === "number" && m > 0) {
+        musdc = true;
+        amount = m;
+      } else {
+        if (m instanceof Error) console.warn(`[faucet] house mUSDC failed: ${m.message}`);
+        else console.warn("[faucet] house mUSDC is at its floor");
         notes.push("mUSDC faucet unavailable right now");
       }
     }
@@ -105,7 +115,7 @@ export async function claimFaucet(wallet: string, ip: string | null): Promise<Fa
       notes.push("SOL drip failed — get devnet SOL at faucet.solana.com");
     }
     if (musdc || sol) await pool.query("UPDATE faucet_claims SET musdc = $2, sol = $3 WHERE id = $1", [plan.id, musdc, sol]);
-    if (musdc || sol) return { ok: true, musdc, sol, notes };
+    if (musdc || sol) return { ok: true, musdc, amount, sol, notes };
     // A top-up for a wallet that still has enough SOL: nothing to give.
     if (!plan.musdc && bal.status === "fulfilled" && bal.value >= plan.solBelow) return { ok: false, status: 429, error: "This wallet already claimed in the last hour" };
     return { ok: false, status: 502, error: notes.join(". ") || "Faucet failed" };
