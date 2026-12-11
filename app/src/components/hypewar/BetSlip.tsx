@@ -226,6 +226,8 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
       const { ok, body: j } = await requestTestFunds(publicKey.toBase58());
       if (!ok) setError(j.error ?? 'Couldn’t get test money — try again later.');
       else if (!j.musdc && !j.sol && j.notes?.length) setError(j.notes.join('. '));
+      // SOL arrived but no mUSDC (the test-money source is down): say so, or the button looks like it did nothing.
+      else if (!j.musdc && j.notes?.some((n) => /mUSDC/.test(n))) setError(j.notes.filter((n) => /mUSDC/.test(n)).join('. '));
       setTimeout(() => { refreshBalances(); setSolCheck((n) => n + 1); }, 1500);
     } catch {
       setError('Couldn’t reach Hypewar for test money — try again in a moment.');
@@ -398,14 +400,14 @@ export function BetSlip({ m, onPlaced, initialSide, chain }: { m: Market; onPlac
             <p className="hx-slip__disclaimer" style={{ textAlign: 'center' }}>No wallet app needed. Have Phantom or Solflare?{' '}
               <button type="button" className="hw-link" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} onClick={() => setVisible(true)}>Connect it (Devnet)</button></p>
           )}
-          {guestFunding === 'start' && !auto && <p role="status" className="hx-slip__disclaimer">Getting your test funds (1,000 mUSDC)…</p>}
+          {guestFunding === 'start' && !auto && <p role="status" className="hx-slip__disclaimer">Getting your test funds…</p>}
           {open && real && pm.failed && !error && <p role="status" className="hx-slip__disclaimer">Couldn’t load the Solana tools for this page — retrying. Check your connection; payouts shown are estimates until it loads.</p>}
           {error && <p role="alert" className="hx-slip__disclaimer" style={{ color: 'var(--ax-danger-500)' }}>{error}</p>}
           {open && real && connected && balance !== null && (balance < 1 || short || solLow) && guestFunding !== 'start' && !auto && (
             <button type="button" className="ax-btn ax-btn--secondary ax-btn--sm ax-btn--block" onClick={getFunds} disabled={funding}>
               <IconWallet className="ax-btn__icon" />
               <span className="ax-btn__label">{funding ? 'Sending test funds…'
-                : balance < 1 || short ? `Get test funds (1,000 mUSDC) — you have ${musdc(balance)}`
+                : balance < 1 || short ? `Get test funds — you have ${musdc(balance)}`
                 : 'Get SOL for fees (free test SOL)'}</span>
             </button>
           )}

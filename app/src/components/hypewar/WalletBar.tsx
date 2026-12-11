@@ -5,7 +5,7 @@ import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { getAssociatedTokenAddressSync } from '@solana/spl-token';
 import { USDC_MINT } from '../../hypewar/config';
-import { requestTestFunds } from '../../hypewar/faucet';
+import { fundsMessage, requestTestFunds } from '../../hypewar/faucet';
 import { IconBolt, IconCoins, IconWallet } from '../../hypewar/icons';
 import { isGuest, usePlayNow } from '../../hypewar/usePlayNow';
 import { exportGuestKey, inAppBrowser } from '../../hypewar/guestWallet';
@@ -68,7 +68,7 @@ export function WalletBar() {
     setMsg(null);
     try {
       const { ok, body: j } = await requestTestFunds(publicKey.toBase58());
-      setMsg(ok ? `Sent${j.musdc ? ' 1,000 mUSDC' : ''}${j.musdc && j.sol ? ' +' : ''}${j.sol ? ' 0.02 SOL for fees' : ''}` : j.error ?? 'Couldn’t get test money — try again later.');
+      setMsg(ok ? fundsMessage(j) : j.error ?? 'Couldn’t get test money — try again later.');
       setTimeout(refreshBalances, 1500);
     } catch {
       setMsg('Couldn’t reach Hypewar for test money — try again in a moment.');

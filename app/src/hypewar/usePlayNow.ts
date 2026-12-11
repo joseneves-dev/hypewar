@@ -30,7 +30,7 @@ export const guestFundingState = () => fundingState;
 
 /**
  * Mounted once (in the providers): when the guest wallet connects with no mUSDC, claim the faucet for it
- * (1,000 test mUSDC + SOL for fees). Emits `hw:guest-funding` (detail: 'start' | 'done' | 'error').
+ * (test mUSDC + SOL for fees). Emits `hw:guest-funding` (detail: 'start' | 'done' | 'error').
  */
 export function GuestAutoFund() {
   const { connection } = useConnection();

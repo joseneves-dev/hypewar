@@ -25,3 +25,18 @@ export function planClaim(c: FaucetCounts, hasIp: boolean): FaucetPlan {
   if (c.claimsDay >= LIMITS.dailyCap) return { ok: false, status: 429, error: "Faucet daily limit reached — try again tomorrow" };
   return { ok: true, musdc, solBelow: musdc ? SOL_DRIP : SOL_TOPUP_BELOW };
 }
+
+// When the pm-AMM faucet is down the house sends its own mUSDC instead: less than the pm-AMM faucet's 1,000 (the house
+// can't refill from anywhere else while that faucet is down, and each battle it opens needs 100), and never below a
+// floor kept for battle liquidity.
+const MUSDC = 1_000_000n; // 6 decimals
+const units = (name: string, fallback: number) => BigInt(Math.round(Number(process.env[name] ?? fallback) * 1e6));
+export const HOUSE_MUSDC = { amount: units("FAUCET_HOUSE_MUSDC", 100), floor: units("HOUSE_MUSDC_FLOOR", 1000) };
+
+/** Whether the house may send `amount` and still keep `floor` (all in base units). */
+export function houseCanSend(balance: bigint, amount: bigint, floor: bigint): boolean {
+  return amount > 0n && balance - amount >= floor;
+}
+
+/** Base units → whole mUSDC for replies (amounts here are whole or tenths, so Number is exact enough). */
+export const toMusdc = (u: bigint) => Number(u) / Number(MUSDC);

@@ -1,8 +1,10 @@
 import { readFile } from "node:fs/promises";
-import { Connection, Keypair } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import anchor from "@anchor-lang/core";
 import { PmAmmClient } from "@pm-amm/sdk";
 import { config } from "./config.js";
+import { houseCanSend } from "./faucetRules.js";
 
 const { AnchorProvider, Wallet } = anchor;
 
@@ -15,7 +17,7 @@ let resolver: Keypair | null = null;
  * Resolver wallet (creates and resolves markets, posts memos).
  * Hosted: RESOLVER_KEYPAIR = the JSON byte array. Local: RESOLVER_KEYPAIR_PATH file.
  */
-async function loadResolver(): Promise<Keypair> {
+export async function loadResolver(): Promise<Keypair> {
   if (!resolver) resolver = parseKey(process.env.RESOLVER_KEYPAIR ?? (await readFile(config.resolverKeypairPath, "utf8")));
   return resolver;
 }
@@ -42,7 +44,8 @@ export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise
   return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Devnet only: 1,000 mUSDC from the pm-AMM faucet (1 claim/wallet/hour). */
+/** Devnet only: 1,000 mUSDC from the pm-AMM faucet (1 claim/wallet/hour). A third-party service: it can be down or
+ *  paused (it was on 11 Dec 2026), and then faucet.ts falls back to sendHouseMusdc. */
 export async function faucetMusdc(wallet: string): Promise<void> {
   const res = await fetch(config.faucetUrl, {
     method: "POST",
@@ -51,4 +54,24 @@ export async function faucetMusdc(wallet: string): Promise<void> {
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`faucet ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
+/**
+ * The house's own mUSDC to `wallet` (the fallback when the pm-AMM faucet is down): `amount` base units from the
+ * resolver's token account, which also holds the house liquidity, so `floor` base units always stay there. Creates the
+ * wallet's token account when it has none (the resolver pays its rent and the fee). Resolves to false, sending nothing,
+ * when the house would go under its floor.
+ */
+export async function sendHouseMusdc(wallet: PublicKey, amount: bigint, floor: bigint): Promise<boolean> {
+  const house = await loadResolver();
+  const from = getAssociatedTokenAddressSync(config.collateralMint, house.publicKey);
+  const bal = await withTimeout(connection.getTokenAccountBalance(from), 8_000, "house mUSDC");
+  if (!houseCanSend(BigInt(bal.value.amount), amount, floor)) return false;
+  const to = getAssociatedTokenAddressSync(config.collateralMint, wallet);
+  const tx = new Transaction().add(
+    createAssociatedTokenAccountIdempotentInstruction(house.publicKey, to, wallet, config.collateralMint),
+    createTransferCheckedInstruction(from, config.collateralMint, to, house.publicKey, amount, bal.value.decimals),
+  );
+  await withTimeout(sendAndConfirmTransaction(connection, tx, [house], { commitment: "confirmed" }), 20_000, "house mUSDC");
+  return true;
 }
