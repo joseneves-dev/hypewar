@@ -190,10 +190,10 @@ export type PreparedBattle = Awaited<ReturnType<typeof prepareBattle>>;
 
 /** Save a prepared battle as a 'draft' with a fresh market id (nothing sent yet). `creator` for a creator's battle. */
 export async function insertDraft(b: PreparedBattle, marketPda: (id: number | bigint) => string,
-  creator?: { wallet: string; liquidity: number; openingP: number; suggestedP: number }) {
+  creator?: { wallet: string; liquidity: number; openingP: number; suggestedP: number }, db: Pick<typeof pool, "query"> = pool) {
   const marketId = randomU48();
   const pda = marketPda(marketId);
-  const { rows } = await pool.query<{ id: string }>(
+  const { rows } = await db.query<{ id: string }>(
     `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status,
        creator, creator_liquidity, opening_p, suggested_p)
      VALUES ($1, $2, $3, 'twitch', $4, $5, $6, $7, $8, $9, false, 'draft', $10, $11, $12, $13) RETURNING id`,
@@ -751,6 +751,8 @@ async function takeDueEndReadings(handled: Set<string>) {
  * recovers its liquidity as usual; a late first reading sends it to review). Not there 15 minutes on → drop the draft
  * (nothing was created). Group legs are left alone: their drafts are kept for manual cancel + recovery.
  */
+/** A creator's draft whose transaction never landed: its blockhash expired after ~1–2 min, so it can't land any more. */
+const CREATOR_DRAFT_MS = 4 * 60_000;
 async function reconcileDrafts() {
   const { rows } = await pool.query<MarketRow & { created_at: Date }>(
     `SELECT * FROM markets WHERE status = 'draft' AND kind <> 'group_leg' AND market_pda IS NOT NULL
@@ -763,7 +765,7 @@ async function reconcileDrafts() {
       if (onchain) {
         await pool.query("UPDATE markets SET status = 'open' WHERE id = $1 AND status = 'draft'", [m.id]);
         console.log(`[battles] ${m.id}: draft found on-chain (${m.market_pda}) — opened`);
-      } else if (Date.now() - m.created_at.getTime() > 15 * 60_000) {
+      } else if (Date.now() - m.created_at.getTime() > ((m as { creator?: string | null }).creator ? CREATOR_DRAFT_MS : 15 * 60_000)) {
         await pool.query("DELETE FROM markets WHERE id = $1 AND status = 'draft'", [m.id]);
         console.log(`[battles] ${m.id}: draft never created on-chain — dropped`);
       }
@@ -885,7 +887,8 @@ async function tick(lockLost: () => boolean = () => false) {
   if (process.env.CLOSE_DECIDED === "on" && scanDue) {
     const { rows: open } = await pool.query<MarketRow>(
       `SELECT m.* FROM markets m WHERE m.status = 'open' AND m.picks_closed_at IS NULL AND m.market_pda IS NOT NULL
-       AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now() ORDER BY m.end_ts`);
+       AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now()
+       AND m.creator IS NULL ORDER BY m.end_ts`); // a creator's pool isn't the house's to pull: it stays tradeable
     let closed = 0;
     for (const m of open) {
       if (closed >= DECIDED_PER_PASS) break;

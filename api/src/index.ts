@@ -279,18 +279,26 @@ app.post("/battles", async (c) => {
  *  limited per network on top of the global limit. */
 const quoteHits = new Map<string, { n: number; reset: number }>();
 const QUOTES_PER_10_MIN = 30;
+function quoteAllowed(ip: string, now: number) {
+  for (const [k, v] of quoteHits) if (v.reset < now) quoteHits.delete(k);
+  const h = quoteHits.get(ip) ?? { n: 0, reset: now + 600_000 };
+  quoteHits.set(ip, h);
+  return ++h.n <= QUOTES_PER_10_MIN;
+}
+/** The request body if it is a JSON object, else {} (null, arrays and broken JSON get the usual "missing field" 400). */
+const jsonObject = (c: { req: { json: () => Promise<unknown> } }) =>
+  c.req.json().then((b) => (b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {}), () => ({}));
 app.post("/create/quote", bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }), async (c) => {
   const ip = clientIp(c) ?? "unknown";
   const now = Date.now();
-  for (const [k, v] of quoteHits) if (v.reset < now) quoteHits.delete(k);
-  const h = quoteHits.get(ip) ?? { n: 0, reset: now + 600_000 };
-  if (++h.n > QUOTES_PER_10_MIN) return c.json({ error: "too many requests — wait a few minutes" }, 429);
-  quoteHits.set(ip, h);
-  const r = await quoteCreatorBattle(await c.req.json().catch(() => ({})));
+  if (!quoteAllowed(ip, now)) { c.header("retry-after", "600"); return c.json({ error: "too many requests — wait a few minutes" }, 429); }
+  const r = await quoteCreatorBattle(await jsonObject(c));
   return r.ok ? c.json(r) : c.json({ error: r.error }, r.status as 400);
 });
 app.post("/create/open", bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }), async (c) => {
-  const r = await openCreatorBattle(await c.req.json().catch(() => ({})), clientIp(c));
+  // Opening checks the channels on Twitch again: it counts toward the same per-network allowance as quotes.
+  if (!quoteAllowed(clientIp(c) ?? "unknown", Date.now())) { c.header("retry-after", "600"); return c.json({ error: "too many requests — wait a few minutes" }, 429); }
+  const r = await openCreatorBattle(await jsonObject(c), clientIp(c));
   return r.ok ? c.json(r) : c.json({ error: r.error }, r.status as 400);
 });
 app.post("/create/:id/confirm", async (c) => {

@@ -54,11 +54,6 @@ export function ModelOdds({ m }: { m: Market }) {
             ? <>The model rates <b>{outcomeLabel(m, fav)}</b> {Math.round(Math.abs(edge) * 100)} points higher than the crowd.</>
             : <>Crowd and model agree within {Math.max(1, Math.round(Math.abs(edge) * 100))} points.</>}
         </p>
-        {m.creator && (
-          <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>
-            Community battle: created by <span className="ax-num" title={m.creator.wallet}>{m.creator.wallet.slice(0, 4)}…{m.creator.wallet.slice(-4)}</span>, who backed the pool with {m.creator.pool.toLocaleString('en-US')} mUSDC. Hypewar settles it from Twitch data.
-          </p>
-        )}
         <p style={{ margin: 0, display: 'flex', gap: 6, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
           <IconInfo size={14} style={{ flex: 'none', marginTop: 1 }} />
           {m.b || !/peak|viewers/i.test(m.metric)
@@ -67,5 +62,16 @@ export function ModelOdds({ m }: { m: Market }) {
         </p>
       </div>
     </section>
+  );
+}
+
+/** A community battle: who created it and what they backed it with. Shown whatever the battle's state. */
+export function CreatorNote({ m }: { m: Market }) {
+  if (!m.creator) return null;
+  const w = m.creator.wallet;
+  return (
+    <p className="ax-card" style={{ margin: 0, padding: 'var(--ax-space-3) var(--ax-space-4)', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>
+      <b style={{ color: 'var(--ax-text-strong)' }}>Community battle.</b> Created by <span className="ax-num" title={w}>{w.slice(0, 4)}…{w.slice(-4)}</span>, who backed the pool with {m.creator.pool.toLocaleString('en-US')} mUSDC. Hypewar settles it from Twitch data.
+    </p>
   );
 }

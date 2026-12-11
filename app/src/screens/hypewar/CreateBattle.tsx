@@ -119,20 +119,39 @@ export function CreateBattle() {
     setError(null);
     setPhase('signing');
     let opened: Awaited<ReturnType<typeof openBattle>> | null = null;
+    let sig: string | null = null;
+    const landed = (id: string, title: string, s: string, pending: boolean) => {
+      setCreated({ id, title, sig: s, pending });
+      setPhase('done');
+      setToast('Your battle is live');
+      refreshBalances();
+    };
     try {
       opened = await openBattle(input, publicKey.toBase58(), pct * 100, pool);
       const tx = Transaction.from(fromB64(opened.tx));
       const signed = await signTransaction(tx);
-      const sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false });
+      sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false });
       setPhase('confirming');
-      await connection.confirmTransaction({ signature: sig, blockhash: tx.recentBlockhash!, lastValidBlockHeight: opened.lastValidBlockHeight }, 'confirmed');
+      const res = await connection.confirmTransaction({ signature: sig, blockhash: tx.recentBlockhash!, lastValidBlockHeight: opened.lastValidBlockHeight }, 'confirmed');
+      if (res.value.err) throw new Error(`transaction failed: ${JSON.stringify(res.value.err)}`);
       const c = await confirmBattle(opened.id).catch(() => ({ status: 'draft' }));
-      setCreated({ id: opened.id, title: opened.title, sig, pending: c.status !== 'open' });
-      setPhase('done');
-      setToast('Your battle is live');
-      refreshBalances();
+      landed(opened.id, opened.title, sig, c.status !== 'open');
     } catch (e) {
       const msg = (e as Error).message || String(e);
+      // Sent but the confirmation failed or timed out: it may still have landed. Ask the chain (and the API) before
+      // calling it a failure, so nobody opens the same battle twice.
+      if (sig && opened && !/transaction failed/.test(msg)) {
+        const st = await connection.getSignatureStatus(sig, { searchTransactionHistory: true }).catch(() => null);
+        if (st?.value && !st.value.err) {
+          const c = await confirmBattle(opened.id).catch(() => ({ status: 'draft' }));
+          return landed(opened.id, opened.title, sig, c.status !== 'open');
+        }
+        if (!st?.value) {
+          setError('Not confirmed yet. Check the battle list in a minute before trying again: it may still open.');
+          setPhase('edit');
+          return;
+        }
+      }
       console.warn('[hypewar] create failed:', msg);
       setError(/reject|denied|cancel/i.test(msg) ? 'Cancelled in your wallet — nothing was sent.'
         : /insufficient|0x1\b/i.test(msg) ? 'Not enough mUSDC or SOL in your wallet — get test funds and try again.'
@@ -151,7 +170,7 @@ export function CreateBattle() {
     const B = mk(quote?.sideB, clean(b), 'var(--ax-viz-cyan)');
     const n = Number(line) || 0;
     const mLabel = kind === 'go_live' ? 'Goes live' : METRICS.find((x) => x.id === metric)!.label;
-    const mk2: MarketKind = kind === 'battle' ? 'live_battle' : kind === 'over_under' ? 'over_under' : 'over_under';
+    const mk2: MarketKind = kind === 'battle' ? 'live_battle' : kind === 'over_under' ? 'over_under' : 'go_live';
     return {
       id: 'preview', kind: mk2, platform: 'twitch', metric: mLabel, metricUnit: unit,
       title: quote?.title ?? (kind === 'battle' ? `${A.displayName} vs ${B.displayName}` : kind === 'go_live' ? `${A.displayName} goes live` : `${A.displayName} over ${n.toLocaleString('en-US')}`),
@@ -160,9 +179,10 @@ export function CreateBattle() {
         : `Will ${A.displayName} get more than ${n.toLocaleString('en-US')} ${unit}?`,
       a: A, b: kind === 'battle' ? B : undefined, threshold: kind === 'over_under' ? n : undefined,
       startTs: start, endTs: start + minutes * 60_000, status: 'live', priceA: pct / 100,
-      volume: 0, traders: 0, liquidity: pool, series: [], trades: [], affiliated: false,
+      volume: 0, traders: 0, picksKnown: true, liquidity: pool, series: [], trades: [], affiliated: false, real: true,
+      creator: { wallet: publicKey?.toBase58() ?? 'you', pool, openingP: pct / 100, suggestedP: suggested === null ? null : suggested / 100 },
     };
-  }, [a, b, kind, metric, line, minutes, pool, pct, quote, now, unit, durLabel]);
+  }, [a, b, kind, metric, line, minutes, pool, pct, quote, now, unit, durLabel, publicKey, suggested]);
 
   const canNext = step === 0 ? true : okA && okB && okLine;
 
@@ -305,11 +325,11 @@ export function CreateBattle() {
                     </fieldset>
                     <fieldset className="hx-fs">
                       <legend>Back the pool (your test mUSDC)</legend>
-                      <div className="hx-chips hx-chips--grid">
+                      <div className="hx-chips hx-chips--grid hx-chips--5">
                         {POOLS.map((s) => (
                           <label key={s} className={`hx-chip hx-chip--stack${pool === s ? ' is-on' : ''}`}>
                             <input type="radio" name="pool" value={s} checked={pool === s} onChange={() => setPool(s)} className="ax-visually-hidden" />
-                            <b className="ax-num">{musdc(s, 0)}</b><small>{s >= 250 ? 'Deep' : s >= 100 ? 'Solid' : 'Starter'}</small>
+                            <b className="ax-num">{s}</b><small>mUSDC · {s >= 250 ? 'Deep' : s >= 100 ? 'Solid' : 'Starter'}</small>
                           </label>
                         ))}
                       </div>
@@ -324,7 +344,10 @@ export function CreateBattle() {
                       <div><dt><IconClock size={14} /> Runs</dt><dd>{durLabel}, starting when you launch</dd></div>
                       <div><dt><IconCoins size={14} /> Your pool</dt><dd className="ax-num">{musdc(pool, 0)}</dd></div>
                     </dl>
-                    <p className="hx-note"><IconInfo size={16} /> Hypewar settles every battle from official Twitch data, with the readings posted on Solana. You sign one transaction that opens the market and puts your mUSDC in its pool.</p>
+                    <p className="hx-note"><IconInfo size={16} /> Hypewar settles every battle from official Twitch data, with the readings posted on Solana. You sign one transaction that opens the market and puts your mUSDC in its pool. The 1% fee share for a market’s owner goes to Hypewar, which settles it.</p>
+                    {kind !== 'battle' && (
+                      <p className="hx-note"><IconInfo size={16} /> If the result becomes certain before picks close ({kind === 'go_live' ? 'the streamer goes live' : 'the line is crossed'}), traders can still buy the winning side from your pool. Pull your pool from My picks as soon as that happens.</p>
+                    )}
                     {connected && !enough && (
                       <div className="ax-alert ax-alert--warning" role="status" style={{ margin: 0 }}>Your wallet has {musdc(balance ?? 0, 0)} — pick a smaller pool or get test funds from the wallet menu.</div>
                     )}

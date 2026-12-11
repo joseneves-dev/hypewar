@@ -27,13 +27,15 @@ export interface MarketTotals { trades: number; wallets: Set<string>; volume: nu
 
 /** Per-market totals from read transactions: user bets/sales (trades; volume = money bet, so a bet sold back isn't
  *  counted twice), claims, and the LP's (resolver's) flows. */
-export function aggregate(txs: TxRow[], tradingEndMs: (market: string) => number, resolver: string): Map<string, MarketTotals> {
+export function aggregate(txs: TxRow[], tradingEndMs: (market: string) => number, resolver: string,
+  creatorOf: (market: string) => string | null | undefined = () => null): Map<string, MarketTotals> {
   const out = new Map<string, MarketTotals>();
   for (const t of txs) {
     let m = out.get(t.market);
     if (!m) out.set(t.market, (m = { trades: 0, wallets: new Set(), volume: 0, claims: 0, paidOut: 0, lpIn: 0, lpOut: 0 }));
     if (t.dRes < -1e-6) m.lpIn += -t.dRes; else if (t.dRes > 1e-6) m.lpOut += t.dRes; // the LP/creator side of every tx
-    if (!t.signer || t.signer === resolver) continue;
+    // A creator's battle: the creator is its LP (opening deposit, pulls, collecting the pool), not a trader.
+    if (!t.signer || t.signer === resolver || t.signer === creatorOf(t.market)) continue;
     const kind = classifyTx(t.d, t.blockTime, tradingEndMs(t.market));
     if (kind === "none") continue;
     m.wallets.add(t.signer);

@@ -105,8 +105,8 @@ async function listSigs(pda: string, until: string | undefined) {
 
 async function compute(): Promise<Stats> {
   const resolver = (await resolverClient()).kp.publicKey.toBase58();
-  const { rows } = await pool.query<{ id: string; kind: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null; lp_pulled_at: Date | null; group_pda: string | null }>(
-    `SELECT m.id, m.kind, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at, r.lp_pulled_at, m.rule->>'group_pda' AS group_pda
+  const { rows } = await pool.query<{ id: string; kind: string; title: string; market_pda: string; status: string; start_ts: Date; end_ts: Date; outcome: string | null; resolve_sig: string | null; lp_recovered_at: Date | null; lp_pulled_at: Date | null; group_pda: string | null; creator: string | null }>(
+    `SELECT m.id, m.kind, m.title, m.market_pda, m.status, m.start_ts, m.end_ts, r.outcome, r.resolve_sig, r.lp_recovered_at, r.lp_pulled_at, m.rule->>'group_pda' AS group_pda, m.creator
      FROM markets m LEFT JOIN resolutions r ON r.market_id = m.id WHERE m.market_pda IS NOT NULL AND m.status <> 'draft' AND m.hidden_at IS NULL ORDER BY m.id`);
   const pdas = rows.map((m) => m.market_pda);
   const { rows: st } = await pool.query<{ market_pda: string; newest_sig: string | null; state_hash: string | null; swept_at: Date | null }>(
@@ -163,7 +163,8 @@ async function compute(): Promise<Stats> {
   const { rows: txs } = await pool.query<{ market_pda: string; signer: string | null; d: number; d_res: number; block_time: string }>(
     "SELECT market_pda, signer, d, d_res, block_time FROM stats_tx WHERE read_at IS NOT NULL AND market_pda = ANY($1)", [pdas]);
   const endOf = new Map(rows.map((m) => [m.market_pda, tradingEndOf(m)]));
-  const per = aggregate(txs.map((t) => ({ market: t.market_pda, signer: t.signer, d: Number(t.d), dRes: Number(t.d_res), blockTime: Number(t.block_time) })), (p) => endOf.get(p) ?? 0, resolver);
+  const creatorOf = new Map(rows.map((m) => [m.market_pda, m.creator]));
+  const per = aggregate(txs.map((t) => ({ market: t.market_pda, signer: t.signer, d: Number(t.d), dRes: Number(t.d_res), blockTime: Number(t.block_time) })), (p) => endOf.get(p) ?? 0, resolver, (p) => creatorOf.get(p));
   const allWallets = new Set<string>();
   const markets: MarketStats[] = rows.map((m) => {
     const a = per.get(m.market_pda);

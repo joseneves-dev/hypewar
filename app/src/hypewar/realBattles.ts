@@ -104,7 +104,7 @@ export function toMarket(b: ApiBattle, { now = Date.now(), utc = false }: { now?
     endReadingAt,
     status,
     // Picks closed early: the pool is empty, so show Hypewar's live estimate (else the on-chain price replaces 0.5).
-    priceA: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? (typeof b.model?.p === 'number' ? b.model.p : b.picks_closed_p) : 0.5,
+    priceA: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? (typeof b.model?.p === 'number' ? b.model.p : b.picks_closed_p) : typeof b.opening_p === 'number' ? b.opening_p : 0.5,
     picksClosed: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? { at: new Date(b.picks_closed_at).getTime(), p: b.picks_closed_p } : undefined,
     houseRepriced: b.house_repriced_at && typeof b.house_repriced_p === 'number' ? { at: new Date(b.house_repriced_at).getTime(), p: b.house_repriced_p } : undefined,
     volume: 0,

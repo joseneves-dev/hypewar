@@ -24,8 +24,10 @@ import { insertDraft, prepareBattle, snapshotMarket, type Metric } from "./battl
 import { checkCreatorLimits, validateCreator, type CreatorCounts } from "./creatorRules.js";
 
 const CREATOR_LOCK = 7_310_460;
-/** The house keeps this much SOL for settlement and memos: creator battles stop opening below it. */
-const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 0.75) * LAMPORTS_PER_SOL;
+/** The house pays each creator market's rent (pm-AMM charges the authority, and it is never returned). Creator battles
+ *  stop opening while the house has less than the faucet/settlement floor plus this reserve, so however many wallets
+ *  someone makes, the house always keeps enough for settlement and its own battles. */
+const SOL_FLOOR = (Number(process.env.RESOLVER_SOL_FLOOR ?? 0.75) + Number(process.env.CREATOR_SOL_RESERVE ?? 1)) * LAMPORTS_PER_SOL;
 /** A creator needs a little SOL for the fee and their LP position account. */
 const CREATOR_MIN_SOL = 0.005 * LAMPORTS_PER_SOL;
 
@@ -37,8 +39,17 @@ const battleInput = (o: Body) => ({
   line: o.line == null || o.line === "" ? undefined : (o.line as number), metric: (o.metric ?? "peak_viewers") as Metric,
   minutes: Number(o.minutes ?? 60), liquidity: 100,
 });
-/** Problems with what the creator typed (wrong channel, line already reached, ...) are theirs to fix: shown as 400. */
-const userError = (e: unknown): Fail => ({ ok: false, status: 400, error: (e as Error).message.slice(0, 300) });
+/** Problems with what the creator typed (wrong channel, line already reached, ...) are theirs to fix: shown as 400.
+ *  Twitch or network failures (raw upstream text, missing credentials) are logged and shown as "try again". */
+const UPSTREAM = /^(Helix |Twitch token|TWITCH_)|fetch failed|abort|timed out|ECONN|ETIMEDOUT|ENOTFOUND|429|5\d\d/i;
+const userError = (e: unknown): Fail => {
+  const msg = String((e as Error)?.message ?? e);
+  if (UPSTREAM.test(msg) && !/^Twitch is unavailable/.test(msg)) {
+    console.warn(`[creator] Twitch check failed: ${msg.slice(0, 300)}`);
+    return { ok: false, status: 503, error: "Couldn't reach Twitch to check the channels — try again in a minute" };
+  }
+  return { ok: false, status: 400, error: msg.slice(0, 300) };
+};
 
 /** Hypewar's suggested opening odds for a battle the creator is setting up. */
 export async function quoteCreatorBattle(o: Body) {
@@ -55,8 +66,8 @@ export async function quoteCreatorBattle(o: Body) {
 async function counts(db: Pick<typeof pool, "query">, wallet: string, ip: string | null): Promise<CreatorCounts> {
   const { rows } = await db.query<{ wallet_open: string; all_open: string; ip_hour: string }>(
     `SELECT
-       (SELECT count(*) FROM markets WHERE creator = $1 AND status IN ('draft', 'open')) AS wallet_open,
-       (SELECT count(*) FROM markets WHERE creator IS NOT NULL AND status IN ('draft', 'open')) AS all_open,
+       (SELECT count(*) FROM markets WHERE creator = $1 AND (status = 'open' OR (status = 'draft' AND created_at > now() - interval '4 minutes'))) AS wallet_open,
+       (SELECT count(*) FROM markets WHERE creator IS NOT NULL AND (status = 'open' OR (status = 'draft' AND created_at > now() - interval '4 minutes'))) AS all_open,
        (SELECT count(*) FROM creator_attempts WHERE ip = $2 AND created_at > now() - interval '1 hour') AS ip_hour`,
     [wallet, ip]);
   return { walletOpen: Number(rows[0].wallet_open), allOpen: Number(rows[0].all_open), ipHour: Number(rows[0].ip_hour) };
@@ -77,23 +88,24 @@ export async function openCreatorBattle(o: Body, ip: string | null) {
     withTimeout(connection.getBalance(creatorPk), 10_000, "wallet balance"),
     withTimeout(connection.getTokenAccountBalance(ata), 10_000, "mUSDC balance").then((r) => r.value.uiAmount ?? 0, () => 0),
   ]);
-  if (houseSol < SOL_FLOOR + 0.1 * LAMPORTS_PER_SOL) return { ok: false as const, status: 503, error: "Hypewar can't open new battles right now — try again later" };
+  if (houseSol < SOL_FLOOR) return { ok: false as const, status: 503, error: "Hypewar can't open new battles right now — try again later" };
   if (sol < CREATOR_MIN_SOL) return { ok: false as const, status: 400, error: "Your wallet needs a little SOL for the fee — get test funds first" };
   if (musdc < c.liquidity) return { ok: false as const, status: 400, error: `Your wallet has ${musdc.toLocaleString("en-US")} mUSDC — not enough to back the pool with ${c.liquidity.toLocaleString("en-US")}` };
 
   let b;
   try { b = await prepareBattle(battleInput(o)); } catch (e) { return userError(e); }
-  // The same limits under a lock (two requests at once can't both pass), and the attempt recorded before signing.
-  const limited = await inTx(async (db) => {
+  // The same limits under a lock, with the attempt AND the draft written inside it: the per-wallet and overall counts
+  // read drafts, so a draft saved after the lock would let parallel requests all pass.
+  const res = await inTx(async (db) => {
     await db.query("SELECT pg_advisory_xact_lock($1)", [CREATOR_LOCK]);
     const l = checkCreatorLimits(await counts(db, c.wallet, ip), Boolean(ip));
-    if (!l) await db.query("INSERT INTO creator_attempts (wallet, ip) VALUES ($1, $2)", [c.wallet, ip]);
-    return l;
+    if (l) return { limited: l } as const;
+    await db.query("INSERT INTO creator_attempts (wallet, ip) VALUES ($1, $2)", [c.wallet, ip]);
+    return { draft: await insertDraft(b, (id) => client.marketPda(id).toBase58(),
+      { wallet: c.wallet, liquidity: c.liquidity, openingP: c.priceBps / 10_000, suggestedP: b.startPriceBps / 10_000 }, db) } as const;
   });
-  if (limited) return { ok: false as const, ...limited };
-
-  const draft = await insertDraft(b, (id) => client.marketPda(id).toBase58(),
-    { wallet: c.wallet, liquidity: c.liquidity, openingP: c.priceBps / 10_000, suggestedP: b.startPriceBps / 10_000 });
+  if ("limited" in res) return { ok: false as const, ...res.limited };
+  const draft = res.draft;
   try {
     const authority = client.walletPubkey();
     const ixs = [
@@ -115,7 +127,7 @@ export async function openCreatorBattle(o: Body, ip: string | null) {
 
 /** The page sent the transaction: open the battle once the chain has the market. */
 export async function confirmCreatorBattle(id: string) {
-  if (!/^\d+$/.test(id)) return { ok: false as const, status: 400, error: "invalid battle id" };
+  if (!/^\d{1,18}$/.test(id)) return { ok: false as const, status: 400, error: "invalid battle id" };
   const { rows } = await pool.query<{ market_pda: string; status: string }>("SELECT market_pda, status FROM markets WHERE id = $1 AND creator IS NOT NULL", [id]);
   const m = rows[0];
   if (!m) return { ok: false as const, status: 404, error: "not found" };

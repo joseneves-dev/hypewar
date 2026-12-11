@@ -561,6 +561,7 @@
   .hx-arena-grid__main, .hx-arena-grid__side { display: contents; }
   .hx-o-slip { order: 1; }
   .hx-o-chart { order: 2; }
+  .hx-o-creator { order: 3; }
   .hx-o-model { order: 3; }
   .hx-o-hype { order: 4; }
   .hx-o-feed { order: 5; }
@@ -569,7 +570,7 @@
 }
 @media (min-width: 700px) and (max-width: 1099.98px) {
   .hx-arena-grid { display: grid; grid-template-columns: 1fr 1fr; }
-  .hx-o-slip, .hx-o-chart, .hx-o-feed { grid-column: 1 / -1; }
+  .hx-o-slip, .hx-o-chart, .hx-o-feed, .hx-o-creator { grid-column: 1 / -1; }
 }
 
 /* ───────────── race chart ───────────── */
@@ -1546,3 +1547,6 @@
 .hx-mybattles__main { display: grid; gap: 2px; min-width: 0; }
 .hx-mybattles__main small { color: var(--ax-text-muted); }
 .hx-mybattles__foot { margin: 0; font-size: var(--ax-text-sm); color: var(--ax-text-muted); }
+
+.hx-chips--grid.hx-chips--5 { grid-template-columns: repeat(5, 1fr); }
+@media (max-width: 640px) { .hx-chips--grid.hx-chips--5 { grid-template-columns: repeat(3, 1fr); } }
