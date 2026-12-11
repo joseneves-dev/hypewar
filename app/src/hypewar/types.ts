@@ -68,6 +68,8 @@ export interface Market {
   marketPda?: string;
   /** Taken off the site (My picks only): no page, no names, no line. */
   removed?: boolean;
+  /** A creator's battle: their wallet and the mUSDC they backed the pool with (the house has no liquidity in it). */
+  creator?: { wallet: string; pool: number; openingP: number | null; suggestedP: number | null };
   evidence?: { label: string; sha256: string; memoSig?: string; t: number; file?: string }[];
 }
 

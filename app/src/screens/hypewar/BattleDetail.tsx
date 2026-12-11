@@ -11,7 +11,7 @@ import { useNow } from '../../hypewar/useNow';
 import { useChainMarket } from '../../hypewar/useChainMarket';
 import { useChainPrices } from '../../hypewar/useChainPrices';
 import { useRealBattle } from '../../hypewar/realBattles';
-import { ModelOdds } from '../../components/hypewar/ModelOdds';
+import { CreatorNote, ModelOdds } from '../../components/hypewar/ModelOdds';
 import { ShareBattle } from '../../components/hypewar/ShareBattle';
 import { mailto } from '../../hypewar/contact';
 import { battleUrl } from '../../hypewar/share';
@@ -88,6 +88,7 @@ function Arena({ m: demo, now, about }: { m: Market; now: number | null; about?:
         </div>
         <aside className="hx-arena-grid__side" aria-label="Your pick and settlement">
           <div className="hx-o-slip"><BetSlip m={m} onPlaced={onPlaced} initialSide={initialSide} chain={chain} /></div>
+          {m.creator && <div className="hx-o-creator"><CreatorNote m={m} /></div>}
           <div className="hx-o-model"><ModelOdds m={m} /></div>
           <div className="hx-o-hype"><HypeMeter m={m} /></div>
           <div className="hx-o-trust"><TrustPanel m={m} now={now} /></div>

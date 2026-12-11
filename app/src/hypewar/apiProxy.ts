@@ -1,6 +1,6 @@
 /* Server only. The pages never call the API directly: they call this site's /api/hw/..., and its server forwards the
  * call with the shared secret API_PROXY_SECRET and the visitor's address (the API refuses calls without the secret, see
- * api/src/access.ts). Only what the pages need is forwarded: reads, and the test-money request. Admin actions never. */
+ * api/src/access.ts). Only what the pages need is forwarded: reads, the test-money request and a creator's own battle. Admin actions never. */
 
 /** Where the server reaches the API (Docker dev: API_URL_INTERNAL=http://api:8787). */
 export const API_TARGET = process.env.API_URL_INTERNAL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8787';
@@ -16,8 +16,10 @@ const READS = [
 
 export function allowed(method: string, path: string): boolean {
   if (method === 'GET' || method === 'HEAD') return READS.some((r) => r.test(path));
-  return method === 'POST' && path === 'faucet';
+  return method === 'POST' && WRITES.some((r) => r.test(path));
 }
+/** The test-money request, and a creator's battle (quote, open, confirm — the creator signs it in their wallet). */
+const WRITES = [/^faucet$/, /^create\/quote$/, /^create\/open$/, /^create\/\d+\/confirm$/];
 
 /** Whether a proxy in front of this server sets the address headers: on Vercel (VERCEL=1, which overwrites any
  *  x-real-ip / x-forwarded-for the visitor sends) or when TRUST_PROXY=1 says so. Anywhere else (Docker, a bare

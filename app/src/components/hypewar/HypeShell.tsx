@@ -10,7 +10,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { WalletBar } from './WalletBar';
 import { BetaBanner } from './BetaBanner';
-import { IconCoins, IconFlame, IconWallet } from '../../hypewar/icons';
+import { IconCoins, IconFlame, IconPlus, IconWallet } from '../../hypewar/icons';
 
 type NavItem = { href: string; label: string; icon: ReactNode; match: (path: string, filter: string | null) => boolean };
 
@@ -28,6 +28,8 @@ const NAV: NavItem[] = [
   { href: '/stats', label: 'Stats', icon: <IconCoins size={18} />, match: (p) => p.startsWith('/stats') }, // in the mobile tabs too
 ];
 
+const CREATE: NavItem = { href: '/create', label: 'Create', icon: <IconPlus size={18} />, match: (p) => p.startsWith('/create') };
+
 function Logo() {
   return (
     <Link href="/" className="hw-nav__logo" aria-label="Hypewar home">
@@ -41,7 +43,8 @@ function Logo() {
 function NavLinks({ variant }: { variant: 'top' | 'tabs' }) {
   const path = usePathname() || '/';
   const filter = useSearchParams()?.get('filter') ?? null;
-  const items = NAV;
+  // Mobile tabs: Start a battle sits in the middle (the desktop bar has its own button for it).
+  const items = variant === 'tabs' ? [...NAV.slice(0, 2), CREATE, ...NAV.slice(2)] : NAV;
   return (
     <>
       {items.map((n) => {
@@ -72,6 +75,10 @@ export function HypeShell({ children }: { children: ReactNode }) {
             <Suspense fallback={null}><NavLinks variant="top" /></Suspense>
           </nav>
           <span className="hw-nav__spacer" />
+          <Link href="/create" className="ax-btn ax-btn--secondary ax-btn--sm hw-nav__start">
+            <IconPlus className="ax-btn__icon" />
+            <span className="ax-btn__label">Start a battle</span>
+          </Link>
           <WalletBar />
         </div>
       </header>

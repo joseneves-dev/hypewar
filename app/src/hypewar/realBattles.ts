@@ -25,6 +25,7 @@ export interface ApiBattle {
   score?: Partial<Record<'a' | 'b', { max: number | string; first: number | string; last: number | string }>> | null;
   model?: { p: number; lead: number; tLeftSec: number } | null;
   live_since?: string | number | null; // go-live list view: first stream start ≤ deadline (unix s)
+  creator?: string | null; creator_liquidity?: number | null; opening_p?: number | null; suggested_p?: number | null;
 }
 
 const COLORS = ['var(--ax-viz-violet)', 'var(--ax-viz-cyan)'];
@@ -103,7 +104,7 @@ export function toMarket(b: ApiBattle, { now = Date.now(), utc = false }: { now?
     endReadingAt,
     status,
     // Picks closed early: the pool is empty, so show Hypewar's live estimate (else the on-chain price replaces 0.5).
-    priceA: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? (typeof b.model?.p === 'number' ? b.model.p : b.picks_closed_p) : 0.5,
+    priceA: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? (typeof b.model?.p === 'number' ? b.model.p : b.picks_closed_p) : typeof b.opening_p === 'number' ? b.opening_p : 0.5,
     picksClosed: b.picks_closed_at && typeof b.picks_closed_p === 'number' ? { at: new Date(b.picks_closed_at).getTime(), p: b.picks_closed_p } : undefined,
     houseRepriced: b.house_repriced_at && typeof b.house_repriced_p === 'number' ? { at: new Date(b.house_repriced_at).getTime(), p: b.house_repriced_p } : undefined,
     volume: 0,
@@ -117,6 +118,7 @@ export function toMarket(b: ApiBattle, { now = Date.now(), utc = false }: { now?
     winner: b.status === 'resolved' || b.status === 'proposed' ? (b.outcome === 'yes' ? 'a' : b.outcome === 'no' ? 'b' : undefined) : undefined,
     payoutAt: b.status === 'proposed' && b.dispute_until ? new Date(b.dispute_until).getTime() : undefined,
     marketPda: b.market_pda,
+    creator: b.creator ? { wallet: b.creator, pool: Number(b.creator_liquidity ?? 0), openingP: b.opening_p ?? null, suggestedP: b.suggested_p ?? null } : undefined,
     evidence: [
       ...memos.filter((s, i, all) => new Date(s.taken_at).getTime() < end || !all.slice(i + 1).some((x) => new Date(x.taken_at).getTime() >= end)).map((s) => ({ label: new Date(s.taken_at).getTime() >= end ? 'End snapshot' : new Date(s.taken_at).getTime() - new Date(b.start_ts).getTime() < 5 * 60_000 ? 'Start snapshot' : 'End snapshot (line crossed)', sha256: `${(s.sha256 ?? "").slice(0, 6)}…${(s.sha256 ?? "").slice(-4)}`, memoSig: s.memo_sig ?? undefined, t: new Date(s.taken_at).getTime(), file: s.raw_path /* /evidence/..., served by this site (next.config rewrites) */ })),
       ...(b.resolve_sig ? [{ label: `Resolved ${b.outcome?.toUpperCase()} on-chain`, sha256: '—', memoSig: b.resolve_sig, t: now }] : []),

@@ -58,3 +58,15 @@ test("stats: one transaction touching two markets counts in each (e.g. a group r
   ], () => 0, "RES");
   assert.ok(per.has("L1") && per.has("L2"));
 });
+
+test("a creator's own transactions on their battle are LP flows, not trades", async () => {
+  const { aggregate } = await import("../src/statsCore.ts");
+  const end = Date.now() + 3_600_000;
+  const per = aggregate([
+    { market: "M", signer: "CREATOR", d: -50, dRes: 0, blockTime: Date.now() / 1000 }, // opening deposit
+    { market: "M", signer: "FAN", d: -10, dRes: 0, blockTime: Date.now() / 1000 },
+  ], () => end, "HOUSE", (m) => (m === "M" ? "CREATOR" : null));
+  assert.equal(per.get("M")!.trades, 1);
+  assert.equal(per.get("M")!.volume, 10);
+  assert.deepEqual([...per.get("M")!.wallets], ["FAN"]);
+});

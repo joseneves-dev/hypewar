@@ -45,7 +45,9 @@ export function ModelOdds({ m }: { m: Market }) {
         {row(noPicks ? (m.houseRepriced ? 'Market' : 'Opening odds') : 'Crowd', crowd, 'var(--ax-text-muted)')}
         <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
           {noPicks
-            ? m.houseRepriced
+            ? m.creator
+              ? <>Nobody has picked yet, so the market shows the odds its creator opened it at. The house doesn’t move a creator’s odds: picks do.</>
+              : m.houseRepriced
               ? <>Nobody has picked yet. The house keeps the market within a few points of the model, so the odds follow the live numbers.</>
               : <>Nobody has picked yet, so the market still shows the odds it opened at. The house moves them to the model once they drift a few points away.</>
             : big
@@ -60,5 +62,16 @@ export function ModelOdds({ m }: { m: Market }) {
         </p>
       </div>
     </section>
+  );
+}
+
+/** A community battle: who created it and what they backed it with. Shown whatever the battle's state. */
+export function CreatorNote({ m }: { m: Market }) {
+  if (!m.creator) return null;
+  const w = m.creator.wallet;
+  return (
+    <p className="ax-card" style={{ margin: 0, padding: 'var(--ax-space-3) var(--ax-space-4)', fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>
+      <b style={{ color: 'var(--ax-text-strong)' }}>Community battle.</b> Created by <span className="ax-num" title={w}>{w.slice(0, 4)}…{w.slice(-4)}</span>, who backed the pool with {m.creator.pool.toLocaleString('en-US')} mUSDC. Hypewar settles it from Twitch data.
+    </p>
   );
 }
