@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { CREATOR_LIMITS, checkCreatorLimits, validateCreator } from "../src/creatorRules.ts";
+import { CREATOR_LIMITS, checkCreatorLimits, marketIsHouses, validateCreator } from "../src/creatorRules.ts";
 
 const wallet = Keypair.generate().publicKey.toBase58();
 
@@ -30,4 +30,16 @@ test("creator limits: per wallet, per network, overall", () => {
   assert.match(checkCreatorLimits({ walletOpen: 0, ipHour: L.perIpHour, allOpen: 0 }, true)!.error, /your network/);
   assert.equal(checkCreatorLimits({ walletOpen: 0, ipHour: L.perIpHour, allOpen: 0 }, false), null); // no address known
   assert.equal(checkCreatorLimits({ walletOpen: 0, ipHour: 0, allOpen: L.openCap }, true)!.status, 503);
+});
+
+test("marketIsHouses: only a market with the house as authority and mUSDC as collateral", () => {
+  const house = Keypair.generate().publicKey;
+  const mint = Keypair.generate().publicKey;
+  const other = Keypair.generate().publicKey;
+  assert.equal(marketIsHouses({ authority: house, collateralMint: mint }, house, mint), true);
+  assert.equal(marketIsHouses({ authority: other, collateralMint: mint }, house, mint), false); // a creator made it themselves
+  assert.equal(marketIsHouses({ authority: house, collateralMint: other }, house, mint), false);
+  assert.equal(marketIsHouses({ authority: new PublicKey(house.toBytes()), collateralMint: new PublicKey(mint.toBytes()) }, house, mint), true);
+  assert.equal(marketIsHouses(null, house, mint), false);
+  assert.equal(marketIsHouses({}, house, mint), false);
 });

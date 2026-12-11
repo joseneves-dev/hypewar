@@ -25,6 +25,6 @@ export function fundsMessage(j: FaucetReply['body']): string {
     j.musdc ? `${(j.amount ?? 1000).toLocaleString('en-US')} mUSDC` : '',
     j.sol ? '0.02 SOL for fees' : '',
   ].filter(Boolean);
-  const missed = (j.notes ?? []).filter((n) => /unavailable|failed|low/i.test(n));
+  const missed = (j.notes ?? []).filter((n) => /unavailable|failed|low|on its way/i.test(n));
   return [sent.length ? `Sent ${sent.join(' + ')}` : '', ...missed].filter(Boolean).join('. ');
 }

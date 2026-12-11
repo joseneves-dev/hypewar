@@ -13,6 +13,9 @@ const dbName = `hw_creator_${process.pid}`;
 let admin: pg.Client;
 const house = Keypair.generate();
 const onChain = new Set<string>();
+const MINT = new PublicKey(process.env.COLLATERAL_MINT ?? "3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ");
+/** Markets someone else created at a draft's address (their own authority/mint), keyed by PDA. */
+const foreign = new Map<string, { authority: PublicKey; collateralMint: PublicKey }>();
 const state = { houseSol: 10e9, sol: 1e9, musdc: 5000 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,7 +28,8 @@ const fakeClient = {
     initializeMarket: async () => SystemProgram.transfer({ fromPubkey: house.publicKey, toPubkey: house.publicKey, lamports: 1 }),
     depositLiquidity: async ({ signer }: { signer: PublicKey }) => SystemProgram.transfer({ fromPubkey: signer, toPubkey: signer, lamports: 1 }),
   },
-  fetchMarket: async (pda: PublicKey) => (onChain.has(pda.toBase58()) ? { ok: true } : null),
+  fetchMarket: async (pda: PublicKey) =>
+    foreign.get(pda.toBase58()) ?? (onChain.has(pda.toBase58()) ? { authority: house.publicKey, collateralMint: MINT } : null),
 };
 
 before(async () => {
@@ -170,12 +174,16 @@ test("reconcileDrafts (worker tick): creator drafts opened or dropped like house
   const land = await cb.openCreatorBattle(body(w), null);
   const lost = await cb.openCreatorBattle(body(w), null);
   const fresh = await cb.openCreatorBattle(body(w), null);
-  assert.ok(land.ok && lost.ok && fresh.ok);
+  const stolen = await cb.openCreatorBattle(body(Keypair.generate().publicKey.toBase58()), null);
+  assert.ok(land.ok && lost.ok && fresh.ok && stolen.ok);
   onChain.add(land.pda);
+  // Someone else created the market at this draft's address, as its authority: the worker must drop it, not open it.
+  foreign.set(stolen.pda, { authority: Keypair.generate().publicKey, collateralMint: MINT });
+  await q("UPDATE markets SET created_at = now() - interval '5 minutes' WHERE id = $1", [stolen.id]);
   await q("UPDATE markets SET created_at = now() - interval '5 minutes' WHERE id = $1", [land.id]);
   await q("UPDATE markets SET created_at = now() - interval '20 minutes' WHERE id = $1", [lost.id]);
   // Older drafts from earlier tests would be picked first (LIMIT 5): age them out of the way.
-  await q("DELETE FROM markets WHERE status = 'draft' AND id NOT IN ($1, $2, $3)", [land.id, lost.id, fresh.id]);
+  await q("DELETE FROM markets WHERE status = 'draft' AND id NOT IN ($1, $2, $3, $4)", [land.id, lost.id, fresh.id, stolen.id]);
   battles.startWorker(3_600_000);
   await new Promise((r) => setTimeout(r, 300));
   await battles.stopWorker(20_000);
@@ -183,4 +191,23 @@ test("reconcileDrafts (worker tick): creator drafts opened or dropped like house
   assert.equal(st[land.id], "open");
   assert.equal(st[lost.id], undefined); // dropped
   assert.equal(st[fresh.id], "draft"); // too new to decide
+  assert.equal((await q("SELECT id FROM markets WHERE id = $1", [stolen.id])).length, 0); // not the house's market: dropped
+});
+
+test("confirm: a market someone else created at the draft's address is never opened", { skip }, async () => {
+  const w = Keypair.generate();
+  // The creator skips the house-signed transaction and creates the market themselves, as its authority.
+  const own = await cb.openCreatorBattle(body(w.publicKey.toBase58()), null);
+  // Same, with the house as authority but another collateral mint (can't happen without the house signing, but checked).
+  const mint = await cb.openCreatorBattle(body(w.publicKey.toBase58()), null);
+  assert.ok(own.ok && mint.ok);
+  foreign.set(own.pda, { authority: w.publicKey, collateralMint: MINT });
+  foreign.set(mint.pda, { authority: house.publicKey, collateralMint: Keypair.generate().publicKey });
+  for (const d of [own, mint]) {
+    const r = await cb.confirmCreatorBattle(d.id);
+    assert.equal(r.ok, false);
+    assert.equal(r.status, 400);
+    assert.match(r.error, /wasn't created by Hypewar/);
+  }
+  assert.deepEqual(await q("SELECT id FROM markets WHERE id = ANY($1::bigint[])", [[own.id, mint.id]]), []); // dropped
 });

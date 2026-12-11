@@ -49,3 +49,12 @@ export function checkCreatorLimits(c: CreatorCounts, hasIp: boolean): { status: 
   if (c.allOpen >= L.openCap) return { status: 503, error: "Hypewar has as many community battles as it can run right now — try again later" };
   return null;
 }
+
+/** A draft's market only counts as Hypewar's if the house is its authority (pm-AMM makes the authority sign
+ *  initializeMarket, so only a transaction the house signed can set it) and it holds mUSDC. The market address depends
+ *  only on the market id, and /create/open hands that id to the creator: without this check a creator could skip the
+ *  house-signed transaction, create the market themselves as its authority, and then settle it however they like. */
+export function marketIsHouses(onchain: { authority?: PublicKey; collateralMint?: PublicKey } | null | undefined,
+  house: PublicKey, collateralMint: PublicKey) {
+  return Boolean(onchain?.authority?.equals?.(house) && onchain.collateralMint?.equals?.(collateralMint));
+}

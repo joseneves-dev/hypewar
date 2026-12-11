@@ -16,6 +16,7 @@ import { REPRICE_GAP, REPRICE_MAX_MUSDC, repriceMarket } from "./reprice.js";
 import { forgetPrice, pricesFor } from "./prices.js";
 import { saveEvidence } from "./evidence.js";
 import { runLimited } from "./runLimited.js";
+import { marketIsHouses } from "./creatorRules.js";
 import { claimDecision, type DecisionClaim } from "./decisionClaim.js";
 
 export type Metric = "peak_viewers" | "follower_gain" | "goes_live";
@@ -762,7 +763,11 @@ async function reconcileDrafts() {
   for (const m of rows) {
     try {
       const onchain = await withTimeout(client.fetchMarket(new PublicKey(m.market_pda)), 20_000, "fetch market");
-      if (onchain) {
+      if (onchain && !marketIsHouses(onchain, client.walletPubkey(), config.collateralMint)) {
+        // Someone else created a market at this draft's address (see marketIsHouses): never open or settle it.
+        await pool.query("DELETE FROM markets WHERE id = $1 AND status = 'draft'", [m.id]);
+        console.warn(`[battles] ${m.id}: the market at ${m.market_pda} isn't the house's — dropped`);
+      } else if (onchain) {
         await pool.query("UPDATE markets SET status = 'open' WHERE id = $1 AND status = 'draft'", [m.id]);
         console.log(`[battles] ${m.id}: draft found on-chain (${m.market_pda}) — opened`);
       } else if (Date.now() - m.created_at.getTime() > ((m as { creator?: string | null }).creator ? CREATOR_DRAFT_MS : 15 * 60_000)) {

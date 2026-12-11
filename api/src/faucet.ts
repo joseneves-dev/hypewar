@@ -13,9 +13,9 @@
 //     resolver pays for memos and market settlement — the faucet must never starve it.
 // The limit check and the attempt's record happen under a short database lock, so concurrent claims can't both pass;
 // the sends happen outside it (one slow claim doesn't make everyone else wait).
-import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { inTx, pool } from "./db.js";
-import { connection, faucetMusdc, loadFaucetPayer, sendHouseMusdc, withTimeout } from "./solana.js";
+import { connection, faucetMusdc, loadFaucetPayer, sendHouseMusdc, sendTracked, withTimeout } from "./solana.js";
 import { HOUSE_MUSDC, SOL_DRIP, planClaim, toMusdc, type FaucetCounts } from "./faucetRules.js";
 
 const SOL_FLOOR = Number(process.env.RESOLVER_SOL_FLOOR ?? 0.75) * LAMPORTS_PER_SOL;
@@ -80,7 +80,10 @@ export async function claimFaucet(wallet: string, ip: string | null): Promise<Fa
     // pm-AMM's faucet first; if it fails, the house's own mUSDC (a smaller amount, never under the house's floor).
     const viaHouse = async (why: Error): Promise<number> => {
       console.warn(`[faucet] mUSDC upstream failed, sending the house's: ${why.message}`);
-      return (await sendHouseMusdc(pk, HOUSE_MUSDC.amount, HOUSE_MUSDC.floor)) ? toMusdc(HOUSE_MUSDC.amount) : 0;
+      const r = await sendHouseMusdc(pk, HOUSE_MUSDC.amount, HOUSE_MUSDC.floor);
+      // "pending" counts as paid: it was broadcast and may still land, so the wallet must not be able to claim again.
+      if (r === "pending") notes.push("Your mUSDC is on its way — it can take a minute to show");
+      return r ? toMusdc(HOUSE_MUSDC.amount) : 0;
     };
     const sendMusdc = (): Promise<number | Error> =>
       faucetMusdc(key).then(() => 1000, viaHouse).catch((e: Error) => e);
@@ -106,7 +109,8 @@ export async function claimFaucet(wallet: string, ip: string | null): Promise<Fa
           notes.push("SOL faucet is low — get devnet SOL at faucet.solana.com");
         } else {
           const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: pk, lamports: SOL_DRIP }));
-          await withTimeout(sendAndConfirmTransaction(connection, tx, [payer], { commitment: "confirmed" }), 20_000, "SOL drip");
+          // A slow confirmation is "pending", not a failure: the drip may still land, so it's recorded as sent.
+          if ((await sendTracked(tx, [payer], "SOL drip")) === "pending") notes.push("Your SOL is on its way — it can take a minute to show");
           sol = true;
         }
       }
