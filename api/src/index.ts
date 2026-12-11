@@ -7,6 +7,7 @@ import { config } from "./config.js";
 import { pool } from "./db.js";
 import { migrate } from "./migrate.js";
 import { claimFaucet } from "./faucet.js";
+import { startRecovery } from "./recover.js";
 import { clientIp, isAdmin, siteOnly } from "./access.js";
 import { mkdirSync } from "node:fs";
 import { startEvidenceCompaction } from "./evidence.js";
@@ -432,6 +433,7 @@ if (process.env.WORKER !== "off") {
   startWorker(Number(process.env.SNAPSHOT_SECONDS ?? 60) * 1000);
   startEvidenceCompaction();
   startSlate(); // daily slate of battles, only with AUTO_SLATE=1
+  startRecovery(); // the house's mUSDC back from battles whose liquidity was pulled early
 }
 // Warm /stats so the first visitor after a deploy does not wait for a full pass over Solana.
 setTimeout(() => { void getStats(); }, 20_000).unref(); // starts the first pass; failures are logged inside

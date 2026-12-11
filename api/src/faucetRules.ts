@@ -26,12 +26,12 @@ export function planClaim(c: FaucetCounts, hasIp: boolean): FaucetPlan {
   return { ok: true, musdc, solBelow: musdc ? SOL_DRIP : SOL_TOPUP_BELOW };
 }
 
-// When the pm-AMM faucet is down the house sends its own mUSDC instead: less than the pm-AMM faucet's 1,000 (the house
-// can't refill from anywhere else while that faucet is down, and each battle it opens needs 100), and never below a
-// floor kept for battle liquidity.
+// When the pm-AMM faucet is down the house sends its own mUSDC instead: a small amount (the house can't refill from
+// anywhere else while that faucet is down, so it has to last for many players), and never below HOUSE_MUSDC_FLOOR
+// (0 by default: players first; raise it to keep some for new battles).
 const MUSDC = 1_000_000n; // 6 decimals
 const units = (name: string, fallback: number) => BigInt(Math.round(Number(process.env[name] ?? fallback) * 1e6));
-export const HOUSE_MUSDC = { amount: units("FAUCET_HOUSE_MUSDC", 100), floor: units("HOUSE_MUSDC_FLOOR", 1000) };
+export const HOUSE_MUSDC = { amount: units("FAUCET_HOUSE_MUSDC", 10), floor: units("HOUSE_MUSDC_FLOOR", 0) };
 
 /** Whether the house may send `amount` and still keep `floor` (all in base units). */
 export function houseCanSend(balance: bigint, amount: bigint, floor: bigint): boolean {

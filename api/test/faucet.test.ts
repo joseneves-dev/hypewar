@@ -40,9 +40,18 @@ test("overall daily cap", () => {
 
 test("house fallback: sends only while the house keeps its floor", async () => {
   const { houseCanSend, HOUSE_MUSDC } = await import("../src/faucetRules.ts");
-  assert.equal(HOUSE_MUSDC.amount, 100_000_000n); // 100 mUSDC by default
-  assert.equal(HOUSE_MUSDC.floor, 1_000_000_000n); // 1,000 mUSDC kept for battle liquidity
+  assert.equal(HOUSE_MUSDC.amount, 10_000_000n); // 10 mUSDC by default
+  assert.equal(HOUSE_MUSDC.floor, 0n); // nothing held back by default
+  assert.equal(houseCanSend(36_744_562n, HOUSE_MUSDC.amount, HOUSE_MUSDC.floor), true); // the 36.7 the house had on 11 Dec
+  assert.equal(houseCanSend(9_999_999n, HOUSE_MUSDC.amount, HOUSE_MUSDC.floor), false);
   assert.equal(houseCanSend(1_100_000_000n, 100_000_000n, 1_000_000_000n), true); // lands exactly on the floor
   assert.equal(houseCanSend(1_099_999_999n, 100_000_000n, 1_000_000_000n), false);
   assert.equal(houseCanSend(5_000_000_000n, 0n, 0n), false); // nothing to send
+});
+
+test("recovery redeems only whole pairs the house holds, from 1 mUSDC up", async () => {
+  const { redeemable } = await import("../src/recover.ts");
+  assert.equal(redeemable(5_000_000n, 3_000_000n), 3_000_000n);
+  assert.equal(redeemable(0n, 9_000_000n), 0n); // one side only (a reprice): nothing to pair
+  assert.equal(redeemable(999_999n, 999_999n), 0n); // under 1 mUSDC: not worth a transaction
 });
