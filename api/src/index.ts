@@ -316,6 +316,13 @@ app.post("/battles/:id/hide", async (c) => {
   if (!/^\d+$/.test(id)) return c.json({ error: "invalid battle id" }, 400);
   const body = await c.req.json<{ hidden?: boolean; reason?: string }>().catch(() => ({}) as { hidden?: boolean; reason?: string });
   const hide = body.hidden !== false;
+  // A creator battle's pool is the creator's, not the house's: hiding can't close it (the house has no liquidity to
+  // pull, so it stays tradeable on-chain), and a hidden battle drops out of the creator's "Battles you created", so they
+  // couldn't pull or collect their mUSDC any more. Refuse; it still settles from Twitch data as usual.
+  if (hide) {
+    const cr = await pool.query<{ creator: string | null }>("SELECT creator FROM markets WHERE id = $1", [id]);
+    if (cr.rows[0]?.creator) return c.json({ error: "This is a creator's battle: hiding it wouldn't close their pool and would take away their controls to pull and collect it. Ask the creator to pull their pool instead." }, 409);
+  }
   const { rows } = await pool.query<{ market_pda: string | null; kind: string; status: string; start_ts: Date; end_ts: Date }>(
     `UPDATE markets SET hidden_at = ${hide ? "now()" : "NULL"}, hidden_reason = $2 WHERE id = $1 RETURNING market_pda, kind, status, start_ts, end_ts`,
     [id, hide ? (body.reason ?? "hidden by admin").slice(0, 200) : null]);

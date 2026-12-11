@@ -11,3 +11,9 @@ test('says how much mUSDC came, from either source', () => {
 test('SOL arrived but no mUSDC: says the mUSDC part failed', () => {
   assert.equal(fundsMessage({ musdc: false, sol: true, notes: ['mUSDC faucet unavailable right now'] }), 'Sent 0.02 SOL for fees. mUSDC faucet unavailable right now');
 });
+
+test('sent but not confirmed yet: says it is on its way', () => {
+  assert.equal(
+    fundsMessage({ musdc: true, amount: 10, sol: true, notes: ['Your mUSDC is on its way — it can take a minute to show'] }),
+    'Sent 10 mUSDC + 0.02 SOL for fees. Your mUSDC is on its way — it can take a minute to show');
+});

@@ -21,7 +21,7 @@ import { config } from "./config.js";
 import { inTx, pool } from "./db.js";
 import { connection, resolverClient, withTimeout } from "./solana.js";
 import { insertDraft, prepareBattle, snapshotMarket, type Metric } from "./battles.js";
-import { checkCreatorLimits, validateCreator, type CreatorCounts } from "./creatorRules.js";
+import { checkCreatorLimits, marketIsHouses, validateCreator, type CreatorCounts } from "./creatorRules.js";
 
 const CREATOR_LOCK = 7_310_460;
 /** The house pays each creator market's rent (pm-AMM charges the authority, and it is never returned). Creator battles
@@ -135,6 +135,11 @@ export async function confirmCreatorBattle(id: string) {
   const { client } = await resolverClient();
   const onchain = await withTimeout(client.fetchMarket(new PublicKey(m.market_pda)), 15_000, "fetch market").catch(() => null);
   if (!onchain) return { ok: true as const, status: "draft" };
+  if (!marketIsHouses(onchain, client.walletPubkey(), config.collateralMint)) {
+    await pool.query("DELETE FROM markets WHERE id = $1 AND status = 'draft'", [id]);
+    console.warn(`[creator] battle ${id}: the market at ${m.market_pda} wasn't created by Hypewar's transaction — dropped`);
+    return { ok: false as const, status: 400, error: "That market wasn't created by Hypewar's transaction, so the battle was dropped" };
+  }
   const up = await pool.query("UPDATE markets SET status = 'open' WHERE id = $1 AND status = 'draft'", [id]);
   if (up.rowCount) {
     console.log(`[creator] battle ${id} opened (${m.market_pda})`);
