@@ -45,13 +45,20 @@ export function ModelOdds({ m }: { m: Market }) {
         {row(noPicks ? (m.houseRepriced ? 'Market' : 'Opening odds') : 'Crowd', crowd, 'var(--ax-text-muted)')}
         <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: big ? 'var(--ax-text-strong)' : 'var(--ax-text-muted)' }}>
           {noPicks
-            ? m.houseRepriced
+            ? m.creator
+              ? <>Nobody has picked yet, so the market shows the odds its creator opened it at. The house doesn’t move a creator’s odds: picks do.</>
+              : m.houseRepriced
               ? <>Nobody has picked yet. The house keeps the market within a few points of the model, so the odds follow the live numbers.</>
               : <>Nobody has picked yet, so the market still shows the odds it opened at. The house moves them to the model once they drift a few points away.</>
             : big
             ? <>The model rates <b>{outcomeLabel(m, fav)}</b> {Math.round(Math.abs(edge) * 100)} points higher than the crowd.</>
             : <>Crowd and model agree within {Math.max(1, Math.round(Math.abs(edge) * 100))} points.</>}
         </p>
+        {m.creator && (
+          <p style={{ margin: 0, fontSize: 'var(--ax-text-sm)', color: 'var(--ax-text-muted)' }}>
+            Community battle: created by <span className="ax-num" title={m.creator.wallet}>{m.creator.wallet.slice(0, 4)}…{m.creator.wallet.slice(-4)}</span>, who backed the pool with {m.creator.pool.toLocaleString('en-US')} mUSDC. Hypewar settles it from Twitch data.
+          </p>
+        )}
         <p style={{ margin: 0, display: 'flex', gap: 6, fontSize: 'var(--ax-text-xs)', color: 'var(--ax-text-subtle)' }}>
           <IconInfo size={14} style={{ flex: 'none', marginTop: 1 }} />
           {m.b || !/peak|viewers/i.test(m.metric)

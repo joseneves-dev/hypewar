@@ -20,6 +20,7 @@ import { resolverSolCached } from "./funds.js";
 import { startSlate, stopSlate } from "./slate.js";
 import { PROPOSED_OVERDUE_MIN, REVIEW_OVERDUE_MIN, SOL_WARN_DEFAULT, healthWarnings } from "./healthCore.js";
 import { withdrawAllLp } from "./lp.js";
+import { confirmCreatorBattle, openCreatorBattle, quoteCreatorBattle } from "./creatorBattles.js";
 import { withTimeout } from "./solana.js";
 
 const app = new Hono();
@@ -68,7 +69,7 @@ app.get("/", (c) =>
     about: "Prediction markets on Twitch creator battles, settled on Solana (pm-AMM, devnet) from official Twitch data.",
     app: "https://hypewar.fun",
     repo: "https://github.com/joseneves-dev/hypewar",
-    endpoints: ["GET /health", "GET /battles", "GET /battles/:id", "GET /prices?addrs=a,b", "GET /stats", "GET /twitch/live", "GET /evidence/<battle>/<file>.json", "POST /faucet"],
+    endpoints: ["GET /health", "GET /battles", "GET /battles/:id", "GET /prices?addrs=a,b", "GET /stats", "GET /twitch/live", "GET /evidence/<battle>/<file>.json", "POST /faucet", "POST /create/quote", "POST /create/open", "POST /create/:id/confirm"],
     markets: "battles (a vs b) and over/under (one channel vs a line); metric peak_viewers or follower_gain",
   }),
 );
@@ -272,6 +273,30 @@ app.post("/battles", async (c) => {
   } finally {
     creating = false;
   }
+});
+
+/** Creator battles (creatorBattles.ts): anyone backs a battle with their own mUSDC. Quotes call Twitch, so they are
+ *  limited per network on top of the global limit. */
+const quoteHits = new Map<string, { n: number; reset: number }>();
+const QUOTES_PER_10_MIN = 30;
+app.post("/create/quote", bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }), async (c) => {
+  const ip = clientIp(c) ?? "unknown";
+  const now = Date.now();
+  for (const [k, v] of quoteHits) if (v.reset < now) quoteHits.delete(k);
+  const h = quoteHits.get(ip) ?? { n: 0, reset: now + 600_000 };
+  if (++h.n > QUOTES_PER_10_MIN) return c.json({ error: "too many requests — wait a few minutes" }, 429);
+  quoteHits.set(ip, h);
+  const r = await quoteCreatorBattle(await c.req.json().catch(() => ({})));
+  return r.ok ? c.json(r) : c.json({ error: r.error }, r.status as 400);
+});
+app.post("/create/open", bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: "request too large" }, 413) }), async (c) => {
+  const r = await openCreatorBattle(await c.req.json().catch(() => ({})), clientIp(c));
+  return r.ok ? c.json(r) : c.json({ error: r.error }, r.status as 400);
+});
+app.post("/create/:id/confirm", async (c) => {
+  const r = await confirmCreatorBattle(c.req.param("id"));
+  if (r.ok && r.status === "open") battlesCache = null;
+  return r.ok ? c.json(r) : c.json({ error: r.error }, r.status as 400);
 });
 
 /** Admin: take a battle off the site (wrong channel, or a streamer asked to be removed) — {"hidden": false} puts it

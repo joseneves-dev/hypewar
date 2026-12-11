@@ -147,7 +147,11 @@ async function requireEstablished(users: { id: string; login: string }[]) {
 }
 
 /** Create a battle: look up both channels, open a pm-AMM market, store it. */
-export async function createBattle(input: { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number }) {
+export type BattleInput = { a: string; b?: string | null; line?: number; metric: Metric; minutes: number; liquidity?: number };
+
+/** Everything about a new battle that comes before the chain: the channels (checked on Twitch), Hypewar's opening odds,
+ *  the title, the rule and the times. Shared by the house's battles (createBattle) and creators' (creatorBattles.ts). */
+export async function prepareBattle(input: BattleInput) {
   const opts = validateBattle(input);
   const users = (await getUsers(opts.b ? [opts.a, opts.b] : [opts.a])).body.data;
   const find = (l: string) => users.find((u) => u.login === l.toLowerCase());
@@ -168,7 +172,6 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
     if (viewers >= opts.line!) throw new Error(`line ${opts.line} is already reached: ${ua.login} has ${viewers} viewers now — pick a higher line`);
   }
 
-  const { client } = await resolverClient();
   const label = opts.metric === "peak_viewers" ? "peak" : opts.metric === "goes_live" ? "live" : "followers";
   const startPriceBps = goLive ? Math.round(Math.min(0.8, Math.max(0.2, goLiveProbability(Math.round(opts.minutes * 60), false))) * 10_000) : await seedPriceBps(opts.metric, ua.login, ub?.login ?? null, Math.round(opts.minutes * 60), opts.line);
   const battleSecs = Math.round(opts.minutes * 60);
@@ -177,27 +180,43 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
   // The pm-AMM market (trading) ends at 90% of the battle; the battle itself runs to `end`. Same start as the DB row, so
   // the on-chain end and tradingEndOf() agree (the SDK's createMarket took its own clock, seconds after `start`).
   const endTs = Math.floor(start.getTime() / 1000) + Math.max(300, Math.round(battleSecs * TRADING_SHARE));
-  const marketId = randomU48();
-  const pda = client.marketPda(marketId).toBase58();
   const title = ub ? `${ua.display_name} vs ${ub.display_name}` : goLive ? `${ua.display_name} goes live` : `${ua.display_name} over ${opts.line!.toLocaleString("en-US")} ${opts.metric === "peak_viewers" ? "peak viewers" : "followers gained"}`;
   const kind = goLive ? "go_live" : ou ? "over_under" : "live_battle";
+  const rule = goLive ? { type: "go_live" } : ou ? { type: "threshold", threshold: opts.line, base: opts.metric === "peak_viewers" ? "peak" : "delta_abs" } : { type: opts.metric === "peak_viewers" ? "peak" : "delta_abs" };
+  const name = (ub ? `HW ${ua.login} v ${ub.login} ${label}` : goLive ? `HW golive ${ua.login}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32);
+  return { opts, kind, title, rule, name, startPriceBps, start, end, endTs, sideA: side(ua), sideB: ub ? side(ub) : null };
+}
+export type PreparedBattle = Awaited<ReturnType<typeof prepareBattle>>;
+
+/** Save a prepared battle as a 'draft' with a fresh market id (nothing sent yet). `creator` for a creator's battle. */
+export async function insertDraft(b: PreparedBattle, marketPda: (id: number | bigint) => string,
+  creator?: { wallet: string; liquidity: number; openingP: number; suggestedP: number }) {
+  const marketId = randomU48();
+  const pda = marketPda(marketId);
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status,
+       creator, creator_liquidity, opening_p, suggested_p)
+     VALUES ($1, $2, $3, 'twitch', $4, $5, $6, $7, $8, $9, false, 'draft', $10, $11, $12, $13) RETURNING id`,
+    [pda, b.kind, b.title, b.opts.metric, b.sideA, b.sideB, b.rule, b.start, b.end,
+      creator?.wallet ?? null, creator?.liquidity ?? null, creator?.openingP ?? null, creator?.suggestedP ?? null],
+  );
+  return { id: rows[0].id, marketId, pda };
+}
+
+export async function createBattle(input: BattleInput) {
+  const b = await prepareBattle(input);
+  const { opts, kind, title, startPriceBps, end, endTs, name } = b;
+  const { client } = await resolverClient();
   // Saved as a 'draft' BEFORE anything is sent (same as groups): if the send fails, times out after landing, or a
   // redeploy stops it half-way, the DB still knows the market and its PDA, and the worker opens or drops the draft
   // once the chain says whether it exists (reconcileDrafts) — the house's liquidity is never in a market nobody tracks.
-  const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO markets (market_pda, kind, title, platform, metric, side_a, side_b, rule, start_ts, end_ts, affiliated, status)
-     VALUES ($1, $2, $3, 'twitch', $4, $5, $6, $7, $8, $9, false, 'draft') RETURNING id`,
-    [pda, kind, title, opts.metric, side(ua), ub ? side(ub) : null,
-      goLive ? { type: "go_live" } : ou ? { type: "threshold", threshold: opts.line, base: opts.metric === "peak_viewers" ? "peak" : "delta_abs" } : { type: opts.metric === "peak_viewers" ? "peak" : "delta_abs" },
-      start, end],
-  );
+  const draft = await insertDraft(b, (id) => client.marketPda(id).toBase58());
+  const { marketId, pda } = draft;
+  const rows = [{ id: draft.id }];
   const authority = client.walletPubkey();
   const ixs = async () => [
     ComputeBudgetProgram.setComputeUnitLimit({ units: CU.HEAVY }),
-    await client.ix.initializeMarket({
-      authority, marketId, endTs, initialPriceBps: startPriceBps,
-      name: (ub ? `HW ${ua.login} v ${ub.login} ${label}` : goLive ? `HW golive ${ua.login}` : `HW o${opts.line} ${ua.login} ${label}`).slice(0, 32),
-    }),
+    await client.ix.initializeMarket({ authority, marketId, endTs, initialPriceBps: startPriceBps, name }),
     await client.ix.depositLiquidity({ signer: authority, market: new PublicKey(pda), amount: Math.floor(opts.liquidity * 1e6) }),
   ];
   // A 429 while building the instructions (account reads, nothing sent) is retried. A send is never retried here: the
@@ -228,7 +247,7 @@ export async function createBattle(input: { a: string; b?: string | null; line?:
     warning = `battle created, but the start snapshot failed (${(e as Error).message}) — the worker takes the next one`;
     console.warn(`[battles] ${id}: ${warning}`);
   }
-  return { id, pda, title, end, kind: goLive ? "go_live" : ou ? "over_under" : "live_battle", line: opts.line ?? null, ...(warning ? { warning } : {}) };
+  return { id, pda, title, end, kind, line: opts.line ?? null, ...(warning ? { warning } : {}) };
 }
 
 /**
@@ -391,7 +410,7 @@ export async function setGroupWinner(groupPda: string, leg: number, reason: stri
 
 /** Read both sides' metric from Helix, save raw evidence, insert snapshot rows. */
 type Streams = { body: { data: TwitchStream[] }; raw: string; url: string };
-async function snapshotMarket(marketId: string, opts: {
+export async function snapshotMarket(marketId: string, opts: {
   memo?: "start" | "end"; endIf?: (values: { a: number; b?: number }) => boolean; onDecided?: () => Promise<void>; streams?: Streams;
   /** The end reading's claim, taken by the caller (endReading): no end memo once it is lost. */
   heldClaim?: DecisionClaim;
@@ -901,7 +920,8 @@ async function tick(lockLost: () => boolean = () => false) {
 async function repricePass(endsDue: () => Promise<void>) {
   const { rows: open } = await pool.query<MarketRow & { house_reprice_spent: number }>(
     `SELECT m.* FROM markets m WHERE m.status = 'open' AND m.picks_closed_at IS NULL AND m.market_pda IS NOT NULL
-     AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now()`);
+     AND m.hidden_at IS NULL AND m.kind NOT IN ('group_leg', 'go_live') AND m.end_ts > now()
+     AND m.creator IS NULL`); // a creator's battle keeps the odds they chose: traders move it, not the house
   const live = open.filter((m) => tradingEndOf(m) > Date.now() + 120_000 && Number(m.house_reprice_spent) < REPRICE_MAX_MUSDC
     && (repriceSkipUntil.get(m.id) ?? 0) <= Date.now());
   if (!live.length) return;

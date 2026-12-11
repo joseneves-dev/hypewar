@@ -19,10 +19,11 @@ test('forwards only what the pages need', () => {
     assert.ok(allowed('GET', p), p);
   }
   assert.ok(allowed('POST', 'faucet'));
+  for (const p of ['create/quote', 'create/open', 'create/26/confirm']) assert.ok(allowed('POST', p), p);
   // admin actions, unknown paths, other methods, file names that could climb out of the folder
   for (const [m, p] of [['POST', 'battles'], ['POST', 'battles/26/hide'], ['POST', 'battles/26/outcome'], ['POST', 'groups'],
     ['POST', 'groups/x/winner'], ['GET', 'faucet'], ['GET', ''], ['GET', 'health'], ['DELETE', 'battles/26'], ['PUT', 'faucet'],
-    ['GET', 'evidence/2/..'], ['GET', 'evidence/2/.env'], ['GET', 'evidence/x/1.json'], ['GET', 'markets/26/snapshots/x'], ['GET', 'battles/26/hide']]) {
+    ['GET', 'evidence/2/..'], ['GET', 'evidence/2/.env'], ['GET', 'evidence/x/1.json'], ['GET', 'markets/26/snapshots/x'], ['GET', 'battles/26/hide'], ['GET', 'create/quote'], ['POST', 'create/x/confirm'], ['POST', 'create/26/confirm/x'], ['POST', 'create']]) {
     assert.equal(allowed(m, p), false, `${m} ${p}`);
   }
 });

@@ -1,158 +1,215 @@
 'use client';
-/* Hypewar — Start a battle: creator-facing 3-step builder with a big live arena preview. */
+/* Hypewar — Start a battle. Anyone can open one by backing its pool with their own test mUSDC: pick the format and the
+ * channels, take Hypewar's suggested opening odds or set your own, choose how much to put in, sign once. Hypewar settles
+ * it from Twitch data like every other battle; after settlement the creator collects what the pool returns (My picks). */
 import '../../styles/hypewar-screens.css';
 import { useCallback, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import Link from 'next/link';
+import { Transaction } from '@solana/web3.js';
+import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { BattleCard } from '../../components/hypewar/BattleCard';
 import { Scoreboard } from '../../components/hypewar/Scoreboard';
+import { refreshBalances, useMusdcBalance } from '../../components/hypewar/WalletBar';
 import { useNow } from '../../hypewar/useNow';
+import { usePlayNow } from '../../hypewar/usePlayNow';
 import { musdc } from '../../hypewar/format';
-import { IconBolt, IconClock, IconCoins, IconInfo, IconSwords, IconTwitch, IconUsers, IconYouTube } from '../../hypewar/icons';
+import { IconBolt, IconClock, IconCoins, IconInfo, IconSwords, IconUsers } from '../../hypewar/icons';
 import type { Creator, Market, MarketKind } from '../../hypewar/types';
 import {
-  Burst, HwToast, IconArrowLeft, IconArrowRight, IconEye, IconPlayerPlay, IconRocket, IconTarget, IconUserPlus, Stepper,
-} from '../../components/hypewar/ArenaKit';
+  CREATE_LIMITS, clampPct, confirmBattle, fetchQuote, openBattle,
+  type CreateInput, type CreateKind, type CreateMetric, type Quote,
+} from '../../hypewar/createBattle';
+import { Burst, HwToast, IconArrowLeft, IconArrowRight, IconEye, IconRocket, IconTarget, IconUserPlus, Stepper } from '../../components/hypewar/ArenaKit';
 
-type MetricDef = { id: string; label: string; unit: string; blurb: string; icon: ReactNode };
-const METRICS: Record<'twitch' | 'youtube', MetricDef[]> = {
-  twitch: [
-    { id: 'peak_viewers', label: 'Peak live viewers', unit: 'viewers', blurb: 'Who pulls the biggest crowd', icon: <IconEye size={20} /> },
-    { id: 'follower_gain', label: 'Followers gained', unit: 'followers', blurb: 'Who grows the fastest', icon: <IconUserPlus size={20} /> },
-  ],
-  youtube: [
-    { id: 'channel_views', label: 'Channel views gained', unit: 'views', blurb: 'Whose channel pops off', icon: <IconEye size={20} /> },
-    { id: 'video_views_48h', label: 'Next video at 48h', unit: 'views', blurb: 'Upload vs upload', icon: <IconPlayerPlay size={20} /> },
-  ],
-};
-
-const KINDS: { k: MarketKind; label: string; blurb: string; icon: ReactNode }[] = [
-  { k: 'live_battle', label: 'Live battle', blurb: 'Stream vs stream, tonight', icon: <IconBolt size={22} /> },
-  { k: 'battle', label: 'Battle', blurb: 'Head-to-head over days', icon: <IconSwords size={22} /> },
-  { k: 'over_under', label: 'Over / under', blurb: 'You vs a number', icon: <IconTarget size={22} /> },
+const KINDS: { k: CreateKind; label: string; blurb: string; icon: ReactNode }[] = [
+  { k: 'battle', label: 'Head-to-head', blurb: 'Streamer vs streamer', icon: <IconSwords size={22} /> },
+  { k: 'over_under', label: 'Over / under', blurb: 'A streamer vs a number', icon: <IconTarget size={22} /> },
+  { k: 'go_live', label: 'Goes live', blurb: 'Will they stream in time?', icon: <IconBolt size={22} /> },
 ];
-
+const METRICS: { id: Exclude<CreateMetric, 'goes_live'>; label: string; unit: string; blurb: string; icon: ReactNode }[] = [
+  { id: 'peak_viewers', label: 'Peak live viewers', unit: 'viewers', blurb: 'Biggest crowd at any moment', icon: <IconEye size={20} /> },
+  { id: 'follower_gain', label: 'Followers gained', unit: 'followers', blurb: 'Who grows the most', icon: <IconUserPlus size={20} /> },
+];
 const DURATIONS = [
-  { h: 2, label: '2h', sub: 'Live' },
-  { h: 24, label: '24h', sub: 'Day' },
-  { h: 72, label: '3d', sub: 'Weekend' },
-  { h: 168, label: '1w', sub: 'Week' },
+  { m: 60, label: '1h', sub: 'Tonight' },
+  { m: 180, label: '3h', sub: 'A stream' },
+  { m: 24 * 60, label: '24h', sub: 'Day' },
+  { m: 3 * 24 * 60, label: '3d', sub: 'Weekend' },
+  { m: 7 * 24 * 60, label: '7d', sub: 'Week' },
 ];
-const SEEDS = [50, 100, 250, 500];
-
-/* fictional verified creators — suggested opponents in the preview */
-const ROSTER: Creator[] = [
-  { handle: 'novaplays', displayName: 'NovaPlays', platform: 'twitch', verified: true, followers: 412_000, color: 'var(--ax-viz-violet)' },
-  { handle: 'kairo_live', displayName: 'Kairo', platform: 'twitch', verified: true, followers: 388_500, color: 'var(--ax-viz-cyan)' },
-  { handle: 'rookierush', displayName: 'RookieRush', platform: 'twitch', verified: true, followers: 96_300, color: 'var(--ax-viz-emerald)' },
-  { handle: 'junoeats', displayName: 'Juno Eats', platform: 'youtube', verified: true, followers: 640_000, color: 'var(--ax-viz-amber)' },
-  { handle: 'zedzoom', displayName: 'ZedZoom', platform: 'twitch', verified: true, followers: 731_000, color: 'var(--ax-viz-cyan)' },
-];
+const POOLS = [25, 50, 100, 250, 500];
 
 const STEPS = [
   { label: 'The format', hint: 'Type & metric', icon: <IconSwords size={18} /> },
   { label: 'The matchup', hint: 'Who & how long', icon: <IconUsers size={18} /> },
-  { label: 'Launch', hint: 'Liquidity & go', icon: <IconRocket size={18} /> },
+  { label: 'Odds & pool', hint: 'Back it & launch', icon: <IconRocket size={18} /> },
 ];
+const LOGIN = /^[a-z0-9_]{3,25}$/;
+const clean = (s: string) => s.trim().replace(/^@/, '').toLowerCase();
+
+/** Base64 → bytes without Node's Buffer (not in the browser bundle). */
+const fromB64 = (s: string) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+
+type Phase = 'edit' | 'quoting' | 'signing' | 'confirming' | 'done';
 
 export function CreateBattle() {
   const now = useNow(1000);
+  const { connection } = useConnection();
+  const { publicKey, signTransaction, connected } = useWallet();
+  const { setVisible } = useWalletModal();
+  const playNow = usePlayNow();
+  const balance = useMusdcBalance();
+
   const [step, setStep] = useState(0);
   const [maxReached, setMaxReached] = useState(0);
-  const [kind, setKind] = useState<MarketKind>('live_battle');
-  const [platform, setPlatform] = useState<'twitch' | 'youtube'>('twitch');
-  const [metricId, setMetricId] = useState('peak_viewers');
-  const [a, setA] = useState('novaplays');
-  const [b, setB] = useState('kairo_live');
-  const [threshold, setThreshold] = useState('20000');
-  const [hours, setHours] = useState(2);
-  const [seed, setSeed] = useState(100);
-  const [phase, setPhase] = useState<'edit' | 'launching' | 'done'>('edit');
+  const [kind, setKind] = useState<CreateKind>('battle');
+  const [metric, setMetric] = useState<Exclude<CreateMetric, 'goes_live'>>('peak_viewers');
+  const [a, setA] = useState('');
+  const [b, setB] = useState('');
+  const [line, setLine] = useState('');
+  const [minutes, setMinutes] = useState(180);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [pct, setPct] = useState(50);
+  const [pool, setPool] = useState(50);
+  const [phase, setPhase] = useState<Phase>('edit');
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<{ id: string; title: string; sig: string; pending: boolean } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
 
-  const isBattle = kind === 'battle' || kind === 'live_battle';
-  const metric = METRICS[platform].find((x) => x.id === metricId) ?? METRICS[platform][0];
-  const pLabel = platform === 'twitch' ? 'Twitch' : 'YouTube';
-  const durLabel = DURATIONS.find((d) => d.h === hours)?.label ?? `${hours}h`;
-  const okA = /^[a-z0-9_.]{3,25}$/i.test(a);
-  const okB = !isBattle || (/^[a-z0-9_.]{3,25}$/i.test(b) && b.toLowerCase() !== a.toLowerCase());
-  const okLine = isBattle || Number(threshold) > 0;
-  const canNext = step === 0 ? true : step === 1 ? okA && okB && okLine : true;
+  const input: CreateInput = { kind, metric: kind === 'go_live' ? 'goes_live' : metric, a, b, line, minutes };
+  const unit = kind === 'go_live' ? '' : METRICS.find((x) => x.id === metric)!.unit;
+  const okA = LOGIN.test(clean(a));
+  const okB = kind !== 'battle' || (LOGIN.test(clean(b)) && clean(b) !== clean(a));
+  const okLine = kind !== 'over_under' || (/^\d+$/.test(line) && Number(line) >= 1 && Number(line) <= 10_000_000);
+  const durLabel = DURATIONS.find((d) => d.m === minutes)?.label ?? `${Math.round(minutes / 60)}h`;
+  const suggested = quote ? clampPct(quote.suggestedBps / 100) : null;
+  const sideLabel = (s: 'a' | 'b') => {
+    if (kind === 'battle') return s === 'a' ? quote?.sideA.displayName ?? (clean(a) || 'Side A') : quote?.sideB?.displayName ?? (clean(b) || 'Side B');
+    if (kind === 'over_under') return s === 'a' ? 'Over' : 'Under';
+    return s === 'a' ? 'Goes live' : 'Stays offline';
+  };
+  const poolOk = Number.isFinite(pool) && pool >= CREATE_LIMITS.minLiquidity && pool <= CREATE_LIMITS.maxLiquidity;
+  const enough = balance === null || balance >= pool;
+  const busy = phase === 'quoting' || phase === 'signing' || phase === 'confirming';
+
+  // Any change to the matchup makes the quote stale: ask again on the way to the odds.
+  const touch = <T,>(set: (v: T) => void) => (v: T) => { set(v); setQuote(null); setError(null); };
+
+  const go = (i: number) => { setStep(i); setMaxReached((x) => Math.max(x, i)); setError(null); };
+  const toOdds = async () => {
+    if (quote) return go(2);
+    setPhase('quoting');
+    setError(null);
+    try {
+      const q = await fetchQuote(input);
+      setQuote(q);
+      setPct(clampPct(q.suggestedBps / 100));
+      go(2);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPhase('edit');
+    }
+  };
+
+  const launch = async () => {
+    if (!publicKey || !signTransaction) return setVisible(true);
+    setError(null);
+    setPhase('signing');
+    let opened: Awaited<ReturnType<typeof openBattle>> | null = null;
+    try {
+      opened = await openBattle(input, publicKey.toBase58(), pct * 100, pool);
+      const tx = Transaction.from(fromB64(opened.tx));
+      const signed = await signTransaction(tx);
+      const sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false });
+      setPhase('confirming');
+      await connection.confirmTransaction({ signature: sig, blockhash: tx.recentBlockhash!, lastValidBlockHeight: opened.lastValidBlockHeight }, 'confirmed');
+      const c = await confirmBattle(opened.id).catch(() => ({ status: 'draft' }));
+      setCreated({ id: opened.id, title: opened.title, sig, pending: c.status !== 'open' });
+      setPhase('done');
+      setToast('Your battle is live');
+      refreshBalances();
+    } catch (e) {
+      const msg = (e as Error).message || String(e);
+      console.warn('[hypewar] create failed:', msg);
+      setError(/reject|denied|cancel/i.test(msg) ? 'Cancelled in your wallet — nothing was sent.'
+        : /insufficient|0x1\b/i.test(msg) ? 'Not enough mUSDC or SOL in your wallet — get test funds and try again.'
+        : /block ?height|expired/i.test(msg) ? 'That took too long and the transaction expired — nothing was taken. Try again.'
+        : opened ? `The battle wasn’t created: ${msg.slice(0, 160)}` : msg);
+      setPhase('edit');
+    }
+  };
+  const reset = () => { setPhase('edit'); setStep(0); setMaxReached(0); setQuote(null); setCreated(null); setError(null); };
 
   const preview: Market = useMemo(() => {
-    const known = (h: string) => ROSTER.find((c) => c.handle === h);
-    const mk = (h: string, color: string): Creator => {
-      const k = known(h);
-      return k && k.platform === platform ? k : { handle: h || 'creator', displayName: h || 'Creator', platform, verified: true, followers: 0, color };
-    };
-    const start = (now ?? 0) + 10 * 60_000;
-    const A = mk(a, 'var(--ax-viz-violet)');
-    const B = mk(b, 'var(--ax-viz-cyan)');
-    const line = Number(threshold) || 0;
+    const start = now ?? 0;
+    const mk = (s: Quote['sideA'] | null | undefined, login: string, color: string): Creator =>
+      ({ handle: s?.login ?? (login || 'streamer'), displayName: s?.displayName ?? (login || 'Streamer'), platform: 'twitch', verified: false, followers: 0, color, image: s?.image });
+    const A = mk(quote?.sideA, clean(a), 'var(--ax-viz-violet)');
+    const B = mk(quote?.sideB, clean(b), 'var(--ax-viz-cyan)');
+    const n = Number(line) || 0;
+    const mLabel = kind === 'go_live' ? 'Goes live' : METRICS.find((x) => x.id === metric)!.label;
+    const mk2: MarketKind = kind === 'battle' ? 'live_battle' : kind === 'over_under' ? 'over_under' : 'over_under';
     return {
-      id: 'preview', kind, platform, metric: metric.label, metricUnit: metric.unit,
-      title: isBattle ? `${A.displayName} vs ${B.displayName}` : `${A.displayName} over ${line.toLocaleString('en-US')}?`,
-      question: isBattle
-        ? `Who gets more ${metric.label.toLowerCase()} on ${pLabel} in the next ${durLabel}?`
-        : `Will ${A.displayName} hit more than ${line.toLocaleString('en-US')} ${metric.unit} on ${pLabel}?`,
-      a: A, b: isBattle ? B : undefined, threshold: isBattle ? undefined : line,
-      startTs: start, endTs: start + hours * 3_600_000, status: 'upcoming', priceA: 0.5,
-      volume: 0, traders: 0, liquidity: seed, series: [], trades: [], affiliated: true,
+      id: 'preview', kind: mk2, platform: 'twitch', metric: mLabel, metricUnit: unit,
+      title: quote?.title ?? (kind === 'battle' ? `${A.displayName} vs ${B.displayName}` : kind === 'go_live' ? `${A.displayName} goes live` : `${A.displayName} over ${n.toLocaleString('en-US')}`),
+      question: kind === 'battle' ? `Who gets more ${mLabel.toLowerCase()} in the next ${durLabel}?`
+        : kind === 'go_live' ? `Will ${A.displayName} go live in the next ${durLabel}?`
+        : `Will ${A.displayName} get more than ${n.toLocaleString('en-US')} ${unit}?`,
+      a: A, b: kind === 'battle' ? B : undefined, threshold: kind === 'over_under' ? n : undefined,
+      startTs: start, endTs: start + minutes * 60_000, status: 'live', priceA: pct / 100,
+      volume: 0, traders: 0, liquidity: pool, series: [], trades: [], affiliated: false,
     };
-  }, [a, b, kind, platform, metric, threshold, hours, seed, isBattle, now, pLabel, durLabel]);
+  }, [a, b, kind, metric, line, minutes, pool, pct, quote, now, unit, durLabel]);
 
-  const go = (i: number) => { setStep(i); setMaxReached((x) => Math.max(x, i)); };
-  const pickKind = (k: MarketKind) => {
-    setKind(k);
-    if (k === 'live_battle') { setPlatform('twitch'); setMetricId('peak_viewers'); setHours(2); }
-    if (k === 'over_under' && metricId === 'video_views_48h') setMetricId(METRICS[platform][0].id);
-  };
-  const launch = () => {
-    setPhase('launching');
-    setTimeout(() => { setPhase('done'); setToast('Preview complete — nothing was sent on-chain'); }, 1300);
-  };
-  const reset = () => { setPhase('edit'); setStep(0); setMaxReached(0); };
+  const canNext = step === 0 ? true : okA && okB && okLine;
 
   return (
     <div className="hx-page">
       <header className="hx-pagehead">
-        <span className="hx-pagehead__eyebrow"><IconBolt size={14} /> For verified creators · preview, not live yet</span>
+        <span className="hx-pagehead__eyebrow"><IconBolt size={14} /> Open to everyone · test tokens, no real money</span>
         <h1 className="hx-pagehead__title">Start a battle</h1>
-        <p className="hx-pagehead__sub">Planned: call out a rival, give your chat something to root for, and earn half of every trading fee.</p>
-      <div className="ax-alert ax-alert--info" role="note" style={{ margin: 0 }}>
-        <b>Preview.</b> Self-serve battle creation for verified creators is coming next. Today, real battles are created by the Hypewar team (pm-AMM market + live Twitch data); this page shows the planned creator flow with example creators and sends nothing on-chain.
-      </div>
-
+        <p className="hx-pagehead__sub">Pick a matchup, set the opening odds and back the pool with your own test mUSDC. Hypewar settles it from official Twitch data.</p>
       </header>
 
       <div className="hx-create">
         <div className="hx-create__form">
-          {phase === 'done' ? (
+          {phase === 'done' && created ? (
             <section className="ax-card hx-launched" role="region" aria-label="Battle launched">
               <Burst colors={['var(--ax-viz-violet)', 'var(--ax-viz-cyan)', 'var(--ax-warning-500)', 'var(--ax-viz-pink)']} count={34} seed={3} />
               <span className="hx-launched__icon"><IconRocket size={34} /></span>
               <span className="hx-launched__eyebrow">It’s on</span>
-              <h2 className="hx-launched__title">{preview.title}</h2>
-              <p className="hx-launched__sub">This is a preview of the creator flow — no market was created. During the hackathon, live battles are opened by the Hypewar team from real Twitch data.</p>
+              <h2 className="hx-launched__title">{created.title}</h2>
+              <p className="hx-launched__sub">
+                Your {musdc(pool, 0)} is in the pool and picks are open.{created.pending ? ' It can take a minute to show up in the list.' : ''} When it settles, collect what the pool returns from My picks.
+              </p>
               <div className="ax-cluster" style={{ gap: 'var(--ax-space-2)', justifyContent: 'center' }}>
                 <button type="button" className="ax-btn ax-btn--secondary" onClick={reset}>Start another</button>
-                <Link href="/" className="ax-btn ax-btn--primary"><span className="ax-btn__label">See all battles</span></Link>
+                <Link href={`/battles/tw-${created.id}`} className="ax-btn ax-btn--primary"><span className="ax-btn__label">Go to your battle</span></Link>
               </div>
             </section>
           ) : (
             <section className="ax-card hx-builder" role="region" aria-label="Battle builder">
               <div className="hx-builder__stepper">
-                <Stepper steps={STEPS} current={step} maxReached={maxReached} onGo={go} />
+                <Stepper steps={STEPS} current={step} maxReached={maxReached} onGo={(i) => (i < 2 || quote) && !busy && go(i)} />
               </div>
-              <form className="hx-builder__body" onSubmit={(e) => { e.preventDefault(); if (step < 2) { if (canNext) go(step + 1); } else launch(); }}>
+              <form className="hx-builder__body" onSubmit={(e) => {
+                e.preventDefault();
+                if (busy) return;
+                if (step === 0) go(1);
+                else if (step === 1) { if (canNext) void toOdds(); }
+                else void launch();
+              }}>
                 {step === 0 && (
                   <>
                     <fieldset className="hx-fs">
-                      <legend>What kind of showdown?</legend>
+                      <legend>What kind of battle?</legend>
                       <div className="hx-bigchips hx-bigchips--3">
                         {KINDS.map((x) => (
                           <label key={x.k} className={`hx-bigchip${kind === x.k ? ' is-on' : ''}`}>
-                            <input type="radio" name="kind" value={x.k} checked={kind === x.k} onChange={() => pickKind(x.k)} className="ax-visually-hidden" />
+                            <input type="radio" name="kind" value={x.k} checked={kind === x.k} onChange={() => touch(setKind)(x.k)} className="ax-visually-hidden" />
                             <span className="hx-bigchip__icon">{x.icon}</span>
                             <b>{x.label}</b>
                             <small>{x.blurb}</small>
@@ -160,121 +217,140 @@ export function CreateBattle() {
                         ))}
                       </div>
                     </fieldset>
-                    <fieldset className="hx-fs">
-                      <legend>Platform</legend>
-                      <div className="hx-chips">
-                        {(['twitch', 'youtube'] as const).map((p) => (
-                          <label key={p} className={`hx-chip${platform === p ? ' is-on' : ''}${kind === 'live_battle' && p !== 'twitch' ? ' is-disabled' : ''}`} style={{ '--cc': p === 'twitch' ? '#9146FF' : '#FF0033' } as CSSProperties}>
-                            <input type="radio" name="platform" value={p} checked={platform === p} disabled={kind === 'live_battle' && p !== 'twitch'} onChange={() => { setPlatform(p); setMetricId(METRICS[p][0].id); }} className="ax-visually-hidden" />
-                            {p === 'twitch' ? <IconTwitch size={16} /> : <IconYouTube size={16} />} {p === 'twitch' ? 'Twitch' : 'YouTube'}
-                          </label>
-                        ))}
-                      </div>
-                      {kind === 'live_battle' && <span className="hx-fs__hint">Live battles run on Twitch stream data.</span>}
-                    </fieldset>
-                    <fieldset className="hx-fs">
-                      <legend>What are we measuring?</legend>
-                      <div className="hx-bigchips">
-                        {METRICS[platform].filter((x) => !(kind === 'over_under' && x.id === 'video_views_48h')).map((x) => (
-                          <label key={x.id} className={`hx-bigchip hx-bigchip--row${metric.id === x.id ? ' is-on' : ''}`}>
-                            <input type="radio" name="metric" value={x.id} checked={metric.id === x.id} onChange={() => setMetricId(x.id)} className="ax-visually-hidden" />
-                            <span className="hx-bigchip__icon">{x.icon}</span>
-                            <span><b>{x.label}</b><small>{x.blurb}</small></span>
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
+                    {kind !== 'go_live' && (
+                      <fieldset className="hx-fs">
+                        <legend>What are we measuring on Twitch?</legend>
+                        <div className="hx-bigchips">
+                          {METRICS.map((x) => (
+                            <label key={x.id} className={`hx-bigchip hx-bigchip--row${metric === x.id ? ' is-on' : ''}`}>
+                              <input type="radio" name="metric" value={x.id} checked={metric === x.id} onChange={() => touch(setMetric)(x.id)} className="ax-visually-hidden" />
+                              <span className="hx-bigchip__icon">{x.icon}</span>
+                              <span><b>{x.label}</b><small>{x.blurb}</small></span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )}
                   </>
                 )}
 
                 {step === 1 && (
                   <>
-                    <div className={`hx-matchup${isBattle ? '' : ' is-solo'}`}>
+                    <div className={`hx-matchup${kind === 'battle' ? '' : ' is-solo'}`}>
                       <div className="ax-field">
-                        <label className="ax-label" htmlFor="cb-a">{isBattle ? 'You' : 'Creator'}</label>
+                        <label className="ax-label" htmlFor="cb-a">{kind === 'battle' ? 'Streamer A' : 'Streamer'}</label>
                         <div className="ax-input-group">
                           <span className="ax-input-group__addon">@</span>
-                          <input id="cb-a" className={`ax-input${okA ? '' : ' is-invalid'}`} value={a} onChange={(e) => setA(e.target.value.trim().replace(/^@/, ''))} placeholder="yourchannel" aria-invalid={!okA} />
+                          <input id="cb-a" className={`ax-input${a && !okA ? ' is-invalid' : ''}`} value={a} onChange={(e) => touch(setA)(e.target.value)} placeholder="twitch login" autoComplete="off" aria-invalid={Boolean(a) && !okA} />
                         </div>
                       </div>
-                      {isBattle && <span className="hx-matchup__vs" aria-hidden="true">VS</span>}
-                      {isBattle ? (
+                      {kind === 'battle' && <span className="hx-matchup__vs" aria-hidden="true">VS</span>}
+                      {kind === 'battle' && (
                         <div className="ax-field">
-                          <label className="ax-label" htmlFor="cb-b">Your rival</label>
+                          <label className="ax-label" htmlFor="cb-b">Streamer B</label>
                           <div className="ax-input-group">
                             <span className="ax-input-group__addon">@</span>
-                            <input id="cb-b" className={`ax-input${okB ? '' : ' is-invalid'}`} value={b} onChange={(e) => setB(e.target.value.trim().replace(/^@/, ''))} placeholder="rivalchannel" aria-invalid={!okB} aria-describedby="cb-b-msg" />
+                            <input id="cb-b" className={`ax-input${b && !okB ? ' is-invalid' : ''}`} value={b} onChange={(e) => touch(setB)(e.target.value)} placeholder="twitch login" autoComplete="off" aria-invalid={Boolean(b) && !okB} aria-describedby="cb-b-msg" />
                           </div>
-                          {!okB && <span id="cb-b-msg" className="ax-field__message ax-error">Pick a different channel (3–25 letters, numbers or _).</span>}
+                          {b && !okB && <span id="cb-b-msg" className="ax-field__message ax-error">Pick a different channel (3–25 letters, numbers or _).</span>}
                         </div>
-                      ) : (
+                      )}
+                      {kind === 'over_under' && (
                         <div className="ax-field">
-                          <label className="ax-label" htmlFor="cb-th">The line ({metric.unit})</label>
-                          <input id="cb-th" className="ax-input ax-num" inputMode="numeric" value={threshold} onChange={(e) => setThreshold(e.target.value.replace(/\D/g, '').slice(0, 9))} aria-invalid={!okLine} />
+                          <label className="ax-label" htmlFor="cb-th">The line ({metric === 'peak_viewers' ? 'peak viewers' : 'followers gained'})</label>
+                          <input id="cb-th" className="ax-input ax-num" inputMode="numeric" value={line} placeholder="e.g. 20000" onChange={(e) => touch(setLine)(e.target.value.replace(/\D/g, '').slice(0, 8))} aria-invalid={Boolean(line) && !okLine} />
                         </div>
                       )}
                     </div>
-                    {isBattle && (
-                      <fieldset className="hx-fs">
-                        <legend>Verified rivals on {pLabel}</legend>
-                        <div className="hx-chips">
-                          {ROSTER.filter((c) => c.platform === platform && c.handle !== a).map((c) => (
-                            <button key={c.handle} type="button" className={`hx-chip hx-chip--av${b === c.handle ? ' is-on' : ''}`} style={{ '--cc': c.color } as CSSProperties} aria-pressed={b === c.handle} onClick={() => setB(c.handle)}>
-                              <span className="hx-chip__dot" aria-hidden="true">{c.displayName.slice(0, 1)}</span>@{c.handle}
-                            </button>
-                          ))}
-                        </div>
-                        <span className="hx-fs__hint">Your rival must be verified too before the battle opens.</span>
-                      </fieldset>
-                    )}
+                    <span className="hx-fs__hint">Channels need at least 10,000 followers{kind === 'go_live' ? ' and must be offline now' : ''}.</span>
                     <fieldset className="hx-fs">
                       <legend>How long does it run?</legend>
                       <div className="hx-chips hx-chips--grid">
-                        {DURATIONS.filter((d) => kind === 'live_battle' ? d.h <= 24 : true).map((d) => (
-                          <label key={d.h} className={`hx-chip hx-chip--stack${hours === d.h ? ' is-on' : ''}`}>
-                            <input type="radio" name="dur" value={d.h} checked={hours === d.h} onChange={() => setHours(d.h)} className="ax-visually-hidden" />
+                        {DURATIONS.map((d) => (
+                          <label key={d.m} className={`hx-chip hx-chip--stack${minutes === d.m ? ' is-on' : ''}`}>
+                            <input type="radio" name="dur" value={d.m} checked={minutes === d.m} onChange={() => touch(setMinutes)(d.m)} className="ax-visually-hidden" />
                             <b className="ax-num">{d.label}</b><small>{d.sub}</small>
                           </label>
                         ))}
                       </div>
+                      <span className="hx-fs__hint">Picks close at 90% of the time; the result is read at the end.</span>
                     </fieldset>
                   </>
                 )}
 
-                {step === 2 && (
+                {step === 2 && quote && (
                   <>
                     <fieldset className="hx-fs">
-                      <legend>Seed the pot (starting liquidity)</legend>
+                      <legend>Opening odds</legend>
+                      <div className="hx-odds">
+                        <div className="hx-odds__sides ax-num">
+                          <span><b>{sideLabel('a')}</b> {pct}%</span>
+                          <span><b>{sideLabel('b')}</b> {100 - pct}%</span>
+                        </div>
+                        <input
+                          type="range" className="hx-odds__range" min={CREATE_LIMITS.minPct} max={CREATE_LIMITS.maxPct} step={1} value={pct}
+                          onChange={(e) => setPct(clampPct(Number(e.target.value)))} aria-label={`Chance of ${sideLabel('a')}, in percent`}
+                          aria-valuetext={`${sideLabel('a')} ${pct}%, ${sideLabel('b')} ${100 - pct}%`}
+                        />
+                        <div className="hx-odds__hint">
+                          <span>Hypewar’s fair odds: <b className="ax-num">{suggested}% / {100 - suggested!}%</b></span>
+                          {pct !== suggested && <button type="button" className="ax-btn ax-btn--ghost ax-btn--sm" onClick={() => setPct(suggested!)}>Use fair odds</button>}
+                        </div>
+                      </div>
+                      <span className="hx-fs__hint">
+                        {suggested !== null && Math.abs(pct - suggested) >= 15
+                          ? 'These odds are far from the fair estimate: traders can buy the cheap side, and that comes out of your pool.'
+                          : 'Hypewar’s estimate from the live numbers right now. You can move it; traders move the price after that.'}
+                      </span>
+                    </fieldset>
+                    <fieldset className="hx-fs">
+                      <legend>Back the pool (your test mUSDC)</legend>
                       <div className="hx-chips hx-chips--grid">
-                        {SEEDS.map((s) => (
-                          <label key={s} className={`hx-chip hx-chip--stack${seed === s ? ' is-on' : ''}`}>
-                            <input type="radio" name="seed" value={s} checked={seed === s} onChange={() => setSeed(s)} className="ax-visually-hidden" />
+                        {POOLS.map((s) => (
+                          <label key={s} className={`hx-chip hx-chip--stack${pool === s ? ' is-on' : ''}`}>
+                            <input type="radio" name="pool" value={s} checked={pool === s} onChange={() => setPool(s)} className="ax-visually-hidden" />
                             <b className="ax-num">{musdc(s, 0)}</b><small>{s >= 250 ? 'Deep' : s >= 100 ? 'Solid' : 'Starter'}</small>
                           </label>
                         ))}
                       </div>
-                      <span className="hx-fs__hint">More liquidity = steadier odds for your fans. Returned to you at settlement, minus any imbalance.</span>
+                      <span className="hx-fs__hint">
+                        More in the pool means steadier prices for traders. After settlement you collect what the pool returns: it can be more or less than you put in.
+                        {connected && balance !== null && <> You have <b className="ax-num">{musdc(balance, 0)}</b>.</>}
+                      </span>
                     </fieldset>
                     <dl className="hx-review">
-                      <div><dt><IconSwords size={14} /> Format</dt><dd>{KINDS.find((x) => x.k === kind)?.label} · {pLabel}</dd></div>
-                      <div><dt><IconTarget size={14} /> Metric</dt><dd>{metric.label}</dd></div>
-                      <div><dt><IconUsers size={14} /> Matchup</dt><dd>{isBattle ? `@${a} vs @${b}` : `@${a} over ${Number(threshold).toLocaleString('en-US')}`}</dd></div>
-                      <div><dt><IconClock size={14} /> Runs</dt><dd>{durLabel}, opens in 10 min</dd></div>
-                      <div><dt><IconCoins size={14} /> Your cut</dt><dd>1% of every trade</dd></div>
+                      <div><dt><IconSwords size={14} /> Battle</dt><dd>{quote.title}</dd></div>
+                      <div><dt><IconTarget size={14} /> Opens at</dt><dd className="ax-num">{sideLabel('a')} {pct}% · {sideLabel('b')} {100 - pct}%</dd></div>
+                      <div><dt><IconClock size={14} /> Runs</dt><dd>{durLabel}, starting when you launch</dd></div>
+                      <div><dt><IconCoins size={14} /> Your pool</dt><dd className="ax-num">{musdc(pool, 0)}</dd></div>
                     </dl>
-                    <p className="hx-note"><IconInfo size={16} /> You and your linked wallets can’t pick a side in your own battle. Settled from the official {pLabel} API with hashes on Solana.</p>
+                    <p className="hx-note"><IconInfo size={16} /> Hypewar settles every battle from official Twitch data, with the readings posted on Solana. You sign one transaction that opens the market and puts your mUSDC in its pool.</p>
+                    {connected && !enough && (
+                      <div className="ax-alert ax-alert--warning" role="status" style={{ margin: 0 }}>Your wallet has {musdc(balance ?? 0, 0)} — pick a smaller pool or get test funds from the wallet menu.</div>
+                    )}
                   </>
                 )}
 
+                {error && <div className="ax-alert ax-alert--danger" role="alert" style={{ margin: 0 }}>{error}</div>}
+
                 <div className="hx-builder__nav">
                   {step > 0 ? (
-                    <button type="button" className="ax-btn ax-btn--ghost" onClick={() => setStep(step - 1)}><IconArrowLeft size={16} /> Back</button>
+                    <button type="button" className="ax-btn ax-btn--ghost" onClick={() => go(step - 1)} disabled={busy}><IconArrowLeft size={16} /> Back</button>
                   ) : <span />}
                   {step < 2 ? (
-                    <button type="submit" className="ax-btn ax-btn--primary ax-btn--lg" disabled={!canNext}>Next: {STEPS[step + 1].label} <IconArrowRight size={16} /></button>
+                    <button type="submit" className="ax-btn ax-btn--primary ax-btn--lg" disabled={!canNext || busy} aria-busy={phase === 'quoting'}>
+                      {phase === 'quoting' ? <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Checking on Twitch…</> : <>Next: {STEPS[step + 1].label} <IconArrowRight size={16} /></>}
+                    </button>
+                  ) : !connected ? (
+                    <span className="ax-cluster" style={{ gap: 'var(--ax-space-2)' }}>
+                      <button type="button" className="ax-btn ax-btn--secondary" onClick={() => setVisible(true)}>Connect wallet</button>
+                      <button type="button" className="ax-btn ax-btn--primary" onClick={playNow}>Play with test money</button>
+                    </span>
                   ) : (
-                    <button type="submit" className="hx-cta hx-cta--auto" style={{ '--sc': 'var(--ax-accent)' } as CSSProperties} disabled={phase === 'launching'} aria-busy={phase === 'launching'}>
-                      {phase === 'launching' ? <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Deploying to Solana…</> : <><IconRocket size={18} /> Launch the battle</>}
+                    <button type="submit" className="hx-cta hx-cta--auto" style={{ '--sc': 'var(--ax-accent)' } as CSSProperties} disabled={busy || !poolOk || !enough} aria-busy={busy}>
+                      {phase === 'signing' ? <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Sign in your wallet…</>
+                        : phase === 'confirming' ? <><span className="ax-spinner ax-spinner--sm" aria-hidden="true" /> Opening on Solana…</>
+                        : <><IconRocket size={18} /> Launch with {musdc(pool, 0)}</>}
                     </button>
                   )}
                 </div>
@@ -284,7 +360,7 @@ export function CreateBattle() {
         </div>
 
         <aside className="hx-create__preview" aria-label="Live preview">
-          <span className="hx-preview-cap"><span className="hx-preview-cap__dot" aria-hidden="true" /> Live preview — what your fans will see</span>
+          <span className="hx-preview-cap"><span className="hx-preview-cap__dot" aria-hidden="true" /> Preview — what traders will see</span>
           <Scoreboard m={preview} now={now} headingLevel={2} />
           <span className="hx-preview-cap">In the battle feed</span>
           <div className="hx-preview-card" inert><BattleCard m={preview} now={now} link={false} /></div>

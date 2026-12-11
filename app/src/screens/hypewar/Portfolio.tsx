@@ -17,6 +17,7 @@ import { xShareUrl } from '../../hypewar/share';
 import { callFromTicket, callUrl, winShareText } from '../../hypewar/callShare';
 import type { Market, Position } from '../../hypewar/types';
 import { TugOfWar } from '../../components/hypewar/Scoreboard';
+import { CreatorBattles } from '../../components/hypewar/CreatorBattles';
 import {
   Burst, GlowAvatar, HwToast, IconArrowRight, IconGift, IconSparkles, IconTarget, IconTrendDown, IconTrendUp, LivePill,
   clockCells, outcomeLabel, resultText, sideColor, useCountUp,
@@ -135,6 +136,8 @@ export function Portfolio() {
       ) : loadError ? (
         <p role="alert" style={{ margin: 0, color: 'var(--ax-danger-500)' }}>Couldn’t read your picks from Solana right now (the public devnet is busy) — try again in a minute.</p>
       ) : null}
+
+      {real && walletKey && <CreatorBattles wallet={walletKey} pmamm={pmamm} />}
 
       <div className="hx-wallet-top">
         <section className={`hx-claim${claimed ? ' is-claimed' : ''}`} role="region" aria-label="Claimable winnings">
