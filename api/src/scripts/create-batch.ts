@@ -3,7 +3,7 @@
  * peak-viewer over/unders whose line is set from the channel's current audience. Stops when the resolver runs
  * low on mUSDC or SOL.
  * Usage (from api/): node --env-file=../.env --import tsx src/scripts/create-batch.ts plan.json
- * Plan keys: <day|week|month>_<peak|follow|ou>; values: [loginA, loginB] pairs, or logins for over/unders.
+ * Plan keys: <day|3d|week|month>_<peak|follow|ou>; values: [loginA, loginB] pairs, or logins for over/unders.
  */
 import { readFileSync } from "node:fs";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -19,6 +19,7 @@ const DUR = {
   // House liquidity: 100 for head-to-heads (with 30, one 100 bet swung a 50/50 battle to 95–99%); over/unders use
   // OU_LIQUIDITY — their pools drift far from fair as the readings come in, and only a bet moves them.
   day: { minutes: 1440, liquidity: 100, factor: 1.25 },
+  "3d": { minutes: 4320, liquidity: 100, factor: 1.4 },
   week: { minutes: 10080, liquidity: 100, factor: 1.6 },
   month: { minutes: 43200, liquidity: 100, factor: 2 },
 };
@@ -37,6 +38,7 @@ const jobs: { body: Record<string, unknown>; label: string }[] = [];
 for (const [key, items] of Object.entries(plan)) {
   const [dur, kind] = key.split("_") as [keyof typeof DUR, string];
   const d = DUR[dur];
+  if (!d) throw new Error(`unknown duration "${dur}" in plan key ${key} (use ${Object.keys(DUR).join(", ")})`);
   for (const it of items) {
     if (kind === "ou") {
       const v = (await getStreams([it as string])).body.data[0]?.viewer_count ?? 0;
